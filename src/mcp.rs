@@ -1,4 +1,5 @@
 //! Bounded, local, fixture-only MCP stdio adapter. A process owns one session.
+use crate::store::{Audit, Event};
 use ridge_policy::{Agent, Broker, Handle, Resource, Role};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ struct Server {
     agent: Agent,
     drafts: BTreeMap<String, Handle>,
     next: u64,
+    event: Option<Event>,
 }
 fn failure(code: i32, message: &str) -> Value {
     json!({"code":code,"message":message})
@@ -43,9 +45,11 @@ impl Server {
             agent: broker.session(Role::Editor),
             drafts: BTreeMap::new(),
             next: 0,
+            event: None,
         }
     }
     fn call(&mut self, p: &Value) -> Result<Value, Value> {
+        self.event = Some(Event::Denied);
         let name = p["name"].as_str().ok_or_else(invalid)?;
         let empty = json!({});
         let args = p
@@ -76,6 +80,15 @@ impl Server {
             }
             _ => return Err(invalid()),
         };
+        if result.is_ok() {
+            self.event = Some(match name {
+                "guide.read" => Event::Read,
+                "draft.create" => Event::Create,
+                "draft.list" => Event::List,
+                "draft.cancel" => Event::Cancel,
+                _ => Event::Denied,
+            });
+        }
         let (text, error) = match result {
             Ok(text) => (text, false),
             Err(_) => ("Request denied or queue full".into(), true),
@@ -135,7 +148,7 @@ impl Server {
         Some(response)
     }
 }
-pub fn serve() -> io::Result<()> {
+pub fn serve(mut audit: Option<&mut Audit>) -> io::Result<()> {
     let mut server = Server::new();
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
@@ -156,7 +169,18 @@ pub fn serve() -> io::Result<()> {
                 "oversized frame",
             ));
         }
+        server.event = None;
         if let Some(response) = server.frame(&frame) {
+            let event = server.event.or_else(|| {
+                response.get("error").map(|e| match e["code"].as_i64() {
+                    Some(-32700 | -32600) => Event::Malformed,
+                    _ => Event::Rejected,
+                })
+            });
+            if let (Some(sink), Some(kind)) = (audit.as_deref_mut(), event) {
+                sink.record(kind)
+                    .map_err(|_| io::Error::other("Audit write failed"))?;
+            }
             writeln!(out, "{response}")?;
             out.flush()?;
         }

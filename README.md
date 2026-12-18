@@ -1,6 +1,6 @@
 # Ridge Browser
 
-**0.2 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
+**0.3 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
 
 Start with the [dashboard](apps/dashboard) or try the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
 
@@ -24,6 +24,10 @@ cargo build --release --locked --offline
 ```
 
 The demo simulates review of an in-memory document, a single authorized edit, replay rejection and emergency stop. Run `target/release/ridge mcp` through a local stdio client for the four fixture tools. There is no listener or approval tool.
+
+## Local storage
+
+[SQLite workspace metadata and audited MCP](docs/storage.md) are opt-in. Run `ridge store PATH init` in a private directory to create a new database. Dashboard data stays separate. No approvals or draft bodies survive restart.
 
 ## Browser preview and tests
 

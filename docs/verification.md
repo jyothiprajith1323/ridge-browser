@@ -20,3 +20,7 @@ The Playwright Chromium download returned 403 in this environment. The working h
 - MCP interoperability in an installed coding assistant, beyond the independent Python SDK check.
 - No production identity, password manager, account migration, request approval window, real external writes, managed enterprise deployment or independent security assessment.
 - The upstream Chromium patch rehearsal and supported update channel are required before daily use. The preview does not ship an engine or update installed software.
+
+## 0.3 storage preview
+
+Local Linux verification passed 23 Rust checks in each of debug and release, formatting, strict Clippy, three Python launcher tests, the independent MCP SDK check, and the documented storage command sequence. The eight new storage tests cover scoped labels, no-clobber behavior, snapshot restore, rollback of an uncommitted transaction, corrupt and future stores, content redaction, retention with separate sessions, and unexpected schema objects. This does not simulate power loss or authenticate an agent. The dashboard and graphical launcher are unchanged.

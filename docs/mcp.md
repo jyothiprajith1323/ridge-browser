@@ -25,3 +25,7 @@ Only synthetic test data belongs here. Run one process per client session. The c
 The queue accepts 32 pending single-line drafts, each up to 4,096 UTF-8 bytes. IDs restart on each launch. EOF discards the queue. No agent tool can approve, execute, navigate, post or expose the dashboard's local data. A future trusted review channel and audit store need independent threat review before any external effects are added.
 
 The test suite launches the actual binary and covers lifecycle, discovery, calls, denied arguments, session reset, malformed JSON and oversized input. The Python SDK check is separate from integration with an installed coding assistant. To reproduce after a release build, install mcp==1.29.0 in a development virtual environment and run python scripts/check_mcp.py.
+
+## Optional local audit
+
+See [storage](storage.md) for the trusted launch option. It adds no MCP tools. The agent cannot choose a database through an RPC call.
