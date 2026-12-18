@@ -9,3 +9,8 @@
 profiles/
 playwright-report/
 test-results/
+
+__pycache__/
+.venv/
+/dist/
+*.pyc

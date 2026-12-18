@@ -1,13 +1,11 @@
-//! In-memory model only. The test harness supplies identities and simulates review.
-//! Never expose the reviewer interface to an agent.
+//! Process-local capability model with a synthetic document. No OS authentication.
 #![forbid(unsafe_code)]
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
-
-pub const PROTOCOL_VERSION: u8 = 1;
 pub const APPROVAL_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Actor {
+pub enum Role {
     Researcher,
     Editor,
 }
@@ -20,6 +18,7 @@ pub enum Resource {
 pub enum Error {
     Stopped,
     Forbidden,
+    Revoked,
     Invalid,
     Unknown,
     Pending,
@@ -29,137 +28,215 @@ pub enum Error {
     Exhausted,
 }
 
-/// A handle is meaningful only inside a single broker lifetime. It is not a credential.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Handle(u64);
-#[derive(Debug)]
+// Retaining a handle keeps its unique allocation live. Never serialize pointers.
+#[derive(Clone, Debug)]
+pub struct Handle(Arc<()>);
+impl PartialEq for Handle {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for Handle {}
+#[derive(Clone, Debug)]
 pub struct Proposal {
-    pub owner: Actor,
     pub base: u64,
     pub text: String,
 }
+struct Session {
+    role: Role,
+    revoked: std::sync::atomic::AtomicBool,
+}
 struct Entry {
     id: Handle,
+    owner: Weak<Session>,
     request: Proposal,
-    approved_until: Option<Instant>,
+    deadline: Option<Instant>,
 }
-
-/// Single-writer broker and fake document. Use a single owner or hold one lock
-/// for each call. This makes no durability or distributed delivery guarantees.
 #[derive(Default)]
-pub struct Broker {
+struct State {
     stopped: bool,
-    serial: u64,
     revision: u64,
     pending: Vec<Entry>,
     document: String,
 }
+type Shared = Arc<Mutex<State>>;
+fn active(inner: &Shared) -> Result<MutexGuard<'_, State>, Error> {
+    let state = inner.lock().map_err(|_| Error::Stopped)?;
+    if state.stopped {
+        return Err(Error::Stopped);
+    }
+    Ok(state)
+}
+impl State {
+    fn index(&self, id: &Handle) -> Result<usize, Error> {
+        self.pending
+            .iter()
+            .position(|e| e.id == *id)
+            .ok_or(Error::Unknown)
+    }
+    fn owned(&self, id: &Handle, who: &Arc<Session>) -> Result<usize, Error> {
+        let i = self.index(id)?;
+        if !self.pending[i].owner.ptr_eq(&Arc::downgrade(who)) {
+            return Err(Error::Forbidden);
+        }
+        Ok(i)
+    }
+}
+pub struct Broker(Shared);
+pub struct Reviewer(Shared);
+/// Only the host retains the enrollment and reviewer capabilities.
+/// An agent cannot approve its own request.
+/// ```compile_fail
+/// use ridge_policy::{Broker,Role};
+/// let (broker,_) = Broker::new();
+/// let a = broker.session(Role::Editor);
+/// a.decide(&a.propose("x").unwrap(),true);
+/// ```
+/// ```compile_fail
+/// use ridge_policy::{Agent,Reviewer};
+/// fn elevate(agent:Agent)->Reviewer { Reviewer(agent.inner) }
+/// ```
+pub struct Agent {
+    inner: Shared,
+    who: Arc<Session>,
+}
 impl Broker {
-    fn active(&self) -> Result<(), Error> {
-        if self.stopped {
-            Err(Error::Stopped)
-        } else {
-            Ok(())
+    pub fn new() -> (Self, Reviewer) {
+        let inner = Shared::default();
+        (Self(inner.clone()), Reviewer(inner))
+    }
+    pub fn session(&self, role: Role) -> Agent {
+        Agent {
+            inner: self.0.clone(),
+            who: Arc::new(Session {
+                role,
+                revoked: false.into(),
+            }),
         }
     }
+}
+impl Agent {
+    fn state(&self) -> Result<MutexGuard<'_, State>, Error> {
+        let state = active(&self.inner)?;
+        if self.who.revoked.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Error::Revoked);
+        }
+        Ok(state)
+    }
     pub fn read(&self, resource: Resource) -> Result<&'static str, Error> {
-        self.active()?;
+        let _guard = self.state()?;
         match resource {
             Resource::PublicGuide => Ok("Ridge fixture guide"),
             Resource::PrivateProfile => Err(Error::Forbidden),
         }
     }
-    pub fn propose(&mut self, owner: Actor, text: &str) -> Result<Handle, Error> {
-        self.active()?;
-        if owner != Actor::Editor {
+    pub fn propose(&self, text: &str) -> Result<Handle, Error> {
+        let mut state = self.state()?;
+        if self.who.role != Role::Editor {
             return Err(Error::Forbidden);
         }
-        if text.trim().is_empty() || text.len() > 4096 || text.chars().any(char::is_control) {
+        if text.len() > 4096 || text.trim().is_empty() || text.chars().any(char::is_control) {
             return Err(Error::Invalid);
         }
-        if self.pending.len() >= 32 {
+        let now = Instant::now();
+        state
+            .pending
+            .retain(|e| e.owner.strong_count() > 0 && e.deadline.is_none_or(|end| end > now));
+        if state.pending.len() >= 32 {
             return Err(Error::Busy);
         }
-        self.serial = self.serial.checked_add(1).ok_or(Error::Exhausted)?;
-        let id = Handle(self.serial);
-        self.pending.push(Entry {
-            id,
-            request: Proposal {
-                owner,
-                base: self.revision,
-                text: text.into(),
-            },
-            approved_until: None,
+        let id = Handle(Arc::new(()));
+        let request = Proposal {
+            base: state.revision,
+            text: text.to_owned(),
+        };
+        state.pending.push(Entry {
+            id: id.clone(),
+            owner: Arc::downgrade(&self.who),
+            request,
+            deadline: None,
         });
         Ok(id)
     }
-    fn index(&self, id: Handle) -> Result<usize, Error> {
-        self.active()?;
-        self.pending
-            .iter()
-            .position(|p| p.id == id)
-            .ok_or(Error::Unknown)
-    }
-    /// Harness-only view of exactly what would be changed.
-    pub fn review(&self, id: Handle) -> Result<&Proposal, Error> {
-        Ok(&self.pending[self.index(id)?].request)
-    }
-    /// Harness-only decision. A denial invalidates even a previous approval.
-    pub fn decide(&mut self, id: Handle, allow: bool) -> Result<(), Error> {
-        self.decide_at(id, allow, Instant::now())
-    }
-    fn decide_at(&mut self, id: Handle, allow: bool, now: Instant) -> Result<(), Error> {
-        let i = self.index(id)?;
-        if !allow {
-            self.pending.swap_remove(i);
-            return Ok(());
-        }
-        let entry = &mut self.pending[i];
-        if entry.approved_until.is_some() {
-            return Err(Error::Invalid);
-        }
-        entry.approved_until = Some(now + APPROVAL_TTL);
+    pub fn cancel(&self, id: &Handle) -> Result<(), Error> {
+        let mut s = self.state()?;
+        let i = s.owned(id, &self.who)?;
+        s.pending.swap_remove(i);
         Ok(())
     }
-    pub fn execute(&mut self, actor: Actor, id: Handle) -> Result<u64, Error> {
-        self.execute_at(actor, id, Instant::now())
+    pub fn execute(&self, id: &Handle) -> Result<u64, Error> {
+        self.execute_with(id, Instant::now)
     }
-    fn execute_at(&mut self, actor: Actor, id: Handle, now: Instant) -> Result<u64, Error> {
-        let i = self.index(id)?;
-        if self.pending[i].request.owner != actor {
-            return Err(Error::Forbidden);
-        }
-        let until = self.pending[i].approved_until.ok_or(Error::Pending)?;
-        // Consume first. No caller-supplied replacement payload is accepted.
-        let request = self.pending.swap_remove(i).request;
-        if now >= until {
+    fn execute_with(&self, id: &Handle, clock: impl FnOnce() -> Instant) -> Result<u64, Error> {
+        let mut s = self.state()?;
+        let i = s.owned(id, &self.who)?;
+        let end = s.pending[i].deadline.ok_or(Error::Pending)?;
+        // Consume under the lock, before applying the stored payload.
+        let req = s.pending.swap_remove(i).request;
+        if clock() >= end {
             return Err(Error::Expired);
         }
-        if request.base != self.revision {
+        if req.base != s.revision {
             return Err(Error::Stale);
         }
-        self.revision = self.revision.checked_add(1).ok_or(Error::Exhausted)?;
-        self.document = request.text;
-        Ok(self.revision)
+        s.revision = s.revision.checked_add(1).ok_or(Error::Exhausted)?;
+        s.document = req.text;
+        Ok(s.revision)
     }
-    pub fn fixture(&self) -> (&str, u64) {
-        (&self.document, self.revision)
+}
+impl Reviewer {
+    pub fn review(&self, id: &Handle) -> Result<Proposal, Error> {
+        let s = active(&self.0)?;
+        Ok(s.pending[s.index(id)?].request.clone())
     }
-    pub fn stop(&mut self) {
-        self.pending.clear();
-        self.stopped = true;
+    pub fn decide(&self, id: &Handle, allow: bool) -> Result<(), Error> {
+        let mut s = active(&self.0)?;
+        let i = s.index(id)?;
+        if !allow {
+            s.pending.swap_remove(i);
+            return Ok(());
+        }
+        let entry = &mut s.pending[i];
+        if entry.deadline.is_some() {
+            return Err(Error::Invalid);
+        }
+        if entry.owner.strong_count() == 0 {
+            return Err(Error::Unknown);
+        }
+        entry.deadline = Some(Instant::now() + APPROVAL_TTL);
+        Ok(())
+    }
+    pub fn revoke(&self, a: &Agent) -> Result<(), Error> {
+        let mut s = active(&self.0)?;
+        if !Arc::ptr_eq(&self.0, &a.inner) {
+            return Err(Error::Forbidden);
+        }
+        a.who
+            .revoked
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        s.pending
+            .retain(|e| !e.owner.ptr_eq(&Arc::downgrade(&a.who)));
+        Ok(())
+    }
+    pub fn fixture(&self) -> (String, u64) {
+        let s = self.0.lock().expect("fixture poisoned");
+        (s.document.clone(), s.revision)
+    }
+    pub fn stop(&self) {
+        if let Ok(mut s) = self.0.lock() {
+            s.stopped = true;
+            s.pending.clear();
+        }
     }
 }
 #[test]
-fn expiry_is_inclusive_and_consumes_the_handle() {
-    let mut b = Broker::default();
-    let t = Instant::now();
-    let id = b.propose(Actor::Editor, "test").unwrap();
-    b.decide_at(id, true, t).unwrap();
-    assert_eq!(
-        b.execute_at(Actor::Editor, id, t + APPROVAL_TTL),
-        Err(Error::Expired)
-    );
-    assert_eq!(b.execute(Actor::Editor, id), Err(Error::Unknown));
-    assert_eq!(b.fixture(), ("", 0));
+fn deadline_is_exclusive() {
+    let (b, r) = Broker::new();
+    let a = b.session(Role::Editor);
+    let h = a.propose("late").unwrap();
+    r.decide(&h, true).unwrap();
+    let end = r.0.lock().unwrap().pending[0].deadline.unwrap();
+    assert_eq!(a.execute_with(&h, || end), Err(Error::Expired));
+    assert_eq!(a.execute(&h), Err(Error::Unknown));
+    assert_eq!(r.fixture().1, 0);
 }

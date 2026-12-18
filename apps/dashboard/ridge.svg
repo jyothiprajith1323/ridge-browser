@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" preserveAspectRatio="xMidYMid slice">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#131315"/><stop offset="1" stop-color="#59595e"/></linearGradient>
+ <linearGradient id="rock" x2=".2" y2="1"><stop stop-color="#48484d"/><stop offset="1" stop-color="#121215"/></linearGradient>
+ <pattern id="dot" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".65" fill="#000" opacity=".35"/></pattern>
+</defs>
+<path fill="url(#sky)" d="M0 0h1200v320H0z"/>
+<circle cx="944" cy="145" r="98" fill="#ff352d"/>
+<path fill="#535359" d="M0 190l190-44 140 69 210-55 53 18 119-49 88 32 63 37 142-38 195-51v211H0z"/>
+<path fill="url(#rock)" d="M0 250l180-42 194 42 151-34 80 8 144-47 55 2 43-31 20 1 64-57 16 15 15-5 45 37 29 8 65 42 99 12v119H0z"/>
+<path fill="#a8a8ab" d="M931 92l-64 57-20-1-43 31 59-19 18-15-4 14 34-27-12 3zM961 102l-12 8 37 23-8-12 29 18z"/>
+<path fill="#131315" d="M0 223l123-27 100 36 110 12 129-16 158 37 105-17 103 11 170-42 54 2 148-56v157H0z"/>
+<path fill="#0a0a0d" d="M0 260l231-7 410 48 109-25 179 22 93-27 66-7 112-27v83H0z"/>
+<path fill="url(#dot)" d="M0 0h1200v320H0z"/>
+</svg>

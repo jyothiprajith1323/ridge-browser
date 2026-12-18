@@ -1,31 +1,61 @@
 # Ridge Browser
 
-A proposed standalone browser with a Rust policy broker for agent workflows. Ridge is a working name.
+**0.2 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
 
-**Current milestone: offline authorization model.** This repository runs a small, deterministic demo. No browser, service, MCP server, authentication or network access is included. Do not connect this prototype to real accounts.
+Start with the [dashboard](apps/dashboard) or try the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
 
-## Try it
+This is a research preview for synthetic data. A standalone Chromium distribution, password migration, production automation and enterprise controls are future work. See [security limitations](SECURITY.md).
 
-Use stable Rust with Cargo. No third-party crates or browser downloads are required.
+## Try the workspace
+
+Open `apps/dashboard/index.html` from a local checkout. The seven workspace buttons organize links, checklists and notes. Type `/rust` to filter shortcuts locally. A normal search sends the query to Google. Export a JSON backup before moving files or clearing storage. Do not save secrets.
+
+For an optional new-tab override, use a disposable Chromium test profile and load `apps/dashboard` as an unpacked extension. The manifest requests no permissions. This path still needs a graphical installation test.
+
+## Try the Rust broker
+
+With stable Rust and Cargo, run from the repository root.
 
 ```sh
-cargo run --locked --offline
+cargo fetch --locked
+cargo run --locked --offline -- demo
 cargo test --locked --offline
-cargo fmt --check
-cargo clippy --locked --offline --all-targets -- -D warnings
+cargo build --release --locked --offline
 ```
 
-The demo simulates a public read, denied private read, denied write, an approved one-time edit, replay rejection and an emergency stop. The in-memory fixture resets on exit.
+The demo simulates review of an in-memory document, a single authorized edit, replay rejection and emergency stop. Run `target/release/ridge mcp` through a local stdio client for the four fixture tools. There is no listener or approval tool.
 
-## Design
+## Browser preview and tests
 
-- [Architecture, threat model, diagrams, release gates and 24 references](docs/architecture.md)
-- [Development setup and next milestone](docs/development.md)
-- [Security limitations](SECURITY.md)
-- [Claude Code handoff](CLAUDE.md)
+On Linux with Python 3.11+ and the required Chromium system libraries, run the following in a disposable development environment.
 
-The intended desktop target is a minimally modified Chromium build. That decision is subject to upstream patch and performance rehearsals. The human's signed-in profile stays outside the agent control path.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r workers/requirements.txt
+python -m playwright install chromium
+python workers/check.py
+```
 
-## Project status
+In a graphical session, `python workers/desktop.py --profile development` launches a separate Chromium runtime pointed at the local dashboard. This preview does not require Edge. It requires a compatible Chromium binary. See [development](docs/development.md) for local runtime paths and test profiles.
 
-Pre-alpha. Source is public for review. License and redistribution terms are pending. Do not submit third-party code or confidential information.
+## Project map
+
+| Component | What runs today |
+|---|---|
+| [Rust library](src/lib.rs) | Distinct session capabilities, immutable proposals, expiration, revision guards, revocation and stop |
+| [CLI](src/main.rs) | Synthetic demo and stdio mode |
+| [MCP](src/mcp.rs) | Read a fixed guide, create, list and cancel process-local drafts |
+| [Browser UI](apps/dashboard) | Local workspace, optional new-tab manifest, backup and restore |
+| [Browser checks](workers/check.py) | Sandboxed offline Chromium fixtures |
+| [Desktop launcher](workers/desktop.py) | Three named preview directories, no debugger switch |
+
+## Documentation
+
+- [Architecture, threat model, diagrams and 24 primary references](docs/architecture.md)
+- [Verification record and remaining gates](docs/verification.md)
+- [Development and test commands](docs/development.md)
+- [MCP client configuration](docs/mcp.md)
+- [Contributor handoff](CLAUDE.md)
+
+Working name. License and redistribution terms are pending. Do not submit third-party source or confidential information.

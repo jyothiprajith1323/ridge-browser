@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <title>Ridge · Workspace</title
+  ><link rel="stylesheet" href="style.css" />
+  <header>
+    <b><i></i> RIDGE</b><span id="date"></span
+    ><button id="backup">Export</button><button id="restore">Import</button
+    ><input hidden type="file" id="file" accept=".json" />
+  </header>
+  <main>
+    <section id="hero">
+      <small>LOCAL &nbsp; / &nbsp; WORKSPACE</small>
+      <h1 id="clock"></h1>
+      <form id="search">
+        <input
+          id="q"
+          placeholder="Search the web or type / for shortcuts"
+          aria-label="Search Google or filter shortcuts with slash"
+          autocomplete="off"
+        /><button aria-label="Search">↵</button>
+      </form>
+    </section>
+    <p id="notice" role="status"></p>
+    <div id="layout">
+      <article>
+        <nav aria-label="Workspaces"></nav>
+        <div id="links"></div>
+        <form id="add">
+          <input
+            id="name"
+            placeholder="Shortcut name"
+            maxlength="48"
+            aria-label="Shortcut name"
+            required
+          /><input
+            id="url"
+            type="url"
+            placeholder="https://…"
+            aria-label="Shortcut URL"
+            required
+          /><button>Add link</button>
+        </form>
+      </article>
+      <aside>
+        <div class="row">
+          <h2>Up next</h2>
+          <span id="count"></span>
+        </div>
+        <progress aria-label="Task completion" value="0" max="1"></progress>
+        <form id="task">
+          <input
+            id="todo"
+            maxlength="180"
+            placeholder="Add a task"
+            aria-label="New task"
+            required
+          /><button aria-label="Add task">+</button>
+        </form>
+        <div id="list"></div>
+        <h2>Scratchpad</h2>
+        <textarea
+          maxlength="12000"
+          id="notes"
+          placeholder="Notes for this workspace…"
+          aria-label="Workspace notes"
+        ></textarea>
+      </aside>
+    </div>
+    <footer>
+      Alt + 1–7 &nbsp; Workspaces &nbsp; · &nbsp; / &nbsp; Find a link &nbsp; ·
+      &nbsp; Esc &nbsp; Clear search
+      <span>Local data · Keep secrets out of notes</span>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</html>

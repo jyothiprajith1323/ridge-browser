@@ -1,9 +1,20 @@
-# Security status
+# Security status • 0.2 developer preview
 
-This prototype is a local test harness. Never grant it access to a browser, vault, user profile or production service.
+**Only exercise the preview with synthetic data.** This is a development prototype, not a supported browser distribution. No real accounts, production sites, company data, payment flows, vaults or saved credentials. Do not set it as the default browser.
 
-The caller supplies simulated roles. Review and execution share a process. Handles are predictable counters local to one broker lifetime. Approval is per immutable fixture proposal, with no identity authentication, durable logging, crash recovery or external delivery semantics. The demo automatically accepts its synthetic example. It must never be reused as a real approval flow.
+## What is enforced
 
-Before adding IPC, require distinct authenticated identities, reviewer isolation, session-bound opaque handles, strict request limits, and a test proving a stale handle cannot authorize any operation after restart. See the release gates in docs/architecture.md.
+- The policy crate uses distinct in-process capabilities. Each new agent session has a separate identity even for the same role. Opaque object handles cannot be reused across brokers. Approved edits are immutable, single-use and bound to the current revision. Decisions expire after 60 seconds. Tests cover stale state, revocation, concurrent replay and stop.
+- The local stdio server retains an agent interface only. It has no network tools, shell, URL input, profile API, reviewer endpoint or connector for external writes. Each child process has a separate in-memory queue. The demonstration auto-approval exists only in the simulated CLI example.
+- The optional dashboard extension requests no host permissions and has no background service. It stores plain text in the browser. Exports are unencrypted. Opening links or submitting searches will share information with external sites.
+- The separate Playwright check uses the browser sandbox, local fixtures, offline contexts and fresh state. It is not an egress firewall or a safe execution service for untrusted pages.
 
-Use GitHub private vulnerability reporting if enabled. If unavailable, request a private reporting channel from the maintainer without including sensitive details. Do not post credentials, personal data or exploit details in public issues.
+## What is missing
+
+A local caller with OS privileges may bypass the API. There is no authenticated IPC, strong process isolation, durable ledger, credential store, tenant model or audit backend. Process-local draft IDs are labels, not secrets. The demo reviewer does not represent a trusted human. The dashboard is independent of the MCP queue. Never expose an MCP client to untrusted accounts under the assumption that this protects the host.
+
+The preview launches a separate Chromium runtime with persistent, named test directories. It has no Ridge update service. The runtime may access the network. Update or remove it independently. Separate profile paths are not a security sandbox. Never run as root or disable the browser sandbox. Review the [security and delivery gates](docs/architecture.md) before extending the scope.
+
+## Reporting
+
+Use GitHub private vulnerability reporting if enabled. Otherwise request a private channel from the maintainer without including details. Do not post personal information, tokens, exploit details or account data in public issues.

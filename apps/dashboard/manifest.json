@@ -1,0 +1,8 @@
+{
+  "manifest_version": 3,
+  "name": "Ridge Local Workspace",
+  "version": "0.2.0",
+  "description": "A local new tab page for shortcuts, tasks and notes.",
+  "chrome_url_overrides": { "newtab": "index.html" },
+  "permissions": []
+}
