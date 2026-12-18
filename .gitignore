@@ -14,3 +14,6 @@ __pycache__/
 .venv/
 /dist/
 *.pyc
+
+*.db-*
+*.sqlite3*

@@ -1,10 +1,37 @@
 #![forbid(unsafe_code)]
 mod mcp;
+mod store;
 use ridge_policy::{Broker, Error::*, Resource::*, Role::*};
 fn main() {
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
+        [cmd, db, args @ ..] if cmd == "store" => {
+            if let Err(e) = store::run(db.as_ref(), args) {
+                eprintln!("Storage error: {e}");
+                std::process::exit(1)
+            }
+            return;
+        }
+        [cmd, option, db] if cmd == "mcp" && option == "--audit" => {
+            let mut audit = store::Store::open(db.as_ref())
+                .and_then(|store| store.begin())
+                .unwrap_or_else(|_| {
+                    eprintln!("Audit database unavailable");
+                    std::process::exit(1)
+                });
+            let result = mcp::serve(Some(&mut audit));
+            let event = if result.is_ok() {
+                store::Event::Closed
+            } else {
+                store::Event::Aborted
+            };
+            if audit.record(event).is_err() || result.is_err() {
+                eprintln!("Audited session failed");
+                std::process::exit(1)
+            }
+            return;
+        }
         [cmd] if cmd == "mcp" => {
-            if let Err(error) = mcp::serve() {
+            if let Err(error) = mcp::serve(None) {
                 eprintln!("I/O failure: {error}");
                 std::process::exit(1)
             }
@@ -13,7 +40,7 @@ fn main() {
         [] => {}
         [cmd] if cmd == "demo" => {}
         _ => {
-            eprintln!("usage: ridge [demo|mcp]");
+            eprintln!("usage: ridge demo | mcp [--audit DB] | store DB COMMAND");
             std::process::exit(2)
         }
     }

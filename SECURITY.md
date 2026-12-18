@@ -18,3 +18,7 @@ The preview launches a separate Chromium runtime with persistent, named test dir
 ## Reporting
 
 Use GitHub private vulnerability reporting if enabled. Otherwise request a private channel from the maintainer without including details. Do not post personal information, tokens, exploit details or account data in public issues.
+
+## Optional 0.3 metadata store
+
+The [SQLite store](docs/storage.md) is for trusted local paths and synthetic labels. Workspace labels and backup copies are plain text. The optional log tracks MCP outcomes only. It cannot prove actor identity or prevent local tampering. No durable approval, secret, draft or authenticated session is stored.
