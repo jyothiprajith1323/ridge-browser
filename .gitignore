@@ -1,0 +1,11 @@
+/target/
+.env
+.env.*
+*.key
+*.pem
+*.sqlite*
+*.db
+.auth/
+profiles/
+playwright-report/
+test-results/

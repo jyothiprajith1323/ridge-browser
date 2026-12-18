@@ -1,0 +1,10 @@
+[package]
+name = "ridge-policy"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Local authorization model for Ridge with a synthetic connector"
+
+[[bin]]
+name = "ridge"
+path = "src/main.rs"
