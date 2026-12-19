@@ -1,8 +1,8 @@
 # Ridge Browser
 
-**0.5 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
+**0.8 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
 
-Start with the [dashboard](apps/dashboard) or try the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
+Start with the [workspace companion](docs/companion.md), the [dashboard](apps/dashboard) or the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
 
 This is a research preview for synthetic data. A standalone Chromium distribution, password migration, production automation and enterprise controls are future work. See [security limitations](SECURITY.md).
 
@@ -10,7 +10,15 @@ This is a research preview for synthetic data. A standalone Chromium distributio
 
 Open `apps/dashboard/index.html` from a local checkout. The seven workspace buttons organize links, checklists and notes. Type `/rust` to filter shortcuts locally. A normal search sends the query to Google. Export a JSON backup before moving files or clearing storage. Do not save secrets.
 
-For an optional new-tab override, use a disposable Chromium test profile and load `apps/dashboard` as an unpacked extension. The manifest requests no permissions. This path still needs a graphical installation test.
+For an optional new-tab override, use a disposable Chromium test profile and load `apps/dashboard` as an unpacked extension. The manifest requests no permissions. In Chrome for Testing 159 the override was seen on Ctrl+T; it is not applied to a `chrome://newtab` given at startup.
+
+## Workspace companion
+
+An optional sidebar, two workspaces and a local search page, in a new disposable profile. Synthetic data only. See [the companion guide](docs/companion.md).
+
+```sh
+python3 workers/companion.py --offline --chromium /absolute/path/to/chrome
+```
 
 ## Try the Rust broker
 
@@ -51,6 +59,7 @@ In a graphical session, `python workers/desktop.py --profile development` launch
 | [CLI](src/main.rs) | Synthetic demo and stdio mode |
 | [MCP](src/mcp.rs) | Read a fixed guide, create, list and cancel process-local drafts |
 | [Browser UI](apps/dashboard) | Local workspace, optional new-tab manifest, backup and restore |
+| [Workspace companion](apps/companion) | Optional MV3 sidebar and new-tab page, `storage` and `sidePanel` only |
 | [Browser checks](workers/check.py) | Sandboxed offline Chromium fixtures |
 | [Desktop launcher](workers/desktop.py) | Three named preview directories, no debugger switch |
 
@@ -59,6 +68,8 @@ In a graphical session, `python workers/desktop.py --profile development` launch
 - [Architecture, threat model, diagrams and 24 primary references](docs/architecture.md)
 - [Verification record and remaining gates](docs/verification.md)
 - [Development and test commands](docs/development.md)
+- [Workspace companion](docs/companion.md)
+- [Approval decision record](docs/approval-decision.md)
 - [Desktop windows: read-only activity and deny-only review](docs/desktop.md)
 - [MCP client configuration](docs/mcp.md)
 - [Contributor handoff](CLAUDE.md)

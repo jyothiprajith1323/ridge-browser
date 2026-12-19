@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ridge sidebar</title>
+  <link rel="stylesheet" href="style.css" />
+  <body class="panel">
+    <header><h1 id="mark"></h1><div class="actions"><span class="preview">PREVIEW</span><button id="collapse" aria-label="Collapse the sidebar">»</button></div></header>
+    <div id="workspaces" class="switcher" role="group" aria-label="Workspace"></div>
+    <main>
+      <section aria-labelledby="tabs-h">
+        <div class="row"><h2 id="tabs-h">Tabs</h2><button id="new">New tab</button></div>
+        <ul id="tabs"></ul>
+        <button id="restore" class="quiet">Restore closed</button>
+      </section>
+      <section aria-labelledby="pages-h">
+        <h2 id="pages-h">Shortcuts</h2>
+        <ul id="pages"></ul>
+      </section>
+      <section aria-labelledby="note-h">
+        <h2 id="note-h">Notes</h2>
+        <textarea id="note" maxlength="12000" aria-labelledby="note-h" placeholder="Synthetic notes only"></textarea>
+      </section>
+    </main>
+    <footer>Alt+1 and Alt+2 switch workspace · Delete closes a focused tab</footer>
+    <p id="status" role="status"></p>
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

@@ -238,3 +238,12 @@ fn same_user_processes_cannot_read_a_hardened_process() {
     );
     std::thread::sleep(Duration::from_millis(10));
 }
+
+#[test]
+fn the_worker_inherits_no_environment() {
+    // The test runner itself has variables, so an inherited environment would show up here.
+    assert!(std::env::var_os("PATH").is_some());
+    let fixture = Fixture::new("environment");
+    let probe = fixture.probe();
+    assert_eq!(probe.report["environment"], serde_json::json!([]));
+}

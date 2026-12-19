@@ -151,6 +151,9 @@ pub fn spawn_with_output(
 ) -> std::io::Result<Child> {
     Command::new(exe)
         .args(args)
+        // The worker needs no environment: its bootstrap arrives on stdin. This drops display
+        // variables among others. It is cleanup, not a sandbox: see docs/review.md.
+        .env_clear()
         .stdin(Stdio::piped())
         .stdout(stdout)
         .stderr(Stdio::null())
