@@ -19,7 +19,7 @@ jobs::simultaneous_launches_have_exactly_one_owner
 jobs::stale_workers_are_fenced_out_and_retry_needs_fresh_review
 lib::deadline_is_exclusive
 lib::review::engine::escape_tests::the_full_payload_is_inert_complete_and_unambiguous
-lib::review::escape_tests::the_terminal_prompt_says_it_is_not_secure
+lib::review::engine::escape_tests::the_terminal_prompt_says_it_is_not_secure
 lib::review::tests::a_wrong_presentation_burns_the_approval
 lib::review::tests::approvals_are_single_use_and_expire_by_the_injected_clock
 lib::review::tests::concurrent_consumption_succeeds_exactly_once
