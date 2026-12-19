@@ -1,17 +1,3 @@
-CREATE TABLE audit (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    created INTEGER NOT NULL DEFAULT (unixepoch()),
-    session TEXT NOT NULL CHECK(length(session) = 32),
-    event TEXT NOT NULL CHECK(event IN (
-        'session.started', 'session.closed', 'session.aborted', 'protocol.invalid',
-        'protocol.rejected', 'guide.read', 'draft.created', 'draft.list',
-        'draft.cancelled', 'tool.denied',
-        'job.created', 'job.running', 'job.awaiting_approval', 'job.interrupted',
-        'job.cancelled', 'job.failed', 'job.completed'
-    )),
-    job INTEGER CHECK(job IS NULL OR job > 0)
-) STRICT;
-CREATE INDEX audit_created ON audit(created);
 CREATE TABLE job (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL CHECK(kind = 'synthetic'),
@@ -47,8 +33,4 @@ WHEN OLD.state <> NEW.state AND (OLD.state, NEW.state) NOT IN (VALUES
     ('interrupted', 'awaiting_approval'), ('interrupted', 'cancelled'), ('interrupted', 'failed'))
 BEGIN
     SELECT RAISE(ABORT, 'illegal job transition');
-END;
-CREATE TRIGGER job_no_delete BEFORE DELETE ON job
-BEGIN
-    SELECT RAISE(ABORT, 'jobs are retained');
 END;
