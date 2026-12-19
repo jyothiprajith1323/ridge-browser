@@ -1,4 +1,4 @@
-# Security status • 0.6 developer preview
+# Security status • 0.7 developer preview
 
 **Only exercise the preview with synthetic data.** This is a development prototype, not a supported browser distribution. No real accounts, production sites, company data, payment flows, vaults or saved credentials. Do not set it as the default browser.
 
@@ -38,3 +38,7 @@ The worker no longer receives a database path. The reviewer owns the store and t
 Windows has a candidate reviewer over a local named pipe (first instance only, remote clients rejected, protected single-user ACL read back and checked, client process id, token user and logon session verified against a retained handle of the launched child). It is compiled only with the `windows-review` Cargo feature, which CI enables to run real child processes. The normal binary still refuses `review` on Windows. **Windows does not restrict the worker's file or network access**: only a missing console, a private stdin pipe and no database path by construction.
 
 Still not covered: a hostile same-user process on Windows, direct edits to the unauthenticated database file (including rollback to an older copy), memory disclosure, a compromised reviewer terminal and kernel bugs. Review is not a production approval system.
+
+## 0.7 desktop windows
+
+The activity viewer opens the database read-only and shows fixed labels, numbers and timestamps. The graphical review window can show and deny a request but has no way to approve one, because no supported display system gives evidence that input came from a human. Terminal review remains the only approving path and is itself exposed to programs that can type into the terminal. See [desktop](docs/desktop.md).

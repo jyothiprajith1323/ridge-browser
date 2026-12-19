@@ -76,3 +76,7 @@ A denied job becomes `interrupted`. Run `ridge review "$db" 1` again for a fresh
 Unsupported isolation fails closed on Linux: a required Landlock rule that cannot be applied makes the worker exit with code 7 and the review fails. On Windows the worker reports honestly that nothing is enforced, which is why the path is feature-gated.
 
 **Exposure that remains.** The database is unencrypted and unauthenticated. A same-user process can edit it or restore an older copy (rollback). Triggers stop honest code from rolling back fences, and the reviewer notices some tampering, but a local attacker can rewrite the file wholesale. No custom encryption was added and none is claimed.
+
+## 0.7 · Review window
+
+`ridge-desk review` runs this same reviewer behind a window that can only deny. The protocol, binding and isolation are unchanged. The reviewer's `View` gained `payload_full`, the whole payload with everything outside printable ASCII (and the backslash) escaped. See [desktop](desktop.md).
