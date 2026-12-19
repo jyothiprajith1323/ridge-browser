@@ -142,6 +142,11 @@ fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
+/// Wait, bounded, until the job's lease has lapsed. No fixed sleeps.
+fn lapse(s: &Store, id: i64) {
+    wait_until("lease lapse", || s.job(id).unwrap().lease_ms == Some(0));
+}
+
 fn nap(ms: u64) {
     thread::sleep(Duration::from_millis(ms));
 }
@@ -202,13 +207,13 @@ fn stale_workers_are_fenced_out_and_retry_needs_fresh_review() {
     let t = Temp::new();
     let mut s = t.store();
     let id = s.create_job(SESSION).unwrap();
-    let a = s.claim(SESSION, id, 100).unwrap();
+    let a = s.claim(SESSION, id, 2000).unwrap();
     // A second claim while the lease is live is refused.
-    assert_eq!(s.claim(SESSION, id, 100).unwrap_err(), JobError::Owned);
-    nap(300);
+    assert_eq!(s.claim(SESSION, id, 2000).unwrap_err(), JobError::Owned);
+    lapse(&s, id);
     // Lapsed but unreconciled: nobody can claim, and the old owner cannot write.
     assert_eq!(
-        s.claim(SESSION, id, 100).unwrap_err(),
+        s.claim(SESSION, id, 2000).unwrap_err(),
         JobError::NeedsReconcile
     );
     assert_eq!(
@@ -266,9 +271,9 @@ fn revoked_and_expired_authority_cannot_resume() {
     );
     // Expiry also voids it.
     let id = s.create_job(SESSION).unwrap();
-    let a = s.claim(SESSION, id, 100).unwrap();
-    let a = s.await_approval(SESSION, &a, 100).unwrap();
-    nap(300);
+    let a = s.claim(SESSION, id, 2000).unwrap();
+    let a = s.await_approval(SESSION, &a, 2000).unwrap();
+    lapse(&s, id);
     assert_eq!(
         s.resume(SESSION, &a, Grant::synthetic(), 60_000)
             .unwrap_err(),
