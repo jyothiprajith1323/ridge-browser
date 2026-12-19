@@ -97,3 +97,19 @@ Commands: `cargo fmt --check`; `cargo clippy --workspace --offline --locked --al
 **Flake fixed:** the 0.4 heartbeat test failed once on the Windows release runner because a 2 s lease lapsed under load. The lease is now 4 s and the observation period longer. The test still proves that a live job is never reconciled and a dead one is.
 
 **Not run:** graphical launch, extension new-tab behavior and an installed coding assistant (no isolated graphical session). Windows worker filesystem isolation does not exist.
+
+# 0.7 desktop windows verification
+
+Local: same WSL2 machine as 0.6. CI results are on the pull request.
+
+| Check | Local Linux | CI |
+|---|---|---|
+| Core tests (`linux`), debug and release | 88 tests: the 0.6 set, 6 read-only viewer tests and 1 escaping test | Linux, default Windows and windows-review guards |
+| Desktop tests (`linux-desk`), debug and release | 18: 5 state machine, 1 command line, 7 session tests with a real reviewer and worker, 5 headless UI | `desk` job. Windows runs 11: no session tests, review is disabled |
+| Real windows | Private Xvfb only, at 1366×768 and 1920×1080, 100%, 125% and 150%. Enter and Escape deny, expiry, outside cancellation and close observed, with matching events | Not run |
+| Launcher, Chrome for Testing 159.0.8154.6, sandbox on, temporary HOME | Launch, clean exit, relaunch keeps the note, the research profile does not have it | Not run |
+| Unpacked extension, same browser | Ctrl+T shows the Ridge page. A `chrome://newtab` passed at startup is not overridden | Not run |
+
+Commands: `cargo test -p ridge-desk --locked`; `python scripts/check_expected_tests.py linux-desk --package ridge-desk [--release]`; `cargo clippy -p ridge-desk --all-targets -- -D warnings`. The graphical checks were driven by throwaway X scripts outside the repository and are manual.
+
+Session and UI tests simulate the human. They say nothing about real input.
