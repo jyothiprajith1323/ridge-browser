@@ -244,7 +244,9 @@ fn stale_workers_are_fenced_out_and_retry_needs_fresh_review() {
         s.finish(SESSION, &b, State::Completed),
         Err(JobError::Illegal)
     );
-    let b = s.resume(SESSION, &b, Grant::synthetic(), 60_000).unwrap();
+    let b = s
+        .legacy_resume(SESSION, &b, Grant::synthetic(), 60_000)
+        .unwrap();
     s.finish(SESSION, &b, State::Completed).unwrap();
     // Duplicate and stale completions fail.
     assert_eq!(
@@ -265,7 +267,7 @@ fn revoked_and_expired_authority_cannot_resume() {
     // Revocation by cancellation voids the lease even before it expires.
     s.cancel(SESSION, id).unwrap();
     assert_eq!(
-        s.resume(SESSION, &a, Grant::synthetic(), 60_000)
+        s.legacy_resume(SESSION, &a, Grant::synthetic(), 60_000)
             .unwrap_err(),
         JobError::Stale
     );
@@ -275,7 +277,7 @@ fn revoked_and_expired_authority_cannot_resume() {
     let a = s.await_approval(SESSION, &a, 2000).unwrap();
     lapse(&s, id);
     assert_eq!(
-        s.resume(SESSION, &a, Grant::synthetic(), 60_000)
+        s.legacy_resume(SESSION, &a, Grant::synthetic(), 60_000)
             .unwrap_err(),
         JobError::Stale
     );

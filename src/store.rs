@@ -477,13 +477,42 @@ pub struct Lease {
     pub fence: i64,
     pub revision: i64,
 }
-/// Marks a decision by the in-process synthetic reviewer. Not persisted and not serializable.
-/// A trusted reviewer service must replace this and bind identity, operation and payload.
-pub struct Grant(());
-impl Grant {
-    pub fn synthetic() -> Self {
-        Self(())
+impl Lease {
+    /// SHA-256 of the owner token. Lets a reviewer bind to this claim without learning the token.
+    pub fn owner_digest(&self) -> [u8; 32] {
+        owner_digest(&self.owner)
     }
+    /// Follow the revision after a transition the reviewer made on this job's behalf.
+    pub(crate) fn adopt_revision(&mut self, revision: i64) {
+        self.revision = revision;
+    }
+}
+/// LEGACY v0.4 simulations. Nothing here involves a human, an authenticated peer or a binding.
+/// The reviewed path (`crate::review`) never touches this module.
+pub mod legacy {
+    /// Stands for a simulated in-process decision. Not persisted, not serializable, not a review.
+    pub struct Grant(());
+    impl Grant {
+        pub fn synthetic() -> Self {
+            Self(())
+        }
+    }
+}
+pub use legacy::Grant;
+
+/// What the reviewer can see about a job. The owner appears only as a digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub state: State,
+    pub fence: i64,
+    pub revision: i64,
+    pub owner: Option<[u8; 32]>,
+    pub lease_live: bool,
+}
+
+pub fn owner_digest(owner: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(owner.as_bytes()).into()
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobRow {
@@ -603,6 +632,129 @@ impl Store {
             ..lease.clone()
         })
     }
+    /// Reviewed claim. The job never commits a running state: queued goes through running to
+    /// awaiting_approval inside one transaction, and interrupted lands there directly. Only
+    /// `approve_resume` can move it on.
+    pub fn claim_awaiting(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (state, revision, fence, live): (String, i64, i64, bool) = tx
+            .query_row(
+                &format!("SELECT state,revision,fence,coalesce(lease_ms > {NOW_MS}, 0) FROM job WHERE id=?1"),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => JobError::Missing,
+                other => other.into(),
+            })?;
+        let hops = match State::parse(&state) {
+            Some(State::Queued) => 2,
+            Some(State::Interrupted) => 1,
+            Some(State::Running | State::AwaitingApproval) if live => return Err(JobError::Owned),
+            Some(State::Running | State::AwaitingApproval) => return Err(JobError::NeedsReconcile),
+            _ => return Err(JobError::Illegal),
+        };
+        let owner: String = tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
+        let mut revision_now = revision;
+        if hops == 2 {
+            tx.execute(
+                &format!("UPDATE job SET state='running', owner=?1, fence=fence+1, revision=revision+1, lease_ms={NOW_MS}+?2, updated=unixepoch() WHERE id=?3 AND revision=?4"),
+                params![owner, lease_ms, id, revision],
+            )?;
+            revision_now += 1;
+        }
+        let from_interrupted = hops == 1;
+        tx.execute(
+            &format!("UPDATE job SET state='awaiting_approval', owner=?1, fence=CASE WHEN ?5 THEN fence+1 ELSE fence END, revision=revision+1, lease_ms={NOW_MS}+?2, updated=unixepoch() WHERE id=?3 AND revision=?4"),
+            params![owner, lease_ms, id, revision_now, from_interrupted],
+        )?;
+        Self::wrap(Self::job_event(&tx, session, id, State::AwaitingApproval))?;
+        tx.commit()?;
+        Ok(Lease {
+            job: id,
+            owner,
+            fence: fence + 1,
+            revision: revision_now + 1,
+        })
+    }
+    /// Read-only view for the reviewer. Never exposes the owner token.
+    pub fn snapshot(&self, id: i64) -> JobResult<Snapshot> {
+        let (state, fence, revision, owner, live): (String, i64, i64, Option<String>, bool) = self
+            .db
+            .query_row(
+                &format!("SELECT state,fence,revision,owner,coalesce(lease_ms > {NOW_MS}, 0) FROM job WHERE id=?1"),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => JobError::Missing,
+                other => other.into(),
+            })?;
+        Ok(Snapshot {
+            state: State::parse(&state).unwrap_or(State::Failed),
+            fence,
+            revision,
+            owner: owner.as_deref().map(owner_digest),
+            lease_live: live,
+        })
+    }
+    /// The only reviewed route into running. One immediate transaction revalidates state, owner
+    /// digest, fence, revision and a live lease, then moves the job and records both events.
+    /// Any mismatch is `Stale` and changes nothing. Returns the new revision.
+    pub(crate) fn approve_resume(
+        &mut self,
+        session: &str,
+        id: i64,
+        fence: i64,
+        revision: i64,
+        owner: [u8; 32],
+    ) -> JobResult<i64> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let row: Option<(String, i64, i64, Option<String>, bool)> = tx
+            .query_row(
+                &format!("SELECT state,fence,revision,owner,coalesce(lease_ms > {NOW_MS}, 0) FROM job WHERE id=?1"),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .ok();
+        let Some((state, f, r, current, live)) = row else {
+            return Err(JobError::Missing);
+        };
+        let valid = state == State::AwaitingApproval.label()
+            && f == fence
+            && r == revision
+            && live
+            && current.as_deref().map(owner_digest) == Some(owner);
+        if !valid {
+            return Err(JobError::Stale);
+        }
+        tx.execute(
+            "UPDATE job SET state='running', revision=revision+1, updated=unixepoch() WHERE id=?1 AND revision=?2",
+            params![id, revision],
+        )?;
+        Self::wrap(append(&tx, session, Some(id), State::Running.event()))?;
+        Self::wrap(append(&tx, session, Some(id), "review.approved"))?;
+        tx.commit()?;
+        Ok(revision + 1)
+    }
+    /// Record one fixed, content-free event. Callers pass only constant labels.
+    pub(crate) fn note(
+        &mut self,
+        session: &str,
+        id: Option<i64>,
+        event: &'static str,
+    ) -> JobResult<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::wrap(append(&tx, session, id, event))?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn heartbeat(&mut self, session: &str, lease: &Lease, lease_ms: i64) -> JobResult<Lease> {
         let state = self.job(lease.job)?.state;
         self.step(session, lease, state, Some(lease_ms))
@@ -615,8 +767,9 @@ impl Store {
     ) -> JobResult<Lease> {
         self.step(session, lease, State::AwaitingApproval, Some(lease_ms))
     }
-    /// Approvals live in memory only, so this cannot be called after a restart.
-    pub fn resume(
+    /// LEGACY simulation: resume with a fake in-process grant. The reviewed path uses
+    /// `approve_resume` through `crate::review` instead. Approvals are never stored.
+    pub fn legacy_resume(
         &mut self,
         session: &str,
         lease: &Lease,
@@ -735,6 +888,7 @@ pub fn run_job(path: &Path, args: &[String]) -> Result<()> {
         [cmd] if cmd == "reconcile" => println!("reconciled {}", store.reconcile(&session)?),
         [cmd] if cmd == "demo" => demo(&mut store, &session)?,
         [cmd, id, rest @ ..] if cmd == "run" => {
+            eprintln!("LEGACY SIMULATION: this worker needs no review. Use `ridge review` for review.");
             let (mut lease_s, mut hold) = (30, false);
             let mut it = rest.iter();
             while let Some(flag) = it.next() {
@@ -804,7 +958,9 @@ fn worker(mut store: Store, session: &str, id: i64, lease_ms: i64, hold: bool) -
 
 fn demo(store: &mut Store, session: &str) -> Result<()> {
     use crate::{Broker, Resource::PublicGuide, Role::Editor};
-    println!("Ridge job demo | synthetic, local, no network");
+    println!(
+        "LEGACY SIMULATION: no human review, no authenticated peer. Use `ridge review` for review."
+    );
     let id = store.create_job(session)?;
     let lease = store.claim(session, id, 30_000)?;
     let lease = store.await_approval(session, &lease, 30_000)?;
@@ -817,7 +973,7 @@ fn demo(store: &mut Store, session: &str) -> Result<()> {
         .map_err(|_| "proposal refused")?;
     reviewer.decide(&op, true).map_err(|_| "decision refused")?;
     agent.execute(&op).map_err(|_| "execution refused")?;
-    let lease = store.resume(session, &lease, Grant::synthetic(), 30_000)?;
+    let lease = store.legacy_resume(session, &lease, Grant::synthetic(), 30_000)?;
     println!("job {id}: {}", store.job(id)?.state.label());
     store.finish(session, &lease, State::Completed)?;
     println!("job {id}: {}", store.job(id)?.state.label());

@@ -18,6 +18,24 @@ fn main() {
             }
             return;
         }
+        [cmd, db, job, rest @ ..] if cmd == "review" => {
+            let job = job.parse::<i64>().ok().filter(|j| *j > 0);
+            let result = job
+                .ok_or(ridge_policy::review::ReviewError::Protocol("job id"))
+                .and_then(|j| ridge_policy::review::run_review(db.as_ref(), j, rest));
+            if let Err(e) = result {
+                eprintln!("Review error: {e}");
+                std::process::exit(1)
+            }
+            return;
+        }
+        [cmd, db, job] if cmd == "worker-session" => {
+            let code = match job.parse::<i64>() {
+                Ok(j) if j > 0 => ridge_policy::review::worker_main(db.as_ref(), j),
+                _ => 2,
+            };
+            std::process::exit(code)
+        }
         [cmd, option, db] if cmd == "mcp" && option == "--audit" => {
             let mut audit = store::Store::open(db.as_ref())
                 .and_then(|store| store.begin())
@@ -47,7 +65,7 @@ fn main() {
         [] => {}
         [cmd] if cmd == "demo" => {}
         _ => {
-            eprintln!("usage: ridge demo | mcp [--audit DB] | store DB COMMAND | job DB COMMAND");
+            eprintln!("usage: ridge demo | mcp [--audit DB] | store DB COMMAND | job DB COMMAND | review DB JOB [--ttl SECONDS]");
             std::process::exit(2)
         }
     }
