@@ -12,6 +12,12 @@ const V1: &str = concat!(
     include_str!("../src/sql/workspace.sql"),
     include_str!("../src/sql/v1_audit.sql")
 );
+const V2: &str = concat!(
+    include_str!("../src/sql/workspace.sql"),
+    include_str!("../src/sql/audit_v2.sql"),
+    include_str!("../src/sql/job.sql"),
+    include_str!("../src/sql/delete_v2.sql")
+);
 const APP_ID: i64 = 0x52494447;
 
 struct Temp(PathBuf);
@@ -96,7 +102,7 @@ fn migration_backs_up_first_and_preserves_data() {
     let t = Temp::v1();
     let o = t.run(&["store", "data.db", "migrate", "before.db"]);
     assert!(o.status.success(), "{o:?}");
-    assert_eq!(t.version(), 2);
+    assert_eq!(t.version(), 3);
     let backup = Connection::open(t.0.join("before.db")).unwrap();
     assert_eq!(
         backup
@@ -193,4 +199,75 @@ fn damaged_database_is_not_migrated() {
     }
     assert_eq!(bytes, t.bytes());
     assert!(!t.0.join("bak.db").exists());
+}
+
+fn v2() -> Temp {
+    let t = Temp::v1();
+    let path = t.0.join("data.db");
+    fs::remove_file(&path).unwrap();
+    let db = t.sql();
+    db.execute_batch(V2).unwrap();
+    db.execute_batch(
+        "INSERT INTO workspace(profile,label) VALUES ('testing','Gamma');
+         INSERT INTO job(kind,state) VALUES ('synthetic','queued');
+         INSERT INTO job(kind,state,revision,fence) VALUES ('synthetic','cancelled',1,1);
+         INSERT INTO audit(session,event,job) VALUES ('22222222222222222222222222222222','job.created',1);
+         INSERT INTO audit(session,event) VALUES ('22222222222222222222222222222222','session.started');
+         PRAGMA user_version=2;",
+    )
+    .unwrap();
+    db.pragma_update(None, "application_id", APP_ID).unwrap();
+    drop(db);
+    t
+}
+
+#[test]
+fn schema_two_migrates_with_jobs_and_job_ids_intact() {
+    let t = v2();
+    let before = t.bytes();
+    let o = t.run(&["store", "data.db", "migrate", "--dry-run"]);
+    assert!(o.status.success(), "{o:?}");
+    assert_eq!(before, t.bytes());
+    assert!(t
+        .run(&["store", "data.db", "migrate", "v2-backup.db"])
+        .status
+        .success());
+    assert_eq!(t.version(), 3);
+    let backup = Connection::open(t.0.join("v2-backup.db")).unwrap();
+    assert_eq!(
+        backup
+            .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+            .unwrap(),
+        2
+    );
+    drop(backup);
+    let status = String::from_utf8(t.run(&["job", "data.db", "status"]).stdout).unwrap();
+    assert!(status.contains("\"state\":\"queued\"") && status.contains("\"state\":\"cancelled\""));
+    let jobs: Vec<Option<i64>> = t
+        .sql()
+        .prepare("SELECT job FROM audit ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(jobs, [Some(1), None]);
+    // Ids are never reused: the sequence continues after the highest id ever issued.
+    assert_eq!(
+        String::from_utf8(t.run(&["job", "data.db", "new"]).stdout)
+            .unwrap()
+            .trim(),
+        "3"
+    );
+}
+
+#[test]
+fn chain_from_schema_one_reaches_three_in_one_run() {
+    let t = Temp::v1();
+    assert!(t
+        .run(&["store", "data.db", "migrate", "chain.db"])
+        .status
+        .success());
+    assert_eq!(t.version(), 3);
+    assert!(t.run(&["store", "data.db", "check"]).status.success());
 }

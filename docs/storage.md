@@ -93,9 +93,9 @@ ridge job DB demo                 # in-process synthetic lifecycle with simulate
 
 `run` is a synthetic worker for tests and demos. It claims, prints `ready ID STATE`, then reads `complete` or `fail` on stdin. End of input releases the job as interrupted. These are trusted operator commands. The four MCP tools are unchanged and cannot reach them.
 
-## Trusted reviewer identity (design, not implemented)
+## Trusted reviewer identity (implemented for Linux in 0.5, see [review](review.md))
 
-No reviewer IPC exists, and none may be enabled until this holds:
+The 0.5 reviewer implements this design on Linux. Windows remains disabled until it can meet every item:
 
 1. The reviewer is a separate process started by the user, never by an agent. It listens only on a per-user local endpoint: a Unix socket in a 0700 directory, or a Windows named pipe with an ACL for the current user. No network listener.
 2. Each connecting peer is identified by the operating system (peer credentials on a Unix socket, the client token on a named pipe) and then by a fresh session secret issued to a client at start-up over an inherited handle. The agent receives neither the secret nor the endpoint path.
@@ -104,3 +104,11 @@ No reviewer IPC exists, and none may be enabled until this holds:
 5. A change of job revision or fence, such as a restart or reconcile, voids pending approvals.
 
 Rust type safety alone is not a process boundary. Until the reviewer runs as a separate authenticated process, treat the in-process broker as a model.
+
+## 0.5 · Schema 3, stale-attempt events and retention
+
+Schema 3 adds fixed event names `job.stale`, `job.refused`, `job.pruned`, `review.requested`, `review.approved`, `review.denied`, `review.expired` and `review.failed`, and a deletion trigger. Migration chains 1 to 2 to 3 inside one transaction with the same dry run, new-file verified backup and rollback behavior. Every step of the chain has an injected-failure test. A schema 2 file is refused by everything except `migrate` until upgraded. Migration is one way.
+
+**Stale and refused attempts.** A write with lost authority records `job.stale`. A claim or cancel that is not allowed (live owner, unreconciled lapse, wrong state) and an illegal transition record `job.refused`. Each row holds only a session label, a time, a fixed name and the job id. The write is best effort and never changes the answer the caller sees. A looping client can add rows only up to the existing seven-day and 10,000-row audit caps. Attempts on unknown job ids are not recorded.
+
+**Retention.** `ridge job DB prune DAYS` (1 to 3650) deletes cancelled, failed and completed jobs last updated at least that many days ago, in one transaction with one `job.pruned` row each. Queued, running, awaiting and interrupted jobs are never deleted, so nothing live or recoverable is lost. To make an abandoned interrupted job eligible, cancel it first. A database trigger independently refuses deleting any non-final job or any job updated in the last day. Job ids are never reused, because the AUTOINCREMENT high-water mark survives deletion. Audit rows are separate and keep their own retention, so a pruned job's events may linger until the seven-day window. Deleted rows leave free pages in the file until SQLite reuses them. This is not secure erasure.
