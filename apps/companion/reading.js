@@ -1,6 +1,7 @@
 // The reading list as shown on both the new-tab page and the sidebar. All saved text is inert.
 import { WORKSPACES } from "./core.js";
 import { MAX_LABEL, MAX_URL, MESSAGES, parseLink, readLinks } from "./links.js";
+import { transfer } from "./transfer.js";
 import { el, send } from "./ui.js";
 
 /**
@@ -189,9 +190,10 @@ export function readingList(host) {
     focusUndo();
   }
 
+  const files = transfer(() => view);
   host.append(
     el("div", { class: "row" }, el("h2", { id: "links-h" }, "Reading list"), add),
-    form, status, notice, list, undo,
+    form, status, notice, list, undo, ...files.elements,
   );
 
   return {
@@ -201,6 +203,7 @@ export function readingList(host) {
       view = outdated ? { ...next, links: [], outdated } : next;
       if (!workspaceChosen) workspace.value = view.state.selected;
       draw();
+      files.update(view);
     },
   };
 }

@@ -76,6 +76,8 @@ body.home { min-height: 100vh; display: flex; flex-direction: column; gap: 28px;
 .add-form label { color: var(--muted); font-size: 12px; }
 .add-form .actions { margin-top: 4px; }
 .primary { border-color: var(--red); font-weight: 600; }
+.preview-list { max-height: 16em; overflow-y: auto; }
+.preview-list li { margin-bottom: 4px; }
 .links li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
 .links .actions button { padding: 4px 9px; font-size: 13px; }
 .links li.empty { background: none; border: 0; padding: 6px 2px; margin: 0; }
@@ -84,7 +86,7 @@ body.home { min-height: 100vh; display: flex; flex-direction: column; gap: 28px;
 .name { overflow-wrap: anywhere; font-weight: 600; }
 .address { direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
 .hint, .message { color: var(--muted); font-size: 12px; }
-.message:empty { display: none; }
+.message:empty, .transfer-status:empty { display: none; }
 .problem { color: var(--red-text); font-size: 12px; }
 
 body.doc { max-width: 640px; margin: 0 auto; padding: 40px 24px; }
