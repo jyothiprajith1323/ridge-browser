@@ -44,6 +44,11 @@ def run_tests(release, features):
     return done.returncode, done.stdout
 
 
+def normalize(name):
+    """Doc-test names carry a path separator and a line number that differ per platform."""
+    return re.sub(r" \(line \d+\)", "", name.replace("\\", "/"))
+
+
 def parse(output):
     seen = {}
     current = "?"
@@ -53,7 +58,7 @@ def parse(output):
         elif DOCTEST.match(line):
             current = "doc"
         elif m := CASE.match(line.strip()):
-            seen[f"{current}::{m.group('name')}"] = m.group("result")
+            seen[f"{current}::{normalize(m.group('name'))}"] = m.group("result")
     return seen
 
 

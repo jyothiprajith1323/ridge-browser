@@ -1,5 +1,5 @@
-doc::src/lib.rs - Agent (line 91) - compile fail
-doc::src/lib.rs - Agent (line 97) - compile fail
+doc::src/lib.rs - Agent - compile fail
+doc::src/lib.rs - Agent - compile fail
 jobs::a_lease_cannot_be_used_on_another_job
 jobs::cancellation_stops_a_running_worker_without_letting_it_write
 jobs::clean_release_marks_interrupted

@@ -1,5 +1,5 @@
-doc::src/lib.rs - Agent (line 91) - compile fail
-doc::src/lib.rs - Agent (line 97) - compile fail
+doc::src/lib.rs - Agent - compile fail
+doc::src/lib.rs - Agent - compile fail
 isolation::after_isolation_the_worker_cannot_reach_the_database_sidecars_terminal_or_files
 isolation::network_access_is_denied_where_the_kernel_can_enforce_it
 isolation::same_user_processes_cannot_read_a_hardened_process
