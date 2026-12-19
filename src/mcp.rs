@@ -1,5 +1,5 @@
 //! Bounded, local, fixture-only MCP stdio adapter. A process owns one session.
-use crate::store::{Audit, Event};
+use ridge_policy::store::{Audit, Event};
 use ridge_policy::{Agent, Broker, Handle, Resource, Role};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
