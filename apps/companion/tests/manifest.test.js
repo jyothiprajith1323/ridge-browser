@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import { PAGES } from "../core.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const read = (name) => readFileSync(root + name, "utf8");
+// A Windows checkout may have CRLF line endings.
+const read = (name) => readFileSync(root + name, "utf8").replace(/\r\n/g, "\n");
 const manifest = JSON.parse(read("manifest.json"));
 const scripts = ["background.js", "core.js", "links.js", "reading.js", "ui.js", "panel.js", "newtab.js"];
 const htmlFiles = ["panel.html", "newtab.html", ...PAGES.map((p) => p.path)];
