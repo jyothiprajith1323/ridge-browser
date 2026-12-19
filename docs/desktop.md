@@ -67,3 +67,4 @@ Release build on WSL2 (Linux 6.18, 2 build jobs), inside Xvfb at 1366×768 with 
 - Wayland, WSLg on the real desktop, Windows and real human input were not exercised. Windows is compiled and headless-tested in CI only.
 - At 150% on 1366×768 the lower fields of a request need scrolling. The payload and Deny stay visible.
 - Glyphs outside the bundled fonts do not render.
+- The worker inherits the environment, including `DISPLAY`, `WAYLAND_DISPLAY` and `XAUTHORITY`, as it does under the terminal reviewer. Its Landlock rules restrict files and TCP, not an already reachable display socket.

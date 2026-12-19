@@ -107,6 +107,7 @@ Local: same WSL2 machine as 0.6. CI results are on the pull request.
 | Core tests (`linux`), debug and release | 88 tests: the 0.6 set, 6 read-only viewer tests and 1 escaping test | Linux, default Windows and windows-review guards |
 | Desktop tests (`linux-desk`), debug and release | 18: 5 state machine, 1 command line, 7 session tests with a real reviewer and worker, 5 headless UI | `desk` job. Windows runs 11: no session tests, review is disabled |
 | Real windows | Private Xvfb only, at 1366×768 and 1920×1080, 100%, 125% and 150%. Enter and Escape deny, expiry, outside cancellation and close observed, with matching events | Not run |
+| GUI descriptors | A running `ridge-desk view` in Xvfb had no descriptor above 2 without close-on-exec (`/proc/PID/fdinfo` flags), so a child inherits none of them. One observation on this driver stack, not a guard | Not run |
 | Launcher, Chrome for Testing 159.0.8154.6, sandbox on, temporary HOME | Launch, clean exit, relaunch keeps the note, the research profile does not have it | Not run |
 | Unpacked extension, same browser | Ctrl+T shows the Ridge page. A `chrome://newtab` passed at startup is not overridden | Not run |
 
