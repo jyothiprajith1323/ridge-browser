@@ -79,6 +79,7 @@ def main():
         for line in (ROOT / "tests" / "expected" / f"{args.expected}.txt").read_text().splitlines()
         if line.strip() and not line.startswith("#")
     ]
+    expected = list(dict.fromkeys(expected))  # doc-test names can normalize to the same name
     problems = []
     if code != 0:
         problems.append(f"cargo test exited with {code}")
