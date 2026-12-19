@@ -310,10 +310,11 @@ fn a_lease_cannot_be_used_on_another_job() {
 fn heartbeat_protects_a_live_job_and_process_death_is_found_by_lease_expiry() {
     let t = Temp::new();
     let id = t.new_job();
-    let mut w = t.worker(id, &["--lease", "2"]);
+    let mut w = t.worker(id, &["--lease", "4"]);
     assert_eq!(w.line().unwrap(), format!("ready {id} running"));
     // Another process reconciling repeatedly, across more than one lease period, changes nothing.
-    for _ in 0..6 {
+    // The lease is 4 s, not 2 s, because a loaded Windows release runner stalled a heartbeat once.
+    for _ in 0..10 {
         assert_eq!(
             t.ok(&["job", "data.db", "reconcile"]).trim(),
             "reconciled 0"

@@ -14,13 +14,17 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(any(target_os = "linux", all(windows, feature = "windows-review")))]
+mod engine;
+#[cfg(any(target_os = "linux", all(windows, feature = "windows-review")))]
+pub use engine::*;
 #[cfg(target_os = "linux")]
-mod linux;
-#[cfg(target_os = "linux")]
-pub use linux::*;
-#[cfg(not(target_os = "linux"))]
+pub mod linux;
+#[cfg(not(any(target_os = "linux", all(windows, feature = "windows-review"))))]
 mod other;
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(windows, feature = "windows-review"))]
+pub mod windows;
+#[cfg(not(any(target_os = "linux", all(windows, feature = "windows-review"))))]
 pub use other::*;
 
 pub const POLICY_VERSION: u32 = 1;
@@ -256,16 +260,15 @@ pub struct Fields {
     pub job: u64,
     pub fence: u64,
     pub revision: u64,
-    pub owner: [u8; 32],
     pub operation: String,
     pub payload: String,
 }
-pub const FIELD_KEYS: [&str; 6] = ["job", "fence", "revision", "owner", "op", "payload"];
+pub const FIELD_KEYS: [&str; 5] = ["job", "fence", "revision", "op", "payload"];
 impl Fields {
     pub fn to_json(&self, tag: &str, id: Option<[u8; 16]>) -> Value {
         let mut v = serde_json::json!({
             "t": tag, "job": self.job, "fence": self.fence, "revision": self.revision,
-            "owner": hex(&self.owner), "op": self.operation, "payload": self.payload,
+            "op": self.operation, "payload": self.payload,
         });
         if let Some(id) = id {
             v["id"] = hex(&id).into();
@@ -281,7 +284,6 @@ impl Fields {
             job: number(map, "job")?,
             fence: number(map, "fence")?,
             revision: number(map, "revision")?,
-            owner: unhex(text(map, "owner")?).ok_or(ReviewError::Protocol("owner digest"))?,
             operation: text(map, "op")?.to_owned(),
             payload,
         })
@@ -500,7 +502,6 @@ mod tests {
             job: 1,
             fence: 2,
             revision: 3,
-            owner: [4; 32],
             operation: OPERATION.into(),
             payload: "p".into(),
         };
@@ -519,9 +520,6 @@ mod tests {
         let mut big = map.clone();
         big.insert("payload".into(), "x".repeat(MAX_PAYLOAD + 1).into());
         assert!(Fields::parse(&big).is_err());
-        let mut bad_owner = map.clone();
-        bad_owner.insert("owner".into(), "zz".into());
-        assert!(Fields::parse(&bad_owner).is_err());
         assert_eq!(unhex::<2>("0aFf"), Some([10, 255]));
         assert_eq!(unhex::<2>("0aF"), None);
     }

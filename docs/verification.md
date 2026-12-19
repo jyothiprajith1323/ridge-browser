@@ -71,3 +71,29 @@ Same machine as above (Linux 6.18 x86-64 on WSL2, Rust 1.100.1, Python 3.14.4, N
 | Graphical launch, extension, installed assistant | Not run |
 
 Timing: review tests use bounded polling of at most 20 seconds, with leases of 1.5 to 120 seconds and decision windows of 2 to 60 seconds. Expiry logic is tested with an injected clock, not sleeps.
+
+# 0.6 reviewer-owned storage and isolation verification
+
+Local: Linux 6.18.58 x86-64 on WSL2 (IronKV), Rust 1.100.1, Python 3.14.4, Node 24.24.0, Chrome for Testing headless shell 160.0.8195.19, two build jobs, Landlock ABI 7 available. CI: GitHub `ubuntu-latest` and `windows-latest` (see the pull request checks for the exact runs). Local and CI results are reported separately below.
+
+| Check | Local Linux | CI |
+|---|---|---|
+| fmt, Clippy `-D warnings` (workspace, locked, offline) | Pass | Both runners. Windows also runs Clippy with `ridge-policy/windows-review` |
+| Linux, debug and release | 82 tests each: 11 library, 5 isolation, 17 jobs, 8 migration, 8 policy, 19 review, 4 stdio, 8 storage, 2 compile-fail | Linux runner runs the same guard |
+| Windows default build | n/a | 63 expected names (the 11 library, 17 jobs, 8 migration, 8 policy, 4 stdio, 8 storage, 5 winpipe, 1 normalized compile-fail name and 1 refusal test): `review` and `worker-session` refuse. No review tests compile |
+| Windows with `windows-review`, debug and release | n/a | 19 review tests with real child processes plus the 5 `ridge-winpipe` tests, in addition to the common set. No isolation tests: nothing is enforced there |
+| Expected-case guard | `python scripts/check_expected_tests.py linux [--release]` | Fails on a missing, skipped, failed or unlisted case. Doc-test names are normalized, so two compile-fail tests count as one name |
+
+Commands: `cargo fmt --check`; `cargo clippy --workspace --offline --locked --all-targets -- -D warnings`; `python scripts/check_expected_tests.py <linux|windows-default|windows-review> [--release] [--features ridge-policy/windows-review]`; `cargo run --offline --locked -- demo`; `python scripts/check_mcp.py` in venvs with mcp 1.29.0 and 2.4.0; `python -m unittest discover -s workers`; `node --check apps/dashboard/app.js`; `python workers/check.py --chromium <headless shell>`.
+
+**Linux to Windows test map** (all 19 review tests in `tests/review.rs` are platform neutral and run on both, through the `Listener`, `Stream`, `spawn_worker` and `hold` abstraction): approved, denied, retry, wrong pid, wrong secret, replay and changed fields, injected-clock expiry, late decider, cancellation, fence and lease change, reviewer restart, database tampering, malformed frames, timeouts, worker death, reviewer death, no-terminal refusal, legacy labels, MCP tools unchanged. Transport specifics map to `ridge-winpipe` tests: first-instance refusal, ACL read back, expected and unexpected client pid, deadline and cancelled-read recovery, accept timeout. The five Linux isolation tests (inherited handles, terminal, database and sidecar denial, TCP, same-user memory read) have no Windows equivalent because Windows isolation is not enforced. This is a recorded gap.
+
+**Mutation checks** (restored afterwards): without Landlock two isolation tests fail, without `setsid` the terminal test fails, without non-dumpable the same-user test fails. In CI, disabling the Windows client pid comparison failed `the_expected_process_is_accepted_and_others_are_not` on the Windows runner (run 50453146613), then the change was reverted.
+
+**Regression, local:** MCP check passed on mcp 1.29.0 and 2.4.0 with the four tools unchanged; launcher tests (3), `node --check` and the headless Chromium check (two clean contexts, four widths, no page HTTP requests) passed.
+
+**Performance, local, release:** binary 3.4 MB. The approved review test with a real worker takes 0.04 s of test time (about 0.15 s wall including process start, 29 MB peak). The whole 19-test review suite takes about 5 s, mostly deliberate timeout tests.
+
+**Flake fixed:** the 0.4 heartbeat test failed once on the Windows release runner because a 2 s lease lapsed under load. The lease is now 4 s and the observation period longer. The test still proves that a live job is never reconciled and a dead one is.
+
+**Not run:** graphical launch, extension new-tab behavior and an installed coding assistant (no isolated graphical session). Windows worker filesystem isolation does not exist.

@@ -1,6 +1,6 @@
-# 0.5 · Local human review of one synthetic job
+# 0.5 and 0.6 · Local human review of one synthetic job
 
-A person reviews and approves one synthetic operation in a separate local process. Linux only for now. Everything is synthetic, offline and local. There are no live browser actions, no real profiles or credentials, no external messages, no network listener and no new MCP tools.
+A person reviews and approves one synthetic operation in a separate local process. Linux by default. A Windows candidate path exists behind a build feature (see 0.6 below). Everything is synthetic, offline and local. There are no live browser actions, no real profiles or credentials, no external messages, no network listener and no new MCP tools.
 
 ## Run it
 
@@ -26,7 +26,7 @@ A denied job becomes `interrupted`. Run `ridge review "$db" 1` again for a fresh
 
 - **The operator** starts `ridge review` in a terminal and is the only human input. It needs stdin and stderr to be terminals. Without them it refuses before touching the database.
 - **The reviewer** is that process. It owns the endpoint, the approval table (memory only), the clock and the decision. It reads the job row itself and writes the audit rows and the one transition into `running`.
-- **The worker** is `ridge worker-session`, started by the reviewer. Never run it by hand: it refuses a terminal stdin and has nothing to read without the reviewer. It owns the job lease and the owner token. It can claim the job, ask for review, and finish or release it. It cannot decide.
+- **The worker** is `ridge worker-session`, started by the reviewer with no arguments. Never run it by hand: it refuses a terminal stdin and has nothing to read without the reviewer. Since 0.6 it holds no database path and no owner token. It can ask for review of one operation, execute after an approval and report finish. It cannot decide and cannot write the database.
 - **The agent** (the four MCP tools) has no route to any of this.
 
 ## What the reviewer checks
@@ -49,9 +49,30 @@ A denied job becomes `interrupted`. Run `ridge review "$db" 1` again for a fresh
 
 ## Limits you must not forget
 
-- Same-user processes are not isolated from each other. A process running as you can use ptrace, read process memory, open the controlling terminal, or edit the SQLite file directly, and the review never sees that. The worker shares the reviewer's controlling terminal. Only its stdin is private.
+- A hostile process of the same user outside the worker is not stopped. It can edit the SQLite file directly, read the reviewer's memory (the reviewer is non-dumpable on Linux, which blocks only unprivileged ptrace and core dumps), or type into your terminal. The worker itself is isolated on Linux (see 0.6).
 - The database is unencrypted and unauthenticated. Anyone who can write it can change a job's state. The reviewer's checks assume honest database contents.
 - The approval id and the secret live in process memory. Memory is not zeroized.
 - The confirmation code stops stale typed input and blind approval. It does not prove the human understood the payload.
-- Windows has no peer verification yet, so `review` and `worker-session` are disabled and refuse there. The portable parts (binding, approval table, framing) are tested on Windows. A named pipe with an ACL and client token checks is the remaining work.
+- On Windows `review` and `worker-session` refuse in the normal binary. The candidate named-pipe path is compiled only with `--features windows-review` and is not enabled by default.
 - A preview that passes its tests does not establish production security.
+
+## 0.6 · Trust boundary and isolation
+
+**Reviewer-owned storage.** The reviewer opens the database, holds the lease and owner token, claims the job (`claim_awaiting`) before spawning the worker, and is the only code that calls `approve_resume`. The worker receives `{endpoint, secret, ttl}` once on its private stdin and a request carries only job, fence, revision, operation and payload. The reviewer checks each against its own lease and a fresh database snapshot. A mismatch or a database that changed under it (tampering) is refused before and again inside the transition transaction. When a session ends for any reason the reviewer clears the approval table and releases the job as interrupted.
+
+**Worker isolation, what is enforced**
+
+| | Linux | Windows candidate |
+|---|---|---|
+| Local-only endpoint | Unix socket in a 0700 directory, 0600 socket | Named pipe, remote clients rejected, first instance only, max one instance |
+| Endpoint ACL | Directory and socket modes | Protected DACL, one allow entry for the current user, read back and compared |
+| Peer identity | `SO_PEERCRED` uid and pid | Client pid from the OS, retained process handle still running with that pid, same token user, same logon session |
+| Controlling terminal or console | New session; test shows `/dev/tty` unreachable | `DETACHED_PROCESS`, new process group. Not tested for hostile behavior |
+| Inherited handles | Test lists open descriptors: no database, listener or terminal | Only the three standard handles Rust passes. No handle to the pipe server is inheritable |
+| Database, sidecar and decision input | Landlock denies open, create and read of the database directory (tested with a disposable fixture) | Not enforced. The worker has no path by construction only |
+| Network | Landlock TCP deny when ABI 4 or newer, otherwise reported as not enforced | Not enforced |
+| Memory reads by same-user processes | Non-dumpable, tested | Not enforced |
+
+Unsupported isolation fails closed on Linux: a required Landlock rule that cannot be applied makes the worker exit with code 7 and the review fails. On Windows the worker reports honestly that nothing is enforced, which is why the path is feature-gated.
+
+**Exposure that remains.** The database is unencrypted and unauthenticated. A same-user process can edit it or restore an older copy (rollback). Triggers stop honest code from rolling back fences, and the reviewer notices some tampering, but a local attacker can rewrite the file wholesale. No custom encryption was added and none is claimed.
