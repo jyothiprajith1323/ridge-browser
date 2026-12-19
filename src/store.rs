@@ -483,6 +483,7 @@ impl Lease {
         owner_digest(&self.owner)
     }
     /// Follow the revision after a transition the reviewer made on this job's behalf.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only the Linux reviewer calls this
     pub(crate) fn adopt_revision(&mut self, revision: i64) {
         self.revision = revision;
     }
@@ -742,6 +743,7 @@ impl Store {
     /// The only reviewed route into running. One immediate transaction revalidates state, owner
     /// digest, fence, revision and a live lease, then moves the job and records both events.
     /// Any mismatch is `Stale` and changes nothing. Returns the new revision.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only the Linux reviewer calls this
     pub(crate) fn approve_resume(
         &mut self,
         session: &str,
