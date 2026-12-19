@@ -62,7 +62,7 @@ def untouched(browser):
 
 
 def run(playwright, chromium, root, proxy):
-    passed = []
+    passed, logged = [], []
     ok = passed.append
 
     def start(name):
@@ -70,6 +70,9 @@ def run(playwright, chromium, root, proxy):
         until("start page", lambda: browser.js("1")
               and any(p.url.endswith("newtab.html") for p in browser.context.pages))
         browser.js("async (state) => chrome.storage.local.set({state})", STATE)
+        browser.context.on("console", lambda message: logged.append(message.text))
+        for worker in browser.context.service_workers:
+            worker.on("console", lambda message: logged.append(message.text))
         return browser
 
     one = start("one")
@@ -104,6 +107,9 @@ def run(playwright, chromium, root, proxy):
     two = start("two")
     home, panel = two.page("newtab.html"), two.page("panel.html")
     tabs = two.tab_ids()
+    choose(panel, [])  # the picker dismissed without a file
+    time.sleep(0.5)
+    assert panel.locator("#reading .transfer-panel").is_hidden() and stored(two) == [] and said(panel) == ""
     choose(panel, root / "first.json")
     until("preview", lambda: "Build: 2 to add · Research: 1 to add" in panel_text(panel))
     assert panel.locator("#reading img").count() == 0 and "<img src=x" in panel_text(panel)
@@ -184,9 +190,10 @@ def run(playwright, chromium, root, proxy):
     ok("a failed write leaves everything as it was and can be tried again")
 
     assert about_ours() == [], about_ours()
+    assert not [line for line in logged if "example" in line or "javascript:" in line or "https://" in line], logged
     assert not [p.url for p in two.context.pages if p.url.startswith("https:")]
     two.close()
-    ok("no request to any imported or exported host, and nothing was opened")
+    ok("no request to any imported or exported host, nothing opened, no address logged")
     return passed
 
 

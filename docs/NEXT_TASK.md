@@ -1,5 +1,7 @@
 # Next task
 
-Work through the paper items of the [standalone feasibility checklist](standalone-feasibility.md): name who would ship security updates, agree a patch-time target, price a build host, and compare a WebView2 shell on the same terms. A paid trial build needs explicit approval first. No Chromium source build on the laptop.
+Build the [0.11 native Windows prototype](native-prototype-v011.md) as specified, and nothing beyond it. First check the unverified assumption: that a standard Windows CI runner can run WebView2 with a window. Respect the stop conditions. Do not distribute, sign or release anything.
 
-Also open: export and import of the reading list, so that deleting a preview does not lose it; a screen-reader review; a human check of the interface on real Windows and Wayland with a physical keyboard; Windows worker isolation. Approval stays as decided in [approval-decision](approval-decision.md). Keep the companion's permissions at `storage` and `sidePanel`, Windows review disabled and the MCP tool list unchanged.
+Before any public distribution of anything, a person must be named to own security updates and a patch-time target agreed; see the [engine decision](windows-engine-decision.md). No Chromium fork or source build.
+
+Also open: a screen-reader review; a human check of the interface on real Windows and Wayland with a physical keyboard; Windows worker isolation. Approval stays as decided in [approval-decision](approval-decision.md). Keep the companion's permissions at `storage` and `sidePanel`, Windows review disabled and the MCP tool list unchanged.

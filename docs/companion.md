@@ -47,11 +47,19 @@ Back, forward, reload, the address bar and its security indicators are Chromium'
 - A tab opened from a link is never listed, focused, closed or restored by Ridge.
 - Up to 100 links per workspace, names up to 80 characters. A link appears once per workspace.
 - Entries that cannot be read are counted and kept. If the whole list is unreadable, adding is disabled and nothing is overwritten.
-- Stored unencrypted in the preview profile. Workspaces organise; they do not isolate. There is no export, import or sync, so deleting the preview deletes the list.
+- Stored unencrypted in the preview profile. Workspaces organise; they do not isolate. There is no sync. Deleting the preview deletes the list, so export it first if you want to keep it.
 
 **With `--offline`, Open creates the tab but the site cannot load**; you will see a connection error. To visit a saved link, start without that flag, accepting that Chromium may then contact its vendor, and only for sites you trust.
 
 Why links are typed rather than captured: [decision record](reading-list-decision.md).
+
+## Export and import
+
+**Export…** shows how many links will be saved and warns that the file is plain text; **Save file** hands `ridge-reading-list.json` to the browser's ordinary download. It holds a format name, a version, and each link's name and address under its workspace. No notes, tabs, identifiers, removed links or paths.
+
+**Import…** opens the browser's file picker. The file is checked whole and nothing is written until you confirm the preview, which lists what would be added to each workspace with its host, how many duplicates are skipped, and conflicts: an address you already have under another name **keeps your name**. If the list changes while the preview is open, confirming shows a new preview instead. A failed write changes nothing.
+
+Refused: over 1 MiB (not read), not UTF-8 JSON, another version, unexpected or missing fields, a name or address that would not be stored exactly as written, or more than 100 links in a workspace. One bad entry refuses the file. It is not a browser bookmark or profile importer, and a file proves nothing about who made it.
 
 ## Behaviour to expect
 
@@ -76,14 +84,15 @@ Notes are stored unencrypted in the preview profile. Do not type anything real.
 ## Tests
 
 ```sh
-node --test apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js
+node --test apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
 python3 -m unittest discover -s workers
 xvfb-run -a python workers/check_companion.py
 xvfb-run -a python workers/check_reading.py
+xvfb-run -a python workers/check_transfer.py
 xvfb-run -a python workers/check_cleanup.py
 ```
 
-The last three drive a real, sandboxed browser with disposable profiles. The first two click the sidebar page in an ordinary tab; the reading-list one sends all traffic to a logging proxy inside the test. The native side panel and screenshots were checked separately in a private virtual display, by scripts that are not in the repository.
+The last four drive a real, sandboxed browser with disposable profiles. The first two click the sidebar page in an ordinary tab; the reading-list one sends all traffic to a logging proxy inside the test. The native side panel and screenshots were checked separately in a private virtual display, by scripts that are not in the repository.
 
 ## Screenshots
 
@@ -97,25 +106,44 @@ Real windows in a private virtual display, synthetic reserved example domains.
 | Narrow sidebar | ![](screenshots/reading-sidebar-1366.png) | ![](screenshots/reading-sidebar-1920.png) | ![](screenshots/reading-sidebar-1366-zoom200.png) |
 | Add link in the sidebar | ![](screenshots/reading-sidebar-add-1366.png) | ![](screenshots/reading-sidebar-add-1920.png) | not captured |
 
+Export and import (0.10):
+
+| Import preview, 1366×768 | Narrow window, 500 px | 200% zoom |
+|---|---|---|
+| ![](screenshots/transfer-preview-1366.png) | ![](screenshots/transfer-preview-500.png) | ![](screenshots/transfer-preview-1366-zoom200.png) |
+
+| Export warning in the sidebar | Export warning at 200% zoom |
+|---|---|
+| ![](screenshots/transfer-sidebar-export-1366.png) | ![](screenshots/transfer-export-1366-zoom200.png) |
+
+The sidebar picture was taken by clicking Export on the private display. The sidebar's file picker was not driven; the browser test uses the same page in a tab.
+
 ### The horizontal scrollbar at 1366×768
 
 With the sidebar open, a scrollbar appears under Chromium's footer on extension pages. It is **browser UI, not Ridge's page**: the page measured 964 pixels wide with a 964-pixel scroll width, and a blank tab beside the same sidebar had no scrollbar. The footer says which extension owns the page, so Ridge does not try to hide it. What Ridge did fix: at 200% zoom the sidebar is about 180 pixels wide and its own header and switcher were clipped.
 
 ## Performance
 
-Measured for 0.9. Chrome for Testing 159.0.8154.6, sandbox on, network blocked, private Xvfb at 1366×768, WSL2 with 2 logical CPUs and 6.8 GiB. Each run relaunched an identical copy of a seeded profile with eight tabs: six fixture pages plus two more (two blank tabs for clean Chromium; one blank tab and the Ridge page for the companion, which also held 40 saved links). Clean Chromium opens the same six HTML files over `file://`. One warm-up run per kind, then three alternating sequential runs; medians:
+Measured for 0.10. Chrome for Testing 159.0.8154.6, sandbox on, network blocked, private Xvfb at 1366×768 (software rendering), WSL2 with 2 logical CPUs. Each run relaunched an identical copy of a seeded profile with eight tabs. One uncounted warm-up, then five rounds, reversing the order each round. After the dark page appeared: 12 s settle, set up the condition, about 13 s more settle, then 20 s of sampling, each process followed once a second. Medians, with the range:
 
-| | Clean Chromium | Companion | Companion, sidebar open |
+| Condition | Time to dark page, warm relaunch | Idle CPU, % of one core | Memory, summed PSS |
 |---|---|---|---|
-| Time until the dark page is on screen | 1.29 s | 1.42 s | 1.57 s |
-| Idle CPU, one core = 100%, 15 s window | 0.27% | 0.80% | 0.00% |
-| Memory, summed PSS | 485 MiB | 494 MiB | 509 MiB |
-| Memory, summed RSS (counts shared pages repeatedly) | 1933 MiB | 1511 MiB | 1536 MiB |
-| Processes | 21 | 18 | 16 |
+| Clean Chromium | 1.18 s (1.13–1.29) | 0.55 (0.45–0.75) | 485 MiB |
+| Companion, 0 links, sidebar closed | 1.40 s (1.37–1.53) | 1.20 (1.15–1.25) | 489 MiB |
+| 40 links, sidebar closed | 1.42 s (1.32–1.52) | 1.25 (1.20–1.40) | 494 MiB |
+| 0 links, sidebar open | 1.43 s (1.32–1.65) | 0.65 (0.60–0.70) | 504 MiB |
+| 40 links, sidebar open | 1.37 s (1.27–2.33) | 0.60 (0.45–0.65) | 511 MiB |
+| 40 links, sidebar closed, focus clicked away | 1.49 s (1.41–2.05) | 0.65 (0.60–0.90) | 494 MiB |
 
-Idle CPU with the panel closed was higher than clean Chromium in all three runs (0.4 to 0.8%). The cause was not identified. The 0.8 companion had the same focused search box and measured a 0.13% median, with one run also at 0.8%, so three runs cannot separate this from noise. The first warm-up launch of the companion took 3.2 s.
+### Cause of the higher idle CPU
 
-Limits: warm disk cache only, so nothing here describes a cold start from the mechanical disk. The extension pages share a renderer process while the `file://` pages do not, which explains the lower process count and RSS and is not a saving Ridge can claim. The sidebar is opened after the paint time is taken, so differences in that column are run-to-run noise. CPU is sampled from `/proc` and misses processes that exit during the window. Three runs on one machine.
+**The new-tab page focuses its search box, and Chromium redraws the blinking caret.** The number of links does not matter. Taking focus away, by clicking elsewhere or opening the sidebar, brings the figure next to clean Chromium, where no text field has focus. A separate traced run (not used for CPU figures) recorded 35 frames in 20 s with the box focused and none without, and no paints, layouts or timers in the focused case. The background service worker stopped about 30 s after start and did not restart in 55 s of observation. The extension's only timers are a 300 ms note-save delay and a 30 s cleanup after export.
+
+**Not changed.** Removing autofocus would give up typing straight into search when the preview starts, to save about 0.6% of one core while that page is in front. Any focused text field costs this. The figure comes from software rendering and may differ on a real display.
+
+**The 0.9 performance figures are withdrawn.** That sampler subtracted the lifetime CPU of any process that exited during the window, which lowered some figures, including the 0.00% for the open sidebar.
+
+Limits: one machine, five samples, warm disk cache only, so nothing here is a cold start. The clean baseline shows a `file://` page, not Chromium's own new tab. A process that exits loses at most its last second. The sidebar is opened after the time is taken, so that column does not reflect it.
 
 ## Not verified
 

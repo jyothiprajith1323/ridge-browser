@@ -145,3 +145,23 @@ Local: same WSL2 machine. CI results are on the pull request.
 
 Three defects were found and fixed during testing: one failed redraw froze the sidebar for good; the sidebar clipped its own header at 200% zoom; and after an update a reused preview kept running the 0.8 background script. Not verified: see [companion](companion.md).
 
+
+# 0.10 verification
+
+Local: same WSL2 machine. CI results are on the pull request.
+
+| Check | Result |
+|---|---|
+| fmt, strict Clippy (core and desktop) | Clean |
+| Expected Rust cases, debug and release | 90 Linux, 18 Linux desktop |
+| `check_mcp.py`, mcp 1.29.0 and 2.4.0 | Pass |
+| Launcher unit tests (`workers`) | 10 |
+| Companion unit, import, permission and contrast tests (`node --test`) | 27 |
+| `check.py` dashboard, headless shell 160.0.8195.19 | Pass |
+| `check_companion.py`, `check_reading.py`, sandbox on, Chrome for Testing 159.0.8154.6 | 12, 16 |
+| `check_transfer.py`: real download and file picker, two fresh profiles, logging proxy | 8 |
+| `check_cleanup.py` | Pass |
+| Idle CPU, six conditions, five samples each | Cause found, see [companion](companion.md). Not changed |
+| Screenshots, private Xvfb: narrow window, sidebar and 200% zoom | Manual |
+
+Two defects were found and fixed before commit: the file panel's key handler cancelled Enter, Space and Tab, and a follow-up edit left a syntax error that no unit test would have caught. Both now have unit tests. Not verified: a screen reader, the sidebar's own file picker, Windows or Wayland use, physical input, a real upgrade from 0.9 by hand, and the 0.11 prototype, which does not exist.

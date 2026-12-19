@@ -1,4 +1,4 @@
-# Security status • 0.9 developer preview
+# Security status • 0.10 developer preview
 
 **Only exercise the preview with synthetic data.** This is a development prototype, not a supported browser distribution. No real accounts, production sites, company data, payment flows, vaults or saved credentials. Do not set it as the default browser.
 
@@ -52,3 +52,11 @@ The optional [companion](docs/companion.md) has the `storage` and `sidePanel` pe
 ## 0.9 reading list
 
 The companion's permissions are unchanged: `storage` and `sidePanel`. A person types or pastes `https://` links; credentials, other schemes, spaces and control characters are refused, and the query and fragment are not stored. Paths may still be private, and everything is stored unencrypted. Only an explicit Open navigates, no message can open an address, and Ridge does not track the tab. Opening a link contacts that site with the preview browser, which may be a Chrome for Testing build that does not update itself: use it for trusted content only. A saved name can say anything; check the host shown beside it.
+
+## 0.10 reading-list files and the Windows direction
+
+An export is **plain text**: link names, addresses and workspaces. Address paths can carry private identifiers. Anyone who can read the file can read them, and Ridge does not encrypt, sign or track it. Once saved it is outside Ridge's control, including any folder that synchronises.
+
+An imported file is untrusted. It is refused whole if larger than 1 MiB (checked before reading), not UTF-8 JSON, a different version, carrying any unexpected field, or holding a name or address the reading list itself would not store unchanged. Nothing is written until the person confirms a preview. The merge is checked again against the current list inside the same queue as other edits, only adds, and is one storage write. Importing opens and fetches nothing. A valid file can still hold misleading names or hostile sites: the preview shows each host, and opening a link later is as risky as opening it anywhere. A file proves nothing about who made it.
+
+No native Windows shell exists. The [engine decision](docs/windows-engine-decision.md) and [prototype specification](docs/native-prototype-v011.md) are plans; public distribution is a no-go.

@@ -30,7 +30,7 @@ Status: recommendation recorded; **no owner is assigned**, and nothing here comm
 | Maintenance | Low | Medium: test against a moving runtime | Continuous rebasing |
 | Build infrastructure | None | Free standard CI runners for this public repository | Large paid or owned machine |
 | RAM / CPU / disk to build | None | Ordinary .NET build; **unmeasured** | At least 8 GB RAM and 100 GB disk; 64 GB and 20+ cores are "not excessive" ([upstream](https://chromium.googlesource.com/chromium/src/+/main/docs/windows_build_instructions.md)) |
-| RAM at run time | Measured: within about 10–25 MiB PSS of clean Chromium ([companion](companion.md)) | **Unmeasured** | **Unmeasured** |
+| RAM at run time | Measured: about 4–26 MiB PSS above clean Chromium ([companion](companion.md)) | **Unmeasured** | **Unmeasured** |
 | Profile isolation | Separate user data directory | Separate [user data folder](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder), or profiles within one | Full control |
 | Password manager | The browser's own | Autosave exists and is [off by default](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2settings.ispasswordautosaveenabled); Ridge would own the decision and the prompts | Chromium's code without Google sync by default; Ridge owns it |
 | Extension compatibility | Native | Unpacked extensions [can be added](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2profile.addbrowserextensionasync); support for side panel, new-tab override or a store is **not established**. Assume the companion does not run | Native, minus store arrangements (not researched) |
