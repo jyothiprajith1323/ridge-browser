@@ -18,6 +18,7 @@ jobs::schema_trigger_matches_the_lifecycle_table
 jobs::simultaneous_launches_have_exactly_one_owner
 jobs::stale_workers_are_fenced_out_and_retry_needs_fresh_review
 lib::deadline_is_exclusive
+lib::review::engine::escape_tests::the_full_payload_is_inert_complete_and_unambiguous
 lib::review::tests::a_wrong_presentation_burns_the_approval
 lib::review::tests::approvals_are_single_use_and_expire_by_the_injected_clock
 lib::review::tests::concurrent_consumption_succeeds_exactly_once
@@ -75,6 +76,12 @@ storage::retention_and_distinct_sessions
 storage::uncommitted_rows_disappear_on_reopen
 storage::unexpected_schema_is_rejected
 storage::workspace_survives_restart_and_is_profile_scoped
+viewer::a_busy_database_is_reported_without_hanging_and_recovers
+viewer::bad_databases_are_reported_and_left_alone
+viewer::concurrent_writes_never_break_a_read
+viewer::paging_is_bounded
+viewer::pending_history_activity_and_detail_are_read
+viewer::reading_changes_nothing
 winpipe::tests::a_second_instance_of_the_same_name_is_refused
 winpipe::tests::accept_gives_up_at_its_deadline
 winpipe::tests::data_flows_and_a_silent_peer_times_out_without_leaving_a_thread
