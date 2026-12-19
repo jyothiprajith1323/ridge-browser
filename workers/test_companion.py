@@ -1,3 +1,6 @@
+import os
+import socket
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -39,14 +42,26 @@ class CompanionLauncherTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             companion.cleanup(renamed)
 
-    def test_cleanup_removes_a_finished_preview_but_not_a_running_one(self):
+    def test_cleanup_removes_a_finished_preview(self):
+        directory = companion.create(self.base)
+        (directory / "profile").mkdir()
+        companion.cleanup(directory)
+        self.assertFalse(directory.exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX lock is a symlink naming host and process")
+    def test_cleanup_refuses_a_running_preview_but_not_a_crashed_one(self):
         directory = companion.create(self.base)
         (directory / "profile").mkdir()
         lock = directory / "profile" / "SingletonLock"
-        lock.write_text("")
-        with self.assertRaises(ValueError):
-            companion.cleanup(directory)
+        for target in (f"{socket.gethostname()}-{os.getpid()}", "elsewhere-1", "unreadable"):
+            lock.unlink(missing_ok=True)
+            lock.symlink_to(target)
+            with self.assertRaises(ValueError, msg=target):
+                companion.cleanup(directory)
+        finished = subprocess.Popen([sys.executable, "-c", ""])
+        finished.wait()
         lock.unlink()
+        lock.symlink_to(f"{socket.gethostname()}-{finished.pid}")
         companion.cleanup(directory)
         self.assertFalse(directory.exists())
 

@@ -122,7 +122,7 @@ Local: same WSL2 machine. CI results are on the pull request.
 | Check | Result |
 |---|---|
 | Companion unit and permission tests (`node --test`) | 10 |
-| Launcher tests (in `workers` unittest) | 5 |
+| Launcher tests (in `workers` unittest) | 6, one POSIX only |
 | `workers/check_companion.py`, Chrome for Testing 159.0.8154.6, sandbox on, network blocked | 12 checks: tab operations, unmanaged tabs, stale ids, navigation away, permissions, search, notes, relaunch twice, two profiles |
 | Native side panel and real keystrokes, private Xvfb, X11 test events, manual | Open sidebar, open a page, F6 back, Delete, restore enabled, collapse, Alt+2, search with arrows and Enter |
 | Screenshots at 1366×768 and 1920×1080 | [companion](companion.md) |

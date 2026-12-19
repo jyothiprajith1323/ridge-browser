@@ -12,6 +12,7 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -62,9 +63,33 @@ def command(binary, directory, offline=False, extra=()):
     return args + list(extra) + ["about:blank"]
 
 
+def running(profile):
+    """Whether a browser still holds the profile. A lock left by a crash does not count."""
+    if os.name == "nt":
+        # Chromium keeps this file open for as long as it runs, so it cannot be removed then.
+        try:
+            (profile / "lockfile").unlink(missing_ok=True)
+        except PermissionError:
+            return True
+        return False
+    lock = profile / "SingletonLock"
+    if not os.path.lexists(lock):
+        return False
+    try:
+        host, pid = os.readlink(lock).rsplit("-", 1)
+        if host != socket.gethostname():
+            return True
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (OSError, ValueError):
+        return True  # cannot tell, so leave it alone
+    return True
+
+
 def cleanup(directory):
     directory = owned(directory)
-    if os.path.lexists(directory / "profile" / "SingletonLock"):
+    if running(directory / "profile"):
         raise ValueError("the preview browser still seems to be running")
     shutil.rmtree(directory)
 

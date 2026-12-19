@@ -88,7 +88,7 @@ Chrome for Testing 159.0.8154.6, sandbox on, network blocked, private Xvfb at 13
 | Memory, summed RSS (counts shared pages repeatedly) | 1925 MiB | 1509 MiB | 1527 MiB |
 | Processes | 21 | 18 | 16 |
 
-Limits: warm disk cache only, so nothing here describes a cold start from the mechanical disk. The extension pages share a renderer process while the `file://` pages do not, which explains the lower process count and RSS and is not a saving Ridge can claim. The sidebar figure is taken after opening it, so its paint time is the same measurement as without it. CPU is sampled from `/proc` and is within noise of zero. Three runs on one machine.
+Limits: warm disk cache only, so nothing here describes a cold start from the mechanical disk. The extension pages share a renderer process while the `file://` pages do not, which explains the lower process count and RSS and is not a saving Ridge can claim. The sidebar figure is taken after opening it, so its paint time is the same measurement as without it. CPU is sampled from `/proc` and is within noise of zero; it misses the time of processes that exit during the window, which is why one run read slightly below zero. Process counts include Chromium's spare renderers, so they vary with timing and are not a saving. Three runs on one machine.
 
 ## Not verified
 
