@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Ridge Workspace Preview",
+  "version": "0.8.0",
+  "description": "Synthetic developer preview: two local workspaces over bundled pages.",
+  "minimum_chrome_version": "116",
+  "permissions": ["storage", "sidePanel"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Open the Ridge sidebar" },
+  "side_panel": { "default_path": "panel.html" },
+  "chrome_url_overrides": { "newtab": "newtab.html" },
+  "commands": {
+    "open-sidebar": {
+      "suggested_key": { "default": "Alt+Shift+W" },
+      "description": "Open the Ridge sidebar"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+  }
+}
