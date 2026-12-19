@@ -688,20 +688,31 @@ impl TtyDecider {
         Ok(Self { lines })
     }
 }
+/// What the terminal reviewer prints. The warning comes first and last so it cannot scroll by
+/// unnoticed.
+fn terminal_prompt(v: &View) -> String {
+    format!(
+        "\n!! SYNTHETIC TEST ONLY. NOT A SECURE APPROVAL.\n\
+         !! Any program that can type into this terminal can approve. See docs/approval-decision.md.\n\
+         \nReview request for synthetic job {}\n  state       {}\n  fence       {}  revision {}\n  \
+         operation   {}\n  payload     {}\n  payload sha256 {}\n  policy      {}\n  \
+         valid for   {} s, one use\n\
+         \nSynthetic only. Type `approve {}` to allow. Anything else denies.",
+        v.job,
+        v.state,
+        v.fence,
+        v.revision,
+        v.operation,
+        v.payload,
+        v.payload_digest,
+        v.policy,
+        v.expires_in_s,
+        v.confirm
+    )
+}
 impl Decider for TtyDecider {
     fn decide(&mut self, v: &View) -> Verdict {
-        eprintln!("\nReview request for synthetic job {}", v.job);
-        eprintln!("  state       {}", v.state);
-        eprintln!("  fence       {}  revision {}", v.fence, v.revision);
-        eprintln!("  operation   {}", v.operation);
-        eprintln!("  payload     {}", v.payload);
-        eprintln!("  payload sha256 {}", v.payload_digest);
-        eprintln!("  policy      {}", v.policy);
-        eprintln!("  valid for   {} s, one use", v.expires_in_s);
-        eprintln!(
-            "Type `approve {}` to allow. Anything else denies.",
-            v.confirm
-        );
+        eprintln!("{}", terminal_prompt(v));
         match self.lines.recv_timeout(Duration::from_secs(v.expires_in_s)) {
             Ok(line) if line.trim() == format!("approve {}", v.confirm) => Verdict::Approve,
             _ => Verdict::Deny,
@@ -761,6 +772,26 @@ pub fn run_review(db: &Path, job: i64, args: &[String]) -> Result<(), ReviewErro
 #[cfg(test)]
 mod escape_tests {
     use super::*;
+
+    #[test]
+    fn the_terminal_prompt_says_it_is_not_secure() {
+        let view = View {
+            job: 3,
+            state: "awaiting_approval",
+            fence: 1,
+            revision: 2,
+            operation: "synthetic.step".into(),
+            payload: "p".into(),
+            payload_full: "p".into(),
+            payload_digest: "d".into(),
+            policy: 1,
+            expires_in_s: 60,
+            confirm: "0a1b2c3d".into(),
+        };
+        let text = terminal_prompt(&view);
+        assert!(text.trim_start().starts_with("!! SYNTHETIC TEST ONLY"));
+        assert!(text.contains("can approve") && text.contains("approve 0a1b2c3d"));
+    }
 
     #[test]
     fn the_full_payload_is_inert_complete_and_unambiguous() {

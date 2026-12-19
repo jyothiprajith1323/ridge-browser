@@ -3,6 +3,7 @@ isolation::after_isolation_the_worker_cannot_reach_the_database_sidecars_termina
 isolation::network_access_is_denied_where_the_kernel_can_enforce_it
 isolation::same_user_processes_cannot_read_a_hardened_process
 isolation::the_worker_inherits_no_database_listener_or_terminal_handle
+isolation::the_worker_inherits_no_environment
 isolation::the_worker_leaves_the_controlling_terminal
 jobs::a_lease_cannot_be_used_on_another_job
 jobs::cancellation_stops_a_running_worker_without_letting_it_write
@@ -23,6 +24,7 @@ jobs::simultaneous_launches_have_exactly_one_owner
 jobs::stale_workers_are_fenced_out_and_retry_needs_fresh_review
 lib::deadline_is_exclusive
 lib::review::engine::escape_tests::the_full_payload_is_inert_complete_and_unambiguous
+lib::review::escape_tests::the_terminal_prompt_says_it_is_not_secure
 lib::review::tests::a_wrong_presentation_burns_the_approval
 lib::review::tests::approvals_are_single_use_and_expire_by_the_injected_clock
 lib::review::tests::concurrent_consumption_succeeds_exactly_once
