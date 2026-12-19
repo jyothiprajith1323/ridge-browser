@@ -818,6 +818,7 @@ mod tests {
             // And a later clean migration succeeds.
             let mut db = connect(&path).unwrap();
             assert_eq!(migrate_checked(&mut db, None).unwrap(), (2, 2));
+            drop(db); // Windows cannot delete an open file.
             std::fs::remove_file(path).unwrap();
         }
     }
