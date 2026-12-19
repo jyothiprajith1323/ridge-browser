@@ -138,9 +138,10 @@ Local: same WSL2 machine. CI results are on the pull request.
 |---|---|
 | Companion unit, parser, permission and contrast tests (`node --test`) | 20 |
 | `check_companion.py` (0.8 behaviour), sandbox on | 12 |
-| `check_reading.py`, sandbox on, all traffic to a logging proxy | 15 |
+| `check_reading.py`, sandbox on, all traffic to a logging proxy | 16 |
+| Real upgrade: profile written by the 0.8 code, files replaced at the same path, relaunched | Manual. Notes, workspace and open page kept |
 | `check_cleanup.py`, live preview refused then removed | Linux locally; Linux and Windows in CI |
 | Native side panel and screenshots, private Xvfb, 1366×768, 1920×1080 and 200% zoom | Manual, see [companion](companion.md) |
 
-Two defects were found and fixed during testing: one failed redraw froze the sidebar for good, and the sidebar clipped its own header at 200% zoom. Not verified: see [companion](companion.md).
+Three defects were found and fixed during testing: one failed redraw froze the sidebar for good; the sidebar clipped its own header at 200% zoom; and after an update a reused preview kept running the 0.8 background script. Not verified: see [companion](companion.md).
 

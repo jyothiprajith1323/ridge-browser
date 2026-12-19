@@ -19,6 +19,8 @@ python3 workers/companion.py --offline --chromium /absolute/path/to/chrome --reu
 python3 workers/companion.py --cleanup DIR                                               # delete
 ```
 
+After updating the checkout, relaunch with the launcher: Chromium caches the extension's background script, so the launcher clears that cache (not your notes or links) before it starts. Loading the folder by hand would keep running the old script.
+
 The launcher reuses or deletes only directories it created, refuses to run as root, opens no debugging port and never touches an existing profile or the default browser. `--offline` points the browser at a proxy that does not exist. Without it, Chromium itself may contact its vendor, although the companion's own pages cannot.
 
 ## Use it
@@ -46,6 +48,8 @@ Back, forward, reload, the address bar and its security indicators are Chromium'
 - Up to 100 links per workspace, names up to 80 characters. A link appears once per workspace.
 - Entries that cannot be read are counted and kept. If the whole list is unreadable, adding is disabled and nothing is overwritten.
 - Stored unencrypted in the preview profile. Workspaces organise; they do not isolate. There is no export, import or sync, so deleting the preview deletes the list.
+
+**With `--offline`, Open creates the tab but the site cannot load**; you will see a connection error. To visit a saved link, start without that flag, accepting that Chromium may then contact its vendor, and only for sites you trust.
 
 Why links are typed rather than captured: [decision record](reading-list-decision.md).
 
@@ -109,7 +113,7 @@ Measured for 0.9. Chrome for Testing 159.0.8154.6, sandbox on, network blocked, 
 | Memory, summed RSS (counts shared pages repeatedly) | 1933 MiB | 1511 MiB | 1536 MiB |
 | Processes | 21 | 18 | 16 |
 
-Idle CPU with the panel closed was higher than clean Chromium in all three runs (0.4 to 0.8%). A blinking cursor in the focused search box is a likely cause, since the figure drops when the panel takes focus, but that was not verified. The first warm-up launch of the companion took 3.2 s.
+Idle CPU with the panel closed was higher than clean Chromium in all three runs (0.4 to 0.8%). The cause was not identified. The 0.8 companion had the same focused search box and measured a 0.13% median, with one run also at 0.8%, so three runs cannot separate this from noise. The first warm-up launch of the companion took 3.2 s.
 
 Limits: warm disk cache only, so nothing here describes a cold start from the mechanical disk. The extension pages share a renderer process while the `file://` pages do not, which explains the lower process count and RSS and is not a saving Ridge can claim. The sidebar is opened after the paint time is taken, so differences in that column are run-to-run noise. CPU is sampled from `/proc` and misses processes that exit during the window. Three runs on one machine.
 

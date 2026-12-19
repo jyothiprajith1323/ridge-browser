@@ -21,8 +21,8 @@ The laptop is excluded by decision and by the disk.
 
 | Option | What it means | Open questions |
 |---|---|---|
-| GitHub standard runners | 14 GB SSD, 6-hour job limit ([limits](https://docs.github.com/en/actions/reference/limits), [runner sizes](https://docs.github.com/en/actions/reference/runners/larger-runners)) | Too small a disk. Excluded |
-| GitHub larger runners | Up to 64 cores, 256 GB RAM, 2 TB SSD; still 6 hours per job | Paid per minute (price not checked). Whether a clean release build fits in one job is unknown |
+| GitHub standard runners | 14 GB SSD, 6-hour job limit ([limits](https://docs.github.com/en/actions/reference/limits), [standard runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)) | Too small a disk. Excluded |
+| GitHub [larger runners](https://docs.github.com/en/actions/reference/runners/larger-runners) | Up to 64 cores, 256 GB RAM, 2 TB SSD; still 6 hours per job | Paid per minute (price not checked). Whether a clean release build fits in one job is unknown |
 | A rented or owned build machine as a self-hosted runner | Keeps the checkout between builds; jobs may run 5 days | It must be patched and protected: it signs, or feeds signing |
 
 Estimate, to be replaced by measurement: budget a machine with 32 or more cores, 64 GB or more RAM and 500 GB or more SSD, holding source, an incremental tree and one release output.
