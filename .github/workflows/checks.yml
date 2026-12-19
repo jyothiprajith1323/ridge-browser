@@ -13,7 +13,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            expected: linux
+          - os: windows-latest
+            expected: windows-default
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -24,9 +28,18 @@ jobs:
       - run: rustup component add rustfmt clippy
       - run: cargo fetch --locked
       - run: cargo fmt --check
-      - run: cargo clippy --offline --locked --all-targets -- -D warnings
-      - run: cargo test --offline --locked
-      - run: cargo test --offline --locked --release
+      - run: cargo clippy --workspace --offline --locked --all-targets -- -D warnings
+      # These fail when an expected case did not run, was skipped or failed, per platform.
+      - run: python scripts/check_expected_tests.py ${{ matrix.expected }}
+      - run: python scripts/check_expected_tests.py ${{ matrix.expected }} --release
       - run: cargo run --offline --locked -- demo
+      # Windows review is off by default. Its candidate path runs here, behind a feature, with
+      # real child processes, and never ships in the normal binary.
+      - if: runner.os == 'Windows'
+        run: cargo clippy --workspace --offline --locked --all-targets --features ridge-policy/windows-review -- -D warnings
+      - if: runner.os == 'Windows'
+        run: python scripts/check_expected_tests.py windows-review --features ridge-policy/windows-review
+      - if: runner.os == 'Windows'
+        run: python scripts/check_expected_tests.py windows-review --release --features ridge-policy/windows-review
       - run: python -m unittest discover -s workers
       - run: node --check apps/dashboard/app.js

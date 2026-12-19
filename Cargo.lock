@@ -249,10 +249,18 @@ dependencies = [
  "getrandom",
  "hmac",
  "landlock",
+ "ridge-winpipe",
  "rusqlite",
  "rustix",
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "ridge-winpipe"
+version = "0.6.0"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]

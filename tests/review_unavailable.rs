@@ -1,5 +1,5 @@
 //! Outside Linux, review is disabled and every entry point refuses. There is no fallback.
-#![cfg(not(target_os = "linux"))]
+#![cfg(not(any(target_os = "linux", all(windows, feature = "windows-review"))))]
 use std::process::{Command, Stdio};
 
 #[test]

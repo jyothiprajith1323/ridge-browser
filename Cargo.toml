@@ -10,10 +10,13 @@ description = "Local authorization model for Ridge with a synthetic connector"
 name = "ridge"
 path = "src/main.rs"
 
+[workspace]
+members = ["crates/ridge-winpipe"]
+
 [features]
 # Windows review is disabled by default. This feature compiles the candidate named-pipe path so
 # that CI can exercise it with real child processes. It is not part of the normal binary.
-windows-review = []
+windows-review = ["dep:ridge-winpipe"]
 
 [dependencies]
 getrandom = "0.3.4"
@@ -25,3 +28,6 @@ sha2 = "0.10.9"
 hmac = "0.12.1"
 landlock = "0.4.8"
 rustix = { version = "1.1.6", features = ["net", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+ridge-winpipe = { path = "crates/ridge-winpipe", optional = true }
