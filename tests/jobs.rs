@@ -597,3 +597,85 @@ fn refused_and_stale_attempts_leave_content_free_events() {
     let bytes = fs::read(t.db()).unwrap();
     assert!(!bytes.windows(32).any(|w| w == owner));
 }
+
+#[test]
+fn retention_removes_only_old_final_jobs_and_never_reuses_ids() {
+    let t = Temp::new();
+    let db = t.sql();
+    // Synthetic rows with an old update time. Old final jobs are eligible, nothing else is.
+    for state in ["completed", "failed", "cancelled"] {
+        db.execute(
+            "INSERT INTO job(kind,state,updated) VALUES ('synthetic',?1,0)",
+            [state],
+        )
+        .unwrap();
+    }
+    db.execute(
+        "INSERT INTO job(kind,state,updated) VALUES ('synthetic','queued',0)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO job(kind,state,updated) VALUES ('synthetic','interrupted',0)",
+        [],
+    )
+    .unwrap();
+    let recent_final = t.new_job();
+    let mut s = t.store();
+    s.cancel(SESSION, recent_final).unwrap();
+    let live = t.new_job();
+    let lease = s.claim(SESSION, live, 60_000).unwrap();
+    // The database itself refuses early or non-final deletion.
+    assert!(db
+        .execute("DELETE FROM job WHERE id=?1", [recent_final])
+        .is_err());
+    assert!(db
+        .execute(
+            "DELETE FROM job WHERE state IN ('queued','interrupted')",
+            []
+        )
+        .is_err());
+    assert!(db.execute("DELETE FROM job WHERE id=?1", [live]).is_err());
+    assert_eq!(s.prune(SESSION, 0), Err(JobError::Illegal));
+    assert_eq!(s.prune(SESSION, 3651), Err(JobError::Illegal));
+    assert_eq!(s.prune(SESSION, 1), Ok(3));
+    assert_eq!(s.prune(SESSION, 1), Ok(0), "repeating is a no-op");
+    let left: Vec<i64> = s.jobs(None).unwrap().iter().map(|j| j.id).collect();
+    assert_eq!(left, [4, 5, recent_final, live]);
+    // Recoverable and live jobs keep working.
+    assert_eq!(s.job(5).unwrap().state, State::Interrupted);
+    s.finish(SESSION, &lease, State::Completed).unwrap();
+    assert_eq!(s.claim(SESSION, 5, 1000).map(|_| ()), Ok(()));
+    // Identifiers keep increasing even when the newest row is the one deleted.
+    db.execute(
+        "INSERT INTO job(kind,state,updated) VALUES ('synthetic','completed',0)",
+        [],
+    )
+    .unwrap();
+    let doomed: i64 = db
+        .query_row("SELECT max(id) FROM job", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(s.prune(SESSION, 1), Ok(1));
+    let next = t.new_job();
+    assert!(next > doomed, "{next} must be greater than {doomed}");
+    let pruned: Vec<i64> = db
+        .prepare("SELECT job FROM audit WHERE event='job.pruned' ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(pruned, [1, 2, 3, doomed]);
+}
+
+#[test]
+fn prune_command_validates_its_argument() {
+    let t = Temp::new();
+    assert_eq!(t.ok(&["job", "data.db", "prune", "30"]).trim(), "pruned 0");
+    for bad in ["0", "-1", "3651", "x", "1.5"] {
+        assert!(
+            !t.cmd(&["job", "data.db", "prune", bad]).status.success(),
+            "{bad}"
+        );
+    }
+}

@@ -865,6 +865,32 @@ impl Store {
         tx.commit()?;
         Ok(ids.len())
     }
+    /// Delete final jobs not updated for at least `days` days. Queued, running, awaiting and
+    /// interrupted jobs are never touched, so nothing live or recoverable is lost. The database
+    /// trigger independently refuses anything younger than a day. Identifiers are never reused:
+    /// AUTOINCREMENT keeps the high-water mark. Audit rows are separate and follow their own
+    /// seven-day and row-count retention. Safe to repeat.
+    pub fn prune(&mut self, session: &str, days: i64) -> JobResult<usize> {
+        if !(1..=3650).contains(&days) {
+            return Err(JobError::Illegal);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids: Vec<i64> = {
+            let mut q = tx.prepare(
+                "SELECT id FROM job WHERE state IN ('cancelled','failed','completed') AND updated <= unixepoch() - ?1 * 86400 ORDER BY id",
+            )?;
+            let rows = q.query_map([days], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for id in &ids {
+            tx.execute("DELETE FROM job WHERE id=?1", [id])?;
+            Self::wrap(append(&tx, session, Some(*id), "job.pruned"))?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
+    }
     pub fn job(&self, id: i64) -> JobResult<JobRow> {
         self.jobs(Some(id))?.pop().ok_or(JobError::Missing)
     }
@@ -925,6 +951,9 @@ pub fn run_job(path: &Path, args: &[String]) -> Result<()> {
             println!("cancelled");
         }
         [cmd] if cmd == "reconcile" => println!("reconciled {}", store.reconcile(&session)?),
+        [cmd, days] if cmd == "prune" => {
+            println!("pruned {}", store.prune(&session, number(days, 1, 3650)?)?)
+        }
         [cmd] if cmd == "demo" => demo(&mut store, &session)?,
         [cmd, id, rest @ ..] if cmd == "run" => {
             eprintln!("LEGACY SIMULATION: this worker needs no review. Use `ridge review` for review.");
@@ -939,7 +968,7 @@ pub fn run_job(path: &Path, args: &[String]) -> Result<()> {
             }
             worker(store, &session, number(id, 1, i64::MAX)?, lease_s * 1000, hold)?
         }
-        _ => return Err("expected new, status [ID], cancel ID, reconcile, demo or run ID [--lease SECONDS] [--await-approval]".into()),
+        _ => return Err("expected new, status [ID], cancel ID, reconcile, prune DAYS, demo or run ID [--lease SECONDS] [--await-approval]".into()),
     }
     Ok(())
 }
