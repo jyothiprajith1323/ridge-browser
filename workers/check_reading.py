@@ -184,7 +184,9 @@ def run(playwright, chromium, root, proxy):
     ok("every control is named; add and cancel work from the keyboard")
 
     for page in (home, panel):
-        for width, zoom in ((1366, 2), (360, 1), (320, 1)):
+        for width, zoom in ((1366, 2), (360, 1), (320, 1), (180, 1), (160, 1)):
+            if width < 320 and not page.url.endswith("panel.html"):
+                continue
             page.bring_to_front()
             page.set_viewport_size({"width": width, "height": 700})
             page.evaluate("async z => chrome.tabs.setZoom((await chrome.tabs.getCurrent()).id, z)", zoom)
@@ -195,7 +197,7 @@ def run(playwright, chromium, root, proxy):
             assert sizes[0] <= sizes[1], (page.url, width, zoom, sizes)
             page.keyboard.press("Escape")
         page.evaluate("async () => chrome.tabs.setZoom((await chrome.tabs.getCurrent()).id, 1)")
-    ok("no sideways scrolling at 200% zoom or at 320 and 360 pixels, with long addresses")
+    ok("no sideways scrolling at 200% zoom, at 320 and 360 pixels, or in a 160 pixel sidebar")
 
     assert about_ours() == [], about_ours()
     ok("no request for any saved or typed address up to here")

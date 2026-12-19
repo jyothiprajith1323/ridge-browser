@@ -13,6 +13,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
+  overflow-wrap: anywhere;
   background: var(--bg);
   color: var(--text);
   font: 14px/1.45 system-ui, "Segoe UI", Ubuntu, sans-serif;
@@ -20,9 +21,9 @@ body {
 h1, h2, p, ul { margin: 0; padding: 0; }
 ul { list-style: none; }
 h2 { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 h1 { line-height: 0; }
-svg { height: 20px; fill: var(--text); }
+svg { height: 20px; max-width: 100%; fill: var(--text); }
 svg .accent { fill: var(--red); }
 .preview { font: 11px ui-monospace, Consolas, monospace; color: var(--red-text); letter-spacing: 0.08em; }
 button, input, textarea, select {
@@ -39,13 +40,13 @@ button:disabled { opacity: 0.45; cursor: default; }
 input, textarea, select { border-color: var(--field); }
 input, select { padding: 8px 10px; width: 100%; min-width: 0; }
 textarea { width: 100%; min-height: 110px; padding: 10px; resize: vertical; background: var(--surface); }
-.switcher { display: flex; gap: 6px; }
-.switcher button { flex: 1; text-align: center; }
+.switcher { display: flex; flex-wrap: wrap; gap: 6px; }
+.switcher button { flex: 1 1 5.5em; text-align: center; }
 .switcher button[aria-pressed="true"] { border-color: var(--red); box-shadow: inset 0 -2px 0 var(--red); font-weight: 600; }
 .item { flex: 1; width: 100%; min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 [hidden] { display: none !important; }
-.row { display: flex; align-items: center; justify-content: space-between; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 footer { color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 6px 2px; }
 
@@ -91,5 +92,6 @@ body.doc { max-width: 640px; margin: 0 auto; padding: 40px 24px; }
 .doc p { margin-bottom: 14px; }
 .doc a { color: var(--text); text-decoration-color: var(--red); }
 
+@media (max-width: 260px) { body.panel { padding: 8px; } button { padding-inline: 8px; } .links li, .add-form { padding: 8px; } }
 @media (max-width: 640px) { .columns { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
