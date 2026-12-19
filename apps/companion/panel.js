@@ -58,7 +58,10 @@ function render() {
     );
     $("restore").disabled = !state.recent.some((r) => r.startsWith(`${state.selected}/`));
     note.show(state.selected, state.notes[state.selected]);
-    if (focused) document.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+    if (focused) {
+      // A closed tab takes its buttons with it. Keep the keyboard in the sidebar.
+      (document.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? $("new")).focus();
+    }
     $("status").textContent = "";
   });
   return rendering;
