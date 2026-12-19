@@ -6,6 +6,8 @@
   --text: #edeae3;
   --muted: #a3a098;
   --red: #e52b32;
+  --red-text: #ff6a6f; /* red on the dark background must still be readable as small text */
+  --field: #77767f; /* borders of fields, which must be visible against the surface */
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -22,8 +24,8 @@ header { display: flex; align-items: center; justify-content: space-between; gap
 h1 { line-height: 0; }
 svg { height: 20px; fill: var(--text); }
 svg .accent { fill: var(--red); }
-.preview { font: 11px ui-monospace, Consolas, monospace; color: var(--red); letter-spacing: 0.08em; }
-button, input, textarea {
+.preview { font: 11px ui-monospace, Consolas, monospace; color: var(--red-text); letter-spacing: 0.08em; }
+button, input, textarea, select {
   font: inherit;
   color: inherit;
   background: var(--raised);
@@ -34,12 +36,15 @@ button { padding: 6px 12px; cursor: pointer; text-align: left; }
 button:hover:not(:disabled) { border-color: var(--muted); }
 button:disabled { opacity: 0.45; cursor: default; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+input, textarea, select { border-color: var(--field); }
+input, select { padding: 8px 10px; width: 100%; min-width: 0; }
 textarea { width: 100%; min-height: 110px; padding: 10px; resize: vertical; background: var(--surface); }
 .switcher { display: flex; gap: 6px; }
 .switcher button { flex: 1; text-align: center; }
 .switcher button[aria-pressed="true"] { border-color: var(--red); box-shadow: inset 0 -2px 0 var(--red); font-weight: 600; }
 .item { flex: 1; width: 100%; min-width: 0; }
-.actions { display: flex; align-items: center; gap: 12px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[hidden] { display: none !important; }
 .row { display: flex; align-items: center; justify-content: space-between; }
 footer { color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 6px 2px; }
@@ -47,7 +52,7 @@ footer { color: var(--muted); font-size: 12px; }
 body.panel { display: flex; flex-direction: column; gap: 14px; padding: 14px; min-height: 100vh; }
 .panel main, .panel section { display: flex; flex-direction: column; gap: 8px; }
 .panel main { gap: 20px; flex: 1; }
-.panel li { display: flex; gap: 4px; margin-bottom: 4px; }
+#tabs li, #pages li { display: flex; gap: 4px; margin-bottom: 4px; }
 .panel li.active .item { border-left: 3px solid var(--red); background: var(--border); }
 .panel .close { padding: 6px 10px; }
 .quiet { background: transparent; }
@@ -64,6 +69,22 @@ body.home { min-height: 100vh; display: flex; flex-direction: column; gap: 28px;
 .columns section { display: flex; flex-direction: column; gap: 10px; }
 .card { display: flex; flex-direction: column; padding: 12px 14px; margin-bottom: 8px; background: var(--surface); }
 .home textarea { min-height: 200px; }
+
+.reading { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.add-form { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.add-form label { color: var(--muted); font-size: 12px; }
+.add-form .actions { margin-top: 4px; }
+.primary { border-color: var(--red); font-weight: 600; }
+.links li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+.links .actions button { padding: 4px 9px; font-size: 13px; }
+.links li.empty { background: none; border: 0; padding: 6px 2px; margin: 0; }
+/* A host is never cut off: the end of it is what says who it belongs to. */
+.host { direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; font-family: ui-monospace, Consolas, monospace; }
+.name { overflow-wrap: anywhere; font-weight: 600; }
+.address { direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+.hint, .message { color: var(--muted); font-size: 12px; }
+.message:empty { display: none; }
+.problem { color: var(--red-text); font-size: 12px; }
 
 body.doc { max-width: 640px; margin: 0 auto; padding: 40px 24px; }
 .doc h1 { line-height: 1.2; margin: 18px 0 12px; font-size: 28px; }

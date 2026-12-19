@@ -1,4 +1,5 @@
 import { PAGES, WORKSPACES } from "./core.js";
+import { readingList } from "./reading.js";
 import { bindNote, el, onChange, send, wordmark } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
@@ -7,6 +8,7 @@ let rendering = Promise.resolve();
 
 wordmark($("mark"));
 const note = bindNote($("note"));
+const reading = readingList($("reading"));
 const act = (type, data) =>
   send(type, data).catch(() => ($("status").textContent = "That did not work. Try again."));
 const choose = (id) => {
@@ -18,6 +20,7 @@ function render() {
   rendering = rendering.then(async () => {
     current = await send("view");
     const { state, tabs } = current;
+    reading.update(current);
     const focused = document.activeElement?.dataset?.key;
     $("workspaces").replaceChildren(
       ...WORKSPACES.map((w) =>
@@ -63,6 +66,9 @@ function render() {
       (document.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? $("new")).focus();
     }
     $("status").textContent = "";
+  }).catch(() => {
+    // One failed redraw must not stop the ones after it.
+    $("status").textContent = "The sidebar could not refresh. It will try again.";
   });
   return rendering;
 }
