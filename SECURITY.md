@@ -1,4 +1,4 @@
-# Security status • 0.7 developer preview
+# Security status • 0.8 developer preview
 
 **Only exercise the preview with synthetic data.** This is a development prototype, not a supported browser distribution. No real accounts, production sites, company data, payment flows, vaults or saved credentials. Do not set it as the default browser.
 
@@ -42,3 +42,9 @@ Still not covered: a hostile same-user process on Windows, direct edits to the u
 ## 0.7 desktop windows
 
 The activity viewer opens the database read-only and shows fixed labels, numbers and timestamps. The graphical review window can show and deny a request but has no way to approve one, because no supported display system gives evidence that input came from a human. Terminal review remains the only approving path and is itself exposed to programs that can type into the terminal. See [desktop](docs/desktop.md).
+
+## 0.8 approval decision, worker environment and workspace companion
+
+No graphical or authenticator approval exists. The [decision record](docs/approval-decision.md) finds no option that is safe while the reviewer and its credential store are writable by the user. The terminal prompt now says it is not secure. The Linux worker starts with an empty environment; that is cleanup, not a sandbox.
+
+The optional [companion](docs/companion.md) has the `storage` and `sidePanel` permissions only, no content script and no host access. It acts only on tabs it opened that show its own bundled pages. It stores synthetic notes unencrypted and is not an isolation or security boundary.

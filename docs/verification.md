@@ -114,3 +114,18 @@ Local: same WSL2 machine as 0.6. CI results are on the pull request.
 Commands: `cargo test -p ridge-desk --locked`; `python scripts/check_expected_tests.py linux-desk --package ridge-desk [--release]`; `cargo clippy -p ridge-desk --all-targets -- -D warnings`. The graphical checks were driven by throwaway X scripts outside the repository and are manual.
 
 Session and UI tests simulate the human. They say nothing about real input.
+
+# 0.8 workspace companion verification
+
+Local: same WSL2 machine. CI results are on the pull request.
+
+| Check | Result |
+|---|---|
+| Companion unit and permission tests (`node --test`) | 10 |
+| Launcher tests (in `workers` unittest) | 5 |
+| `workers/check_companion.py`, Chrome for Testing 159.0.8154.6, sandbox on, network blocked | 12 checks: tab operations, unmanaged tabs, stale ids, navigation away, permissions, search, notes, relaunch twice, two profiles |
+| Native side panel and real keystrokes, private Xvfb, X11 test events, manual | Open sidebar, open a page, F6 back, Delete, restore enabled, collapse, Alt+2, search with arrows and Enter |
+| Screenshots at 1366×768 and 1920×1080 | [companion](companion.md) |
+| Worker environment | New isolation test; removing `env_clear` made it fail |
+
+Not verified: see the list in [companion](companion.md).
