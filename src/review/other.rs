@@ -9,7 +9,7 @@ pub fn available() -> bool {
 pub fn run_review(_db: &Path, _job: i64, _args: &[String]) -> Result<(), ReviewError> {
     Err(ReviewError::Unsupported)
 }
-pub fn worker_main(_db: &Path, _job: i64) -> i32 {
+pub fn worker_main() -> i32 {
     eprintln!("{}", ReviewError::Unsupported);
     1
 }
