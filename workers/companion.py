@@ -87,6 +87,18 @@ def running(profile):
     return True
 
 
+def refresh(directory):
+    """Make Chromium read the extension's background script again.
+
+    It keeps a cached copy, so after the checkout is updated a reused preview would run the old
+    script against the new pages. Only the script cache is removed: notes, links and other
+    extension data are stored elsewhere.
+    """
+    profile = owned(directory) / "profile"
+    if not running(profile):
+        shutil.rmtree(profile / "Default" / "Service Worker", ignore_errors=True)
+
+
 def cleanup(directory):
     directory = owned(directory)
     if running(directory / "profile"):
@@ -112,6 +124,7 @@ def main(argv=None):
         if hasattr(os, "geteuid") and os.geteuid() == 0:
             raise ValueError("refusing to run a browser as root")
         directory = owned(args.reuse) if args.reuse else create()
+        refresh(directory)
         line = command(args.chromium.resolve(), directory, args.offline)
     except ValueError as error:
         print(f"companion: {error}", file=sys.stderr)

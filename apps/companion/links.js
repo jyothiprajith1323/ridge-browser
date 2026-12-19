@@ -20,6 +20,7 @@ export const MESSAGES = {
   stale: "That link was changed or removed elsewhere. The list is up to date now.",
   unreadable: "The saved list cannot be read, so nothing will be changed.",
   storage: "Could not save. Nothing was changed.",
+  outdated: "An older background script is still running. Close the browser and start the preview again.",
 };
 
 // Controls, invisible characters and direction overrides, which can disguise a name.

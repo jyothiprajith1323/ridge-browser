@@ -179,11 +179,13 @@ export function readingList(host) {
     if (focused) (list.querySelector(`[data-key="${CSS.escape(focused)}"]`) ?? add).focus();
     undo.hidden = !view.removed;
     undo.textContent = view.removed ? `Undo remove: ${view.removed.label}` : "";
-    notice.textContent = view.broken
+    notice.textContent = view.outdated
+      ? MESSAGES.outdated
+      : view.broken
       ? MESSAGES.unreadable
       : view.unreadable ? `${view.unreadable} saved entries cannot be read. They are kept, not shown.` : "";
     notice.hidden = !notice.textContent;
-    add.disabled = Boolean(view.broken);
+    add.disabled = Boolean(view.broken || view.outdated);
     focusUndo();
   }
 
@@ -194,7 +196,9 @@ export function readingList(host) {
 
   return {
     update(next) {
-      view = next;
+      // A background script from an earlier version does not know about links.
+      const outdated = !Array.isArray(next.links);
+      view = outdated ? { ...next, links: [], outdated } : next;
       if (!workspaceChosen) workspace.value = view.state.selected;
       draw();
     },

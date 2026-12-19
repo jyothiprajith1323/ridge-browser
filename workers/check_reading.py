@@ -18,6 +18,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+import check_companion
+import companion
 from check_companion import Browser, sandboxed, send, until
 
 SEEN = []  # the request line of everything the browser tried to fetch
@@ -199,8 +201,18 @@ def run(playwright, chromium, root, proxy):
         page.evaluate("async () => chrome.tabs.setZoom((await chrome.tabs.getCurrent()).id, 1)")
     ok("no sideways scrolling at 200% zoom, at 320 and 360 pixels, or in a 160 pixel sidebar")
 
+    home.bring_to_front()
+    workspace(home, "Research")
+    before_search = one.tab_ids()
+    home.fill("#q", "keys.example")
+    until("link found", lambda: "Keyboard only" in home.locator("#results").inner_text())
+    home.locator("#q").press("ArrowDown")
+    home.locator("#q").press("ArrowUp")
+    home.locator("#q").press("Escape")
+    time.sleep(0.5)
+    assert one.tab_ids() == before_search and home.input_value("#q") == ""
     assert about_ours() == [], about_ours()
-    ok("no request for any saved or typed address up to here")
+    ok("no request for any typed, saved or searched address up to here")
 
     # Explicit open: an ordinary tab that Ridge never tracks.
     home.bring_to_front()
@@ -309,7 +321,39 @@ def run(playwright, chromium, root, proxy):
     assert stored(other) == []
     other.close()
     ok("a second profile has none of the links")
+    updated_checkout(playwright, chromium, root, proxy)
+    ok("an updated checkout takes effect on a reused preview, which keeps its data")
     return passed
+
+
+def updated_checkout(playwright, chromium, root, proxy):
+    """An older background script, then the current files at the same path."""
+    current = check_companion.EXTENSION
+    copy = root / "checkout"
+    shutil.copytree(current, copy)
+    script = (current / "background.js").read_text(encoding="utf-8")
+    older = script.replace("state, tabs, links, broken,", "state, tabs,")
+    assert older != script
+    (copy / "background.js").write_text(older, encoding="utf-8")
+    directory = companion.create(root)
+    profile = directory / "profile"
+    check_companion.EXTENSION = copy
+    try:
+        old = Browser(playwright, chromium, profile, proxy)
+        old.js("async () => chrome.storage.local.set({state: {selected: 'research', open: [],"
+               " recent: [], notes: {build: '', research: 'kept across the update'}}})")
+        time.sleep(1)
+        old.close()
+        (copy / "background.js").write_text(script, encoding="utf-8")
+        companion.refresh(directory)
+        new = Browser(playwright, chromium, profile, proxy)
+        side = new.page("panel.html")
+        until("current script", lambda: "links" in send(side, "view")["result"])
+        until("data kept", lambda: side.input_value("#note") == "kept across the update")
+        assert side.locator("button.add").is_enabled()
+        new.close()
+    finally:
+        check_companion.EXTENSION = current
 
 
 def stored_via(page):
