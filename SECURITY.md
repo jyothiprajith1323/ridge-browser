@@ -22,3 +22,7 @@ Use GitHub private vulnerability reporting if enabled. Otherwise request a priva
 ## Optional 0.3 metadata store
 
 The [SQLite store](docs/storage.md) is for trusted local paths and synthetic labels. Workspace labels and backup copies are plain text. The optional log tracks MCP outcomes only. It cannot prove actor identity or prevent local tampering. No durable approval, secret, draft or authenticated session is stored.
+
+## 0.4 job state
+
+Job state and its events live in the local database, which is neither encrypted nor authenticated. Anyone who can write the file can alter jobs. Leases and fences protect against stale or duplicate cooperating workers, not against a hostile local user. Approvals are never stored and never survive a restart. Interrupted work is never retried automatically. Trusted job commands are local operator commands and are not exposed through MCP. No reviewer IPC exists yet.
