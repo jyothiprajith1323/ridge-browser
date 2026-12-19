@@ -80,7 +80,7 @@ Local: Linux 6.18.58 x86-64 on WSL2 (IronKV), Rust 1.100.1, Python 3.14.4, Node 
 |---|---|---|
 | fmt, Clippy `-D warnings` (workspace, locked, offline) | Pass | Both runners. Windows also runs Clippy with `ridge-policy/windows-review` |
 | Linux, debug and release | 82 tests each: 11 library, 5 isolation, 17 jobs, 8 migration, 8 policy, 19 review, 4 stdio, 8 storage, 2 compile-fail | Linux runner runs the same guard |
-| Windows default build | n/a | 64 expected cases (the 11 library, 17 jobs, 8 migration, 8 policy, 4 stdio, 8 storage, 5 winpipe, 2 compile-fail and 1 refusal test): `review` and `worker-session` refuse. No review tests compile |
+| Windows default build | n/a | 63 expected names (the 11 library, 17 jobs, 8 migration, 8 policy, 4 stdio, 8 storage, 5 winpipe, 1 normalized compile-fail name and 1 refusal test): `review` and `worker-session` refuse. No review tests compile |
 | Windows with `windows-review`, debug and release | n/a | 19 review tests with real child processes plus the 5 `ridge-winpipe` tests, in addition to the common set. No isolation tests: nothing is enforced there |
 | Expected-case guard | `python scripts/check_expected_tests.py linux [--release]` | Fails on a missing, skipped, failed or unlisted case. Doc-test names are normalized, so two compile-fail tests count as one name |
 
