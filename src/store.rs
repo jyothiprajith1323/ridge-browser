@@ -550,7 +550,7 @@ impl Store {
     }
     /// Take ownership. Queued becomes running. Interrupted becomes awaiting_approval,
     /// so a retry needs fresh review. A live or lapsed-but-unreconciled owner blocks the claim.
-    pub fn claim(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+    fn claim_inner(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -586,7 +586,7 @@ impl Store {
         })
     }
     /// Move a held job. Fails with Stale if anything about the caller's authority changed.
-    fn step(
+    fn step_inner(
         &mut self,
         session: &str,
         lease: &Lease,
@@ -632,10 +632,49 @@ impl Store {
             ..lease.clone()
         })
     }
+    /// Best-effort, content-free record of a refused attempt. A failed audit write never
+    /// changes the refusal the caller sees. Volume is bounded by the audit retention caps.
+    fn refused(&mut self, session: &str, id: i64, err: &JobError) {
+        let event = match err {
+            JobError::Stale => "job.stale",
+            JobError::Illegal | JobError::Owned | JobError::NeedsReconcile => "job.refused",
+            _ => return,
+        };
+        let _ = self.note(session, Some(id), event);
+    }
+    fn audited<T>(&mut self, session: &str, id: i64, result: JobResult<T>) -> JobResult<T> {
+        if let Err(e) = &result {
+            self.refused(session, id, e);
+        }
+        result
+    }
+    pub fn claim(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+        let r = self.claim_inner(session, id, lease_ms);
+        self.audited(session, id, r)
+    }
+    pub fn claim_awaiting(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+        let r = self.claim_awaiting_inner(session, id, lease_ms);
+        self.audited(session, id, r)
+    }
+    pub fn cancel(&mut self, session: &str, id: i64) -> JobResult<()> {
+        let r = self.cancel_inner(session, id);
+        self.audited(session, id, r)
+    }
+    fn step(
+        &mut self,
+        session: &str,
+        lease: &Lease,
+        to: State,
+        extend_ms: Option<i64>,
+    ) -> JobResult<Lease> {
+        let r = self.step_inner(session, lease, to, extend_ms);
+        self.audited(session, lease.job, r)
+    }
+
     /// Reviewed claim. The job never commits a running state: queued goes through running to
     /// awaiting_approval inside one transaction, and interrupted lands there directly. Only
     /// `approve_resume` can move it on.
-    pub fn claim_awaiting(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+    fn claim_awaiting_inner(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -785,7 +824,7 @@ impl Store {
         self.step(session, lease, to, None).map(|_| ())
     }
     /// Trusted local cancellation. Voids any worker lease by advancing the fence.
-    pub fn cancel(&mut self, session: &str, id: i64) -> JobResult<()> {
+    fn cancel_inner(&mut self, session: &str, id: i64) -> JobResult<()> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;

@@ -540,3 +540,60 @@ fn demo_runs_the_full_synthetic_lifecycle() {
         assert!(out.contains(line), "{out}");
     }
 }
+
+#[test]
+fn refused_and_stale_attempts_leave_content_free_events() {
+    let t = Temp::new();
+    let mut s = t.store();
+    let id = s.create_job(SESSION).unwrap();
+    let a = s.claim(SESSION, id, 2000).unwrap();
+    assert_eq!(s.claim(SESSION, id, 2000).unwrap_err(), JobError::Owned);
+    lapse(&s, id);
+    assert_eq!(
+        s.claim(SESSION, id, 2000).unwrap_err(),
+        JobError::NeedsReconcile
+    );
+    assert_eq!(
+        s.finish(SESSION, &a, State::Completed),
+        Err(JobError::Stale)
+    );
+    assert_eq!(s.reconcile(SESSION), Ok(1));
+    assert_eq!(
+        s.finish(SESSION, &a, State::Completed),
+        Err(JobError::Stale)
+    );
+    assert_eq!(s.cancel(SESSION, 999), Err(JobError::Missing));
+    s.cancel(SESSION, id).unwrap();
+    assert_eq!(s.cancel(SESSION, id), Err(JobError::Illegal));
+    let events: Vec<String> = t
+        .sql()
+        .prepare("SELECT event FROM audit WHERE job=?1 ORDER BY seq")
+        .unwrap()
+        .query_map([id], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        events,
+        [
+            "job.created",
+            "job.running",
+            "job.refused",
+            "job.refused",
+            "job.stale",
+            "job.interrupted",
+            "job.stale",
+            "job.cancelled",
+            "job.refused",
+        ]
+    );
+    // An unknown job id leaves no trace that could be forged into the log.
+    let unknown: i64 = t
+        .sql()
+        .query_row("SELECT count(*) FROM audit WHERE job=999", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(unknown, 0);
+    let owner = a.owner_digest();
+    let bytes = fs::read(t.db()).unwrap();
+    assert!(!bytes.windows(32).any(|w| w == owner));
+}
