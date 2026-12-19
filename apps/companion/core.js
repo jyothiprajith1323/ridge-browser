@@ -94,11 +94,21 @@ export function missing(state, live, created, loading) {
 }
 
 /** Local search over bundled pages and this profile's notes. Nothing leaves the browser. */
-export function search(query, state) {
+export function search(query, state, links = []) {
   const words = String(query).toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return [];
   const match = (text) => words.every((w) => text.toLowerCase().includes(w));
   const results = [];
+  // The person's own links come first, so bundled pages cannot crowd them out.
+  for (const link of links) {
+    const workspace = WORKSPACES.find((w) => w.id === link.workspace).name;
+    if (match(`${link.label} ${link.url} ${workspace}`)) {
+      results.push({
+        kind: "link", id: link.id, title: link.label,
+        detail: `${link.host} · saved in ${workspace} · opens a new tab`,
+      });
+    }
+  }
   for (const p of PAGES) {
     const workspace = WORKSPACES.find((w) => w.id === p.workspace).name;
     if (match(`${p.title} ${p.summary} ${workspace}`)) {
