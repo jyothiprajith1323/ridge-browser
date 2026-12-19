@@ -29,7 +29,7 @@ Status: recommendation recorded; **no owner is assigned**, and nothing here comm
 | Ridge's own security surface | Small: two permissions | Medium: trusted UI, navigation, permissions, downloads, host messaging | Very large |
 | Maintenance | Low | Medium: test against a moving runtime | Continuous rebasing |
 | Build infrastructure | None | Free standard CI runners for this public repository | Large paid or owned machine |
-| RAM / CPU / disk to build | None | Ordinary .NET build; **unmeasured** | At least 8 GB RAM and 100 GB disk per upstream; 64 GB and 20+ cores "not excessive" |
+| RAM / CPU / disk to build | None | Ordinary .NET build; **unmeasured** | At least 8 GB RAM and 100 GB disk; 64 GB and 20+ cores are "not excessive" ([upstream](https://chromium.googlesource.com/chromium/src/+/main/docs/windows_build_instructions.md)) |
 | RAM at run time | Measured: within about 10–25 MiB PSS of clean Chromium ([companion](companion.md)) | **Unmeasured** | **Unmeasured** |
 | Profile isolation | Separate user data directory | Separate [user data folder](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/user-data-folder), or profiles within one | Full control |
 | Password manager | The browser's own | Autosave exists and is [off by default](https://learn.microsoft.com/en-us/dotnet/api/microsoft.web.webview2.core.corewebview2settings.ispasswordautosaveenabled); Ridge would own the decision and the prompts | Chromium's code without Google sync by default; Ridge owns it |
@@ -87,7 +87,7 @@ The temporary SSD is lost on deallocation, so the checkout lives on the persiste
 | 60 | Weekly releases plus patch rebasing | $352 |
 | 150 | Active development | $647 |
 
-Excluded: network egress, public IP, backups, signing, people. For comparison, a GitHub 32-core Windows larger runner is [$0.162 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), about $583 for 60 hours, keeps no checkout and has a 6-hour job limit.
+Excluded: network egress, public IP, backups, signing, people. For comparison, a GitHub 32-core Windows larger runner is [$0.162 a minute](https://docs.github.com/en/billing/reference/actions-runner-pricing), about $583 for 60 hours, keeps no checkout and has a [6-hour job limit](https://docs.github.com/en/actions/reference/limits).
 
 **Prototype B costs nothing in infrastructure.** Public distribution of B would add signing, about $9.99 a month or $150–300 a year, subject to [eligibility](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options).
 
