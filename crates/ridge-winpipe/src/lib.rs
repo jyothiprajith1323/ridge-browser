@@ -418,7 +418,7 @@ impl PipeServer {
         {
             return Err(last_error());
         }
-        if false && pid != expected_pid {
+        if pid != expected_pid {
             return Err(denied("unexpected client process"));
         }
         if let Some(handle) = hold {
