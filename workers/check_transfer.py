@@ -70,9 +70,16 @@ def run(playwright, chromium, root, proxy):
         until("start page", lambda: browser.js("1")
               and any(p.url.endswith("newtab.html") for p in browser.context.pages))
         browser.js("async (state) => chrome.storage.local.set({state})", STATE)
-        browser.context.on("console", lambda message: logged.append(message.text))
+        record = lambda message: logged.append(message.text)
+        watch = lambda worker: worker.on("console", record)
+        browser.context.on("console", record)
+        browser.context.on("serviceworker", watch)  # including a restarted one
         for worker in browser.context.service_workers:
-            worker.on("console", lambda message: logged.append(message.text))
+            watch(worker)
+        # Prove both kinds of message arrive here, or the check below would prove nothing.
+        browser.page("newtab.html").evaluate("console.log('marker-page')")
+        browser.context.service_workers[0].evaluate("console.log('marker-worker')")
+        until("log capture", lambda: browser.js("1") and {"marker-page", "marker-worker"} <= set(logged))
         return browser
 
     one = start("one")
@@ -184,8 +191,12 @@ def run(playwright, chromium, root, proxy):
     until("quota", lambda: "Could not save. Nothing was changed." in said(panel))
     assert stored(two) == before
     two.js("() => { chrome.storage.local.set = globalThis.realSet }")
-    confirm(panel)  # the preview is still there to try again
+    errors = []
+    panel.on("pageerror", lambda error: errors.append(str(error)))
+    panel.locator("#reading .transfer-panel button.primary").evaluate("b => { b.click(); b.click() }")
     until("retried", lambda: len(stored(two)) == len(before) + 2)
+    time.sleep(0.5)
+    assert errors == [] and said(panel) == "Added 2 links. Nothing was opened.", (errors, said(panel))
     untouched(two)
     ok("a failed write leaves everything as it was and can be tried again")
 

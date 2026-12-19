@@ -88,14 +88,20 @@ export function transfer(getView) {
     (plan.add.length && !plan.full ? confirm : cancel).focus();
   }
 
-  async function commit() {
+  async function commit(event) {
+    if (!pending) return;
+    const button = event.currentTarget;
+    button.disabled = true; // one request per confirmation
     say("");
     let reply;
     try {
       reply = await send("importLinks", { data: pending.data, expected: pending.expected });
     } catch {
+      button.disabled = false;
       return say(MESSAGES.storage);
     }
+    button.disabled = false;
+    if (!pending) return; // cancelled while waiting
     if (reply.error === "stale-preview") {
       // Redraw against the list as it is now and ask again.
       await send("view").then((view) => Object.assign(getView(), view));

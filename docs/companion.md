@@ -27,7 +27,7 @@ The launcher reuses or deletes only directories it created, refuses to run as ro
 
 | Action | How |
 |---|---|
-| Search pages, workspaces and notes | Type on the new-tab page, ↑ ↓ and Enter. `/` returns to the box |
+| Search pages, workspaces and notes | Start typing on the new-tab page, ↑ ↓ and Enter. The box is not focused until you type; `/` also moves to it. Input methods that compose text need a click or `/` first |
 | Switch workspace | The two buttons, or Alt+1 and Alt+2 |
 | Open the sidebar | **Open sidebar** on the new-tab page, or the toolbar's extension button |
 | Collapse the sidebar | **»**, or the panel's own close button |
@@ -137,9 +137,19 @@ Measured for 0.10. Chrome for Testing 159.0.8154.6, sandbox on, network blocked,
 
 ### Cause of the higher idle CPU
 
-**The new-tab page focuses its search box, and Chromium redraws the blinking caret.** The number of links does not matter. Taking focus away, by clicking elsewhere or opening the sidebar, brings the figure next to clean Chromium, where no text field has focus. A separate traced run (not used for CPU figures) recorded 35 frames in 20 s with the box focused and none without, and no paints, layouts or timers in the focused case. The background service worker stopped about 30 s after start and did not restart in 55 s of observation. The extension's only timers are a 300 ms note-save delay and a 30 s cleanup after export.
+**In the table above, the new-tab page focused its search box on load, and Chromium redraws the blinking caret.** The number of links does not matter. Taking focus away, by clicking elsewhere or opening the sidebar, brings the figure next to clean Chromium, where no text field has focus. A separate traced run (not used for CPU figures) recorded 35 frames in 20 s with the box focused and none without, and no paints, layouts or timers in the focused case. The background service worker stopped about 30 s after start and did not restart in 55 s of observation. The extension's only timers are a 300 ms note-save delay and a 30 s cleanup after export.
 
-**Not changed.** Removing autofocus would give up typing straight into search when the preview starts, to save about 0.6% of one core while that page is in front. Any focused text field costs this. The figure comes from software rendering and may differ on a real display.
+**Fixed.** The page no longer focuses the box on load. The first printable key typed on the page moves there and is kept, so type-to-search still works; `check_companion.py` covers both. One change in behaviour: Tab from a fresh page now starts at the top of the page. The figures come from software rendering and may differ on a real display.
+
+After the fix, same method, three conditions, five rounds in a later session:
+
+| Sidebar closed | Idle CPU before | Idle CPU after | Memory after |
+|---|---|---|---|
+| Clean Chromium (control) | 0.55 (0.45–0.75) | 0.50 (0.45–1.00) | 485 MiB |
+| Companion, 0 links | 1.20 (1.15–1.25) | 0.65 (0.55–0.85) | 487 MiB |
+| Companion, 40 links | 1.25 (1.20–1.40) | 0.60 (0.55–0.75) | 494 MiB |
+
+Time to the dark page after the fix: 1.22, 1.40 and 1.45 s, unchanged. The sidebar-open rows were not re-measured; focus was already away from the box there.
 
 **The 0.9 performance figures are withdrawn.** That sampler subtracted the lifetime CPU of any process that exited during the window, which lowered some figures, including the 0.00% for the open sidebar.
 

@@ -161,7 +161,7 @@ Local: same WSL2 machine. CI results are on the pull request.
 | `check_companion.py`, `check_reading.py`, sandbox on, Chrome for Testing 159.0.8154.6 | 12, 16 |
 | `check_transfer.py`: real download and file picker, two fresh profiles, logging proxy | 8 |
 | `check_cleanup.py` | Pass |
-| Idle CPU, six conditions, five samples each | Cause found, see [companion](companion.md). Not changed |
+| Idle CPU, five samples per condition | Cause found and fixed; re-measured, see [companion](companion.md) |
 | Screenshots, private Xvfb: narrow window, sidebar and 200% zoom | Manual |
 
-Two defects were found and fixed before commit: the file panel's key handler cancelled Enter, Space and Tab, and a follow-up edit left a syntax error that no unit test would have caught. Both now have unit tests. Not verified: a screen reader, the sidebar's own file picker, Windows or Wayland use, physical input, a real upgrade from 0.9 by hand, and the 0.11 prototype, which does not exist.
+Defects found and fixed during testing: the file panel's key handler cancelled Enter, Space and Tab; a follow-up edit left a syntax error that no unit test would have caught; and confirming an import twice quickly raised an error. Each now has a test. Not verified: a screen reader, the sidebar's own file picker, Windows or Wayland use, physical input, a real upgrade from 0.9 by hand, and the 0.11 prototype, which does not exist.
