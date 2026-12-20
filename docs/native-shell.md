@@ -34,7 +34,7 @@ Runs the preflight, the event harness with hostile pages, killed-host and two-in
 
 ## Security matrix
 
-"Unit" is a passing test of the decision, in CI. "Owner's desktop" is an observed result on 2026-12-20 (Windows 11 build 22631, WebView2 159.0.4402.72, standard user, **not isolated**). The hostile-page harness ended at 27 passed, 0 failed. No row has been run in an isolated environment.
+"Unit" is a passing test of the decision, in CI. "Owner's desktop" is an observed result on 2026-12-20 (Windows 11 build 22631, WebView2 159.0.4402.72, standard user, **not isolated**). The hostile-page harness ended at 27 passed, 0 failed, **6 event rows not run** (exit 3, incomplete). That is not its first result: it took the two product fixes below and three harness fixes (first-load events were lost, rows now count only their own tab, and a fullscreen request the engine rejects is reported as not tested rather than failed). No row has been run in an isolated environment.
 
 | Row | Handling | Unit | Owner's desktop |
 |---|---|---|---|
@@ -75,7 +75,7 @@ Whether a page can reach the client-certificate event at all is still unknown. I
 
 ## Measurements
 
-Owner's laptop, not isolated: 4 logical processors, 15.9 GB RAM with 2.5 to 3.4 GB free, mechanical disk, other applications running. Five alternated runs each; medians, with the range. Ridge 0.11 (self-contained win-x64, two tabs) against Edge 159.0.4402.55 InPrivate on a new throwaway profile with the same two pages as local files.
+Owner's laptop, not isolated: 4 logical processors, 15.9 GB RAM with 2.5 to 3.4 GB free, mechanical disk, other applications running. Five interleaved runs each, Ridge first each time; medians, with the range. Ridge 0.11 (self-contained win-x64, two tabs) against Edge 159.0.4402.55 InPrivate on a new throwaway profile with the same two pages as local files.
 
 | | Ridge | Edge |
 |---|---|---|
@@ -88,6 +88,7 @@ Owner's laptop, not isolated: 4 logical processors, 15.9 GB RAM with 2.5 to 3.4 
 - **No memory advantage is shown.** An earlier set sampled about ten seconds sooner measured Edge at 13 processes, 590 MB working set and 282 MB private, with Ridge unchanged. Edge sheds processes as it settles.
 - Startup is not like for like: Ridge is timed until its origin line reads as validated, Edge until a window title appears. Ridge is slower either way. Across three sets it ranged from 4.9 to 10.2 s.
 - Summed working sets count shared pages more than once.
+- Ridge readiness was read through accessibility, which reaches into the page. Five further Ridge-only runs using a pixel check instead gave the same memory (173 MB private, 431 MB working set, medians) and a startup of 6.0 to 9.6 s (median 7.9) with 2.1 to 2.3 GB free.
 
 ## Recommendation for 0.12: no-go
 

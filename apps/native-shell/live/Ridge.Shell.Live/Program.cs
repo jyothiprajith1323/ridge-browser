@@ -87,8 +87,9 @@ internal static partial class LiveProgram
         window.Show();
         app.Run();
         Directory.Delete(hostile, recursive: true);
-        Console.WriteLine($"{checks.Passed} passed, {checks.Failed} failed, runtime {runtime}");
-        return checks.Failed == 0 ? 0 : 1;
+        Console.WriteLine($"{checks.Passed} passed, {checks.Failed} failed, {checks.Skipped} event rows not run, runtime {runtime}");
+        // 3: nothing failed, but the matrix is incomplete. That is not a pass.
+        return checks.Failed > 0 ? 1 : checks.Skipped > 0 ? 3 : 0;
     }
 }
 
@@ -104,13 +105,20 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
 {
     private bool Isolated(string name)
     {
-        if (!isolated) Console.WriteLine($"BLOCKED {name} (not run on a desktop in use)");
+        if (!isolated) Skip($"BLOCKED {name} (not run on a desktop in use)");
         return isolated;
     }
 
     private readonly List<(int Tab, Denied Kind)> refused = [];
     public int Passed { get; private set; }
     public int Failed { get; private set; }
+    public int Skipped { get; private set; }
+
+    private void Skip(string line)
+    {
+        Skipped++;
+        Console.WriteLine(line);
+    }
 
     public void Record(string name, bool ok, string detail = "")
     {
@@ -241,7 +249,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         var outcome = JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
         if (outcome == "entered")
             Record("fullscreen is reported to the host", await Until(() => refused.Contains((0, Denied.Fullscreen))));
-        else Console.WriteLine($"NOT TESTED fullscreen handler (the engine {outcome})");
+        else Skip($"NOT TESTED fullscreen handler (the engine {outcome})");
         Record("window unchanged by fullscreen", size == (window.ActualWidth, window.ActualHeight, window.WindowState));
         await Act("document.exitFullscreen().catch(()=>{})");
 

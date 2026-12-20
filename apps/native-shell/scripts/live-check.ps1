@@ -8,7 +8,8 @@ Without -Isolated the harness skips the rows that could touch other things on th
 
 It needs the .NET 10 SDK and the WebView2 Runtime already installed. It installs nothing and changes
 no setting. It stops only processes it started. Leave the desktop alone while it runs.
-Exit codes: 0 all passed, 1 a check failed, 2 blocked (nothing live was run).
+Exit codes: 0 all passed, 1 a check failed, 2 blocked (nothing live was run), 3 nothing failed but
+event rows were not run.
 #>
 param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated)
 
@@ -44,7 +45,13 @@ try {
     $harness = @(if ($Isolated) { "--isolated" })
     dotnet live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.dll (Join-Path $Results "screenshots") @harness |
         Tee-Object (Join-Path $Results "events.txt")
-    Record "event matrix harness" ($LASTEXITCODE -eq 0)
+    $harnessExit = $LASTEXITCODE
+    $incomplete = $harnessExit -eq 3
+    if ($incomplete) {
+        Write-Host "INCOMPLETE event matrix harness: rows were not run"
+        Add-Content (Join-Path $Results "checks.txt") "INCOMPLETE event matrix harness"
+    }
+    else { Record "event matrix harness" ($harnessExit -eq 0) }
 
     $exe = Join-Path $root "src/Ridge.Shell/bin/Release/net10.0-windows/Ridge.Shell.exe"
     $data = Join-Path ([IO.Path]::GetTempPath()) "ridge-native-shell"
