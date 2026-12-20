@@ -93,16 +93,21 @@ jobs:
       - run: python -m pip install -r workers/requirements.txt
       - run: python -m playwright install chromium
       - run: python workers/check_cleanup.py
-  # What a hosted Windows runner actually offers the native shell. It reports; it asserts nothing
-  # about the shell. GitHub runs these as administrators with UAC disabled.
-  native-preflight:
-    runs-on: windows-latest
-    timeout-minutes: 10
+  # The native prototype: locked restore, build and unit tests. Compiling proves nothing about
+  # how it behaves in a window.
+  native-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
     defaults:
       run:
+        shell: pwsh
         working-directory: apps/native-shell
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -111,12 +116,64 @@ jobs:
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: apps/native-shell/global.json
-      - run: dotnet --version
-      - run: dotnet restore src/Ridge.Preflight --locked-mode
-      - run: dotnet build src/Ridge.Preflight -c Release --no-restore -m:2
-      - shell: pwsh
+      - name: Locked restore and build
         run: |
-          $report = dotnet src/Ridge.Preflight/bin/Release/net10.0-windows/Ridge.Preflight.dll
-          if ($LASTEXITCODE -ne 0) { throw "preflight could not measure" }
-          $report
-          "### Native preflight`n``````", $report, "``````" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $projects = "tests/Ridge.Shell.Tests", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live"
+          foreach ($project in $projects) {
+            dotnet restore $project --locked-mode
+            if ($LASTEXITCODE -ne 0) { throw "restore $project" }
+            dotnet build $project -c Release --no-restore -m:2
+            if ($LASTEXITCODE -ne 0) { throw "build $project" }
+          }
+      - name: Unit tests, every expected case
+        run: dotnet tests/Ridge.Shell.Tests/bin/Release/net10.0/Ridge.Shell.Tests.dll
+      - name: The live script parses
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/live-check.ps1), [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors; throw "live-check.ps1 does not parse" }
+  # Hosted Windows runners are elevated, so the only live behaviour they can show is refusal. A pass
+  # here is NOT acceptance of the prototype.
+  native-refusal:
+    name: native-refusal (live checks blocked)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: apps/native-shell
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: apps/native-shell/global.json
+      - name: Preflight, then the application and harness must refuse before touching any data
+        run: |
+          # A leftover session that a start would sweep. Refusal must happen before that.
+          $data = Join-Path ([IO.Path]::GetTempPath()) "ridge-native-shell"
+          if (Test-Path $data) { throw "unexpected data folder before the test" }
+          $name = "session-" + ("a" * 32)
+          New-Item -ItemType Directory "$data/$name/webview" | Out-Null
+          Set-Content "$data/$name/ridge-native-shell-session" $name -NoNewline
+          Set-Content "$data/$name/lock" ""
+          function Snapshot { (Get-ChildItem -Recurse $data | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
+          $before = Snapshot
+          ./scripts/live-check.ps1 -Results (Join-Path $env:RUNNER_TEMP "live")
+          if ($LASTEXITCODE -ne 2) { throw "expected BLOCKED (2), got $LASTEXITCODE. An eligible runner needs the live job wired up." }
+          foreach ($program in "src/Ridge.Shell/bin/Release/net10.0-windows/Ridge.Shell.exe",
+                               "live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.exe") {
+            $p = Start-Process $program -PassThru -Wait -NoNewWindow -RedirectStandardError refusal.txt -RedirectStandardOutput out.txt
+            Get-Content refusal.txt, out.txt
+            if ($p.ExitCode -ne 10) { throw "expected the privilege refusal (10), got $($p.ExitCode)" }
+          }
+          if ((Snapshot) -ne $before) { throw "a refused start changed the data folder" }
+          Remove-Item -Recurse -Force $data
+          "PASS refused while elevated, before any data was touched"
+          "::warning title=Native live checks BLOCKED::This runner is elevated. No window, event, cleanup or performance check of the native prototype ran."
+          "### Native prototype`nElevated start refused: **PASS**. Window, event matrix, renderer integrity, cleanup, screenshots, performance: **BLOCKED**." | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          $global:LASTEXITCODE = 0 # the expected 2 above must not become the step's result

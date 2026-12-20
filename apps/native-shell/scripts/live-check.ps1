@@ -1,0 +1,165 @@
+<#
+Live checks and measurements for the native prototype. Run with PowerShell 7 as a STANDARD user on
+an isolated Windows test desktop with no real accounts:
+
+    pwsh -File apps\native-shell\scripts\live-check.ps1
+
+It needs the .NET 10 SDK and the WebView2 Runtime already installed. It installs nothing and changes
+no setting. It stops only processes it started. Leave the desktop alone while it runs.
+Exit codes: 0 all passed, 1 a check failed, 2 blocked (nothing live was run).
+#>
+param([string]$Results = "live-results", [int]$Runs = 5)
+
+$ErrorActionPreference = "Stop"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
+$env:DOTNET_NOLOGO = "1"
+$root = Split-Path $PSScriptRoot -Parent
+$Results = (New-Item -ItemType Directory -Force $Results).FullName
+$script:failed = 0
+
+function Record([string]$name, [bool]$ok, [string]$detail = "") {
+    if (-not $ok) { $script:failed++ }
+    $line = "$(if ($ok) { 'PASS' } else { 'FAIL' }) $name $detail".TrimEnd()
+    Write-Host $line
+    Add-Content (Join-Path $Results "checks.txt") $line
+}
+
+Push-Location $root
+try {
+    foreach ($project in "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live") {
+        dotnet restore $project --locked-mode | Out-Null
+        dotnet build $project -c Release --no-restore -m:2 --disable-build-servers | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "could not build $project" }
+    }
+    $preflight = dotnet src/Ridge.Preflight/bin/Release/net10.0-windows/Ridge.Preflight.dll
+    $preflight | Tee-Object (Join-Path $Results "preflight.txt")
+    if (-not ($preflight -contains "live-verification: eligible")) {
+        Write-Host "BLOCKED: this session cannot run the live checks. Nothing live was run."
+        exit 2
+    }
+
+    dotnet live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.dll (Join-Path $Results "screenshots") |
+        Tee-Object (Join-Path $Results "events.txt")
+    Record "event matrix harness" ($LASTEXITCODE -eq 0)
+
+    $exe = Join-Path $root "src/Ridge.Shell/bin/Release/net10.0-windows/Ridge.Shell.exe"
+    $data = Join-Path ([IO.Path]::GetTempPath()) "ridge-native-shell"
+
+    function Sessions { @(Get-ChildItem $data -Directory -Filter "session-*" -ErrorAction SilentlyContinue | ForEach-Object Name) }
+    function Tree([int]$id) {
+        $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId
+        $found = @($id); $queue = @($id)
+        while ($queue.Count) {
+            $next = @($all | Where-Object { $queue -contains $_.ParentProcessId } | ForEach-Object { [int]$_.ProcessId } |
+                Where-Object { $found -notcontains $_ })
+            $found += $next; $queue = $next
+        }
+        $found
+    }
+    function Until([scriptblock]$what, [int]$seconds = 20) {
+        $end = (Get-Date).AddSeconds($seconds)
+        while ((Get-Date) -lt $end) { if (& $what) { return $true }; Start-Sleep -Milliseconds 200 }
+        [bool](& $what)
+    }
+    function Open-Shell {
+        $p = Start-Process $exe -PassThru
+        if (-not (Until { $p.Refresh(); $p.MainWindowHandle -ne 0 })) { throw "no window appeared" }
+        Start-Sleep 4
+        $p
+    }
+    function Close-Own($p) {
+        $ids = Tree $p.Id
+        $p.CloseMainWindow() | Out-Null
+        if (-not $p.WaitForExit(20000)) { Record "window closed when asked" $false; Stop-Process -Id $ids -ErrorAction SilentlyContinue }
+    }
+
+    # A killed host leaves a folder; the next start removes it.
+    $first = Open-Shell
+    $left = Sessions
+    $engine = Tree $first.Id
+    Stop-Process -Id $first.Id -Force
+    Record "engine exits after its host is killed" (Until { -not (Get-Process -Id $engine -ErrorAction SilentlyContinue) })
+    $second = Open-Shell
+    Record "next start removes a killed host's folder" (-not ($left | Where-Object { (Sessions) -contains $_ }))
+    # Two launches at once use two folders.
+    $third = Open-Shell
+    Record "simultaneous launches are separate" ((Sessions).Count -eq 2)
+    Close-Own $third; Close-Own $second
+    Record "no session folder remains" ((Sessions).Count -eq 0)
+
+    # Measurements: the same fixture, five alternated runs after one uncounted warm-up each.
+    Add-Type -AssemblyName System.Drawing
+    Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Win {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+"@
+    [Win]::SetProcessDPIAware() | Out-Null
+    $edge = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | ForEach-Object { Join-Path $_ "Microsoft/Edge/Application/msedge.exe" } |
+        Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $edge) { throw "Edge is needed for the baseline" }
+    $fixture = ([Uri](Join-Path $root "src/Ridge.Shell/Fixtures/alpha/index.html")).AbsoluteUri
+
+    function Fixture-Shown($p) {
+        $p.Refresh()
+        if ($p.MainWindowHandle -eq 0) { return $false }
+        $r = New-Object Win+Rect
+        [Win]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+        $bitmap = New-Object System.Drawing.Bitmap 1, 1
+        $draw = [System.Drawing.Graphics]::FromImage($bitmap)
+        $draw.CopyFromScreen($r.L + 60, [int](($r.T + $r.B) / 2), 0, 0, $bitmap.Size)
+        $c = $bitmap.GetPixel(0, 0); $draw.Dispose(); $bitmap.Dispose()
+        $c.R -eq 0x17 -and $c.G -eq 0x18 -and $c.B -eq 0x1b
+    }
+    function Measure-One([string]$kind) {
+        $profile = $null
+        $watch = [Diagnostics.Stopwatch]::StartNew()
+        if ($kind -eq "ridge") { $p = Start-Process $exe -PassThru }
+        else {
+            # A new empty profile, InPrivate so that no operating-system account is signed in.
+            $profile = Join-Path ([IO.Path]::GetTempPath()) "ridge-edge-baseline-$([guid]::NewGuid().ToString('N'))"
+            $p = Start-Process $edge -PassThru -ArgumentList "--user-data-dir=`"$profile`"", "--inprivate",
+                "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-size=1100,720", "`"$fixture`""
+        }
+        $shown = Until { Fixture-Shown $p } 60
+        $launch = $watch.Elapsed.TotalSeconds
+        Start-Sleep 15
+        $last = @{}; $cpu = 0.0
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        foreach ($second in 0..20) {
+            foreach ($q in Get-Process -Id (Tree $p.Id) -ErrorAction SilentlyContinue) {
+                $now = $q.TotalProcessorTime.TotalSeconds
+                if ($last.ContainsKey($q.Id)) { $cpu += [Math]::Max(0, $now - $last[$q.Id]) }
+                elseif ($second -gt 0) { $cpu += $now }
+                $last[$q.Id] = $now
+            }
+            if ($second -lt 20) { Start-Sleep -Milliseconds ([Math]::Max(0, ($second + 1) * 1000 - $clock.ElapsedMilliseconds)) }
+        }
+        $processes = @(Get-Process -Id (Tree $p.Id) -ErrorAction SilentlyContinue)
+        $row = [pscustomobject]@{
+            kind = $kind; shown = $shown; launch_s = [Math]::Round($launch, 2)
+            idle_cpu_pct_of_one_core = [Math]::Round(100 * $cpu / $clock.Elapsed.TotalSeconds, 2)
+            private_mib = [Math]::Round(($processes | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
+            working_set_mib = [Math]::Round(($processes | Measure-Object WorkingSet64 -Sum).Sum / 1MB)
+            processes = $processes.Count
+        }
+        Close-Own $p
+        if ($profile) { Start-Sleep 2; Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue }
+        $row
+    }
+
+    Measure-One "ridge" | Out-Null; Measure-One "edge" | Out-Null
+    $rows = foreach ($n in 1..$Runs) {
+        foreach ($kind in $(if ($n % 2) { "ridge", "edge" } else { "edge", "ridge" })) { Measure-One $kind }
+    }
+    $rows | Export-Csv (Join-Path $Results "measurements.csv") -NoTypeInformation
+    $rows | Format-Table | Out-String | Write-Host
+    Record "every measured run showed the fixture" (-not ($rows | Where-Object { -not $_.shown }))
+
+    Write-Host "Results are in the '$(Split-Path $Results -Leaf)' folder. Check the screenshots by eye."
+    exit $(if ($script:failed) { 1 } else { 0 })
+}
+finally { Pop-Location }

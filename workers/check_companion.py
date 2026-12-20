@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 
 EXTENSION = Path(__file__).resolve().parents[1] / "apps" / "companion"
 
@@ -41,8 +41,27 @@ class Browser:
         self.context.on("request", lambda r: self.requests.append(r.url)
                         if r.url.startswith(("http:", "https:", "ws")) else None)
         workers = self.context.service_workers
-        self.worker = workers[0] if workers else self.context.wait_for_event("serviceworker")
+        self.worker = workers[0] if workers else self._started_worker()
         self.base = self.worker.url.rsplit("/", 1)[0] + "/"
+
+    def _started_worker(self):
+        began = time.monotonic()
+        try:
+            # It may have registered between the first look and this wait.
+            while time.monotonic() - began < 15:
+                if self.context.service_workers:
+                    return self.context.service_workers[0]
+                try:
+                    return self.context.wait_for_event("serviceworker", timeout=500)
+                except PlaywrightTimeout:
+                    pass
+            # Bounded, and only addresses that cannot name a site or a path.
+            pages = [p.url for p in self.context.pages if p.url.startswith(("chrome-extension:", "about:"))][:5]
+            raise PlaywrightTimeout(f"no service worker after {time.monotonic() - began:.0f}s; "
+                               f"{len(self.context.pages)} pages, extension or blank: {pages}")
+        except PlaywrightTimeout:
+            self.context.close()
+            raise
 
     def js(self, expression, arg=None):
         return self.worker.evaluate(expression, arg)

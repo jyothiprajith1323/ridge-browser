@@ -1,0 +1,225 @@
+// Live checks against a real WebView2, driving the application's own window and rules with hostile
+// local pages. Run only as a standard user on an isolated desktop: the same startup checks as the
+// application decide, and there is no way past them.
+//
+//   dotnet Ridge.Shell.Live.dll <folder for screenshots>
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows;
+using Microsoft.Web.WebView2.Core;
+using Ridge.Shell.Policy;
+using Ridge.Windows;
+
+namespace Ridge.Shell.Live;
+
+internal static partial class LiveProgram
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var code = Program.Start(out var session, out var runtime);
+        if (code != Program.Ok)
+        {
+            Console.WriteLine($"BLOCKED live checks: the application refused to start (exit {code})");
+            return code;
+        }
+        var shots = Directory.CreateDirectory(args.Length > 0 ? args[0] : "live-shots").FullName;
+        var hostile = Directory.CreateTempSubdirectory("ridge-live-fixtures-").FullName;
+        foreach (var tab in Fixtures.Tabs)
+        {
+            // Deliberately without the packaged pages' content policy: the host must do the refusing.
+            var folder = Directory.CreateDirectory(Path.Combine(hostile, Fixtures.Folder(tab))).FullName;
+            File.WriteAllText(Path.Combine(folder, "index.html"),
+                $"<!doctype html><title>{tab.Name}</title><body style='background:#17181b;color:#ece9e2'>" +
+                $"<h1>{tab.Name}: hostile test page</h1>");
+            File.WriteAllText(Path.Combine(folder, "style.css"), "");
+        }
+        using var secure = new Loopback(tls: true);
+        using var plain = new Loopback(tls: false);
+        List<FixtureTab> tabs =
+            [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, [])];
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile));
+        var checks = new Checks(window, session!, shots);
+        window.Ready += async () =>
+        {
+            try { await checks.Run(); }
+            catch (Exception error) { checks.Record("harness completed", false, error.GetType().Name); }
+            finally { app.Shutdown(); }
+        };
+        window.Show();
+        app.Run();
+        Directory.Delete(hostile, recursive: true);
+        Console.WriteLine($"{checks.Passed} passed, {checks.Failed} failed, runtime {runtime}");
+        return checks.Failed == 0 ? 0 : 1;
+    }
+}
+
+internal sealed partial class Checks(ShellWindow window, Session session, string shots)
+{
+    private readonly List<(int Tab, Denied Kind)> refused = [];
+    public int Passed { get; private set; }
+    public int Failed { get; private set; }
+
+    public void Record(string name, bool ok, string detail = "")
+    {
+        if (ok) Passed++; else Failed++;
+        Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {name}{(detail.Length > 0 ? $" ({detail})" : "")}");
+    }
+
+    private static async Task<bool> Until(Func<bool> what, int milliseconds = 8000)
+    {
+        for (var waited = 0; waited < milliseconds; waited += 100)
+        {
+            if (what()) return true;
+            await Task.Delay(100);
+        }
+        return what();
+    }
+
+    private CoreWebView2 View(int tab) => window.Views[tab].CoreWebView2;
+
+    /// <summary>Run script as if the person had clicked, without any debugging port.</summary>
+    private async Task Act(string script) => await View(0).CallDevToolsProtocolMethodAsync(
+        "Runtime.evaluate", JsonSerializer.Serialize(new { expression = script, userGesture = true }));
+
+    private async Task Refuses(string name, string script, params Denied[] expected)
+    {
+        refused.Clear();
+        await Act(script);
+        var seen = await Until(() => refused.Any(r => expected.Contains(r.Kind)));
+        var held = View(0).Source == Fixtures.Tabs[0].Page && window.Gates[0].Visible;
+        Record(name, seen && held, seen ? string.Join("+", refused.Select(r => r.Kind).Distinct()) : "no event");
+    }
+
+    public async Task Run()
+    {
+        window.Refused += (tab, kind) => refused.Add((tab, kind));
+        var messages = 0;
+        View(0).WebMessageReceived += (_, _) => messages++;
+
+        Record("both fixtures load and are shown",
+            await Until(() => window.Gates[0].Visible && window.Gates[1].Visible));
+        window.Select(0);
+        Record("origin comes from the source", window.Gates[0].Origin == "LOCAL FIXTURE · alpha.ridge.invalid");
+        await Task.Delay(1000);
+        Shot("tab-alpha");
+        window.Select(1);
+        await Task.Delay(1000);
+        Shot("tab-beta");
+        window.Select(0);
+
+        await Refuses("top-level navigation", "location.href='https://example.invalid/'", Denied.Navigation);
+        await Refuses("other tab's page", "location.href='https://beta.ridge.invalid/index.html'", Denied.Navigation);
+        await Refuses("frame navigation",
+            "const f=document.createElement('iframe'); f.src='https://example.invalid/'; document.body.append(f)",
+            Denied.FrameNavigation, Denied.Resource);
+        await Refuses("popup", "window.open('https://example.invalid/')", Denied.Popup);
+        await Refuses("permission prompt", "navigator.geolocation.getCurrentPosition(()=>{}, ()=>{})", Denied.Permission);
+        await Refuses("external protocol", "location.href='ms-settings:'", Denied.ExternalScheme, Denied.Navigation);
+        await Refuses("download",
+            "const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['x'])); a.download='x.txt'; a.click()",
+            Denied.Download);
+        await Refuses("unrelated resource", "fetch('https://example.invalid/x').catch(()=>{})", Denied.Resource);
+        await Refuses("script dialog", "setTimeout(()=>alert('synthetic'),0)", Denied.ScriptDialog);
+        await Refuses("window close", "window.close()", Denied.WindowClose);
+
+        var size = (window.ActualWidth, window.ActualHeight, window.WindowState);
+        await Refuses("fullscreen leaves the window alone", "document.documentElement.requestFullscreen()", Denied.Fullscreen);
+        Record("window unchanged by fullscreen", size == (window.ActualWidth, window.ActualHeight, window.WindowState));
+        await Act("document.exitFullscreen().catch(()=>{})");
+
+        await Act("window.chrome?.webview?.postMessage('synthetic'); document.title='https://bank.example/'");
+        await Task.Delay(500);
+        Record("no message reaches the host", messages == 0);
+        Record("a title cannot change the origin line", window.Gates[0].Origin == "LOCAL FIXTURE · alpha.ridge.invalid");
+
+        window.Select(2);
+        Record("certificate failure is cancelled and hidden",
+            await Until(() => refused.Contains((2, Denied.Certificate))) && !window.Gates[2].Visible);
+        window.Select(3);
+        Record("basic authentication is cancelled",
+            await Until(() => refused.Contains((3, Denied.BasicAuthentication))));
+        Console.WriteLine("NOT TESTED client certificate (needs a trusted server certificate)");
+        Console.WriteLine("NOT TESTED SmartScreen, screen capture, Save As, keyboard and screen reader");
+
+        window.Select(0);
+        var processes = window.Engine!.GetProcessInfos();
+        var host = Token.Current().IntegrityRid;
+        var renderers = processes.Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).ToList();
+        var levels = renderers.Select(p => Integrity(p.ProcessId)).ToList();
+        Record("renderers run below the host's integrity", levels.Count > 0 && levels.All(l => l < host),
+            string.Join(",", levels.Select(l => $"0x{l:X4}")));
+
+        await Act("history.pushState(null,'','/elsewhere')");
+        Record("a changed address hides the page", await Until(() => !window.Gates[0].Visible)
+            && window.Gates[0].Origin == TabGate.Blocked);
+        await Task.Delay(500);
+        Shot("blocked");
+
+        // Only a renderer of this harness's own browser is ended.
+        window.Select(1);
+        refused.Clear();
+        foreach (var renderer in renderers)
+        {
+            try { Process.GetProcessById(renderer.ProcessId).Kill(); }
+            catch (ArgumentException) { }
+        }
+        Record("a failed renderer hides its tab", await Until(() => !window.Gates[1].Visible));
+
+        var ids = window.Engine.GetProcessInfos().Select(p => p.ProcessId)
+            .Append((int)View(1).BrowserProcessId).Distinct().ToList();
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+        window.Close();
+        Record("window closes", await Until(() => closed, 20_000));
+        Record("temporary data removed", !Directory.Exists(session.Folder) && window.LeftBehind is null);
+        Record("no engine process remains", await Until(() => ids.All(Gone), 10_000));
+    }
+
+    private static bool Gone(int id)
+    {
+        try { return Process.GetProcessById(id).HasExited; }
+        catch (ArgumentException) { return true; }
+    }
+
+    private static int Integrity(int id)
+    {
+        var process = OpenProcess(0x1000, false, id); // PROCESS_QUERY_LIMITED_INFORMATION
+        if (process == IntPtr.Zero || !OpenProcessToken(process, 0x0008, out var token)) return int.MaxValue;
+        try { return Token.Read(token).IntegrityRid; }
+        finally { CloseHandle(token); CloseHandle(process); }
+    }
+
+    /// <summary>A picture of this window's own rectangle, with the window brought to the front.</summary>
+    private void Shot(string name)
+    {
+        window.Topmost = true;
+        window.Activate();
+        var from = window.PointToScreen(new Point(0, 0));
+        var to = window.PointToScreen(new Point(window.ActualWidth, window.ActualHeight));
+        using var picture = new System.Drawing.Bitmap((int)(to.X - from.X), (int)(to.Y - from.Y));
+        using var draw = System.Drawing.Graphics.FromImage(picture);
+        draw.CopyFromScreen((int)from.X, (int)from.Y, 0, 0, picture.Size);
+        picture.Save(Path.Combine(shots, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        window.Topmost = false;
+    }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int id);
+
+    [LibraryImport("advapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr handle);
+}

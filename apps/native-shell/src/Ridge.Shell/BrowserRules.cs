@@ -1,0 +1,123 @@
+// The event table of docs/native-prototype-v011.md, applied to one view before it loads anything.
+// Everything is refused. There is no allow path for popups, permissions, downloads or the host.
+using System.IO;
+using System.Text;
+using Microsoft.Web.WebView2.Core;
+using Ridge.Shell.Policy;
+
+namespace Ridge.Shell;
+
+internal enum Denied
+{
+    Navigation, FrameNavigation, Resource, Popup, Permission, Certificate, ExternalScheme, Download,
+    BasicAuthentication, ClientCertificate, ScriptDialog, Fullscreen, ScreenCapture, SaveAs, WindowClose,
+}
+
+internal static class BrowserRules
+{
+    public static void Apply(
+        CoreWebView2 view, TabGate gate, string fixtureRoot, Action<Denied> denied, Action changed,
+        Action<CoreWebView2ProcessFailedKind> failed)
+    {
+        var settings = view.Settings;
+        settings.AreDefaultScriptDialogsEnabled = false;
+        settings.AreDevToolsEnabled = false;
+        settings.AreDefaultContextMenusEnabled = false;
+        settings.AreHostObjectsAllowed = false;
+        settings.IsWebMessageEnabled = false;
+        settings.IsPasswordAutosaveEnabled = false;
+        settings.IsGeneralAutofillEnabled = false;
+        settings.AreBrowserAcceleratorKeysEnabled = false;
+        settings.IsStatusBarEnabled = false;
+        settings.IsSwipeNavigationEnabled = false;
+        settings.IsBuiltInErrorPageEnabled = false;
+        // SmartScreen (IsReputationCheckingRequired) stays at its default, which is on.
+
+        view.NavigationStarting += (_, e) =>
+        {
+            if (!gate.Starting(e.NavigationId, e.Uri)) { e.Cancel = true; denied(Denied.Navigation); }
+            changed();
+        };
+        view.NavigationCompleted += (_, e) =>
+        {
+            gate.Completed(e.NavigationId, e.IsSuccess, view.Source);
+            changed();
+        };
+        view.SourceChanged += (_, _) =>
+        {
+            gate.SourceChanged(view.Source);
+            changed();
+        };
+        // The fixtures have no frames, so no frame may go anywhere.
+        view.FrameNavigationStarting += (_, e) => { e.Cancel = true; denied(Denied.FrameNavigation); };
+        view.NewWindowRequested += (_, e) => { e.Handled = true; denied(Denied.Popup); };
+        view.PermissionRequested += (_, e) =>
+        {
+            e.State = CoreWebView2PermissionState.Deny;
+            e.SavesInProfile = false;
+            e.Handled = true;
+            denied(Denied.Permission);
+        };
+        view.ServerCertificateErrorDetected += (_, e) =>
+        {
+            e.Action = CoreWebView2ServerCertificateErrorAction.Cancel;
+            denied(Denied.Certificate);
+        };
+        view.LaunchingExternalUriScheme += (_, e) => { e.Cancel = true; denied(Denied.ExternalScheme); };
+        view.DownloadStarting += (_, e) => { e.Cancel = true; e.Handled = true; denied(Denied.Download); };
+        view.BasicAuthenticationRequested += (_, e) => { e.Cancel = true; denied(Denied.BasicAuthentication); };
+        view.ClientCertificateRequested += (_, e) =>
+        {
+            e.Cancel = true;
+            e.Handled = true;
+            denied(Denied.ClientCertificate);
+        };
+        // With default dialogs off, not accepting the dialog dismisses it.
+        view.ScriptDialogOpening += (_, _) => denied(Denied.ScriptDialog);
+        // The window is never resized for a page, so the origin line cannot be covered.
+        view.ContainsFullScreenElementChanged += (_, _) =>
+        {
+            if (view.ContainsFullScreenElement) denied(Denied.Fullscreen);
+        };
+        view.ScreenCaptureStarting += (_, e) => { e.Cancel = true; e.Handled = true; denied(Denied.ScreenCapture); };
+        view.SaveAsUIShowing += (_, e) => { e.Cancel = true; denied(Denied.SaveAs); };
+        view.WindowCloseRequested += (_, _) => denied(Denied.WindowClose);
+        view.ProcessFailed += (_, e) => failed(e.ProcessFailedKind);
+
+        // Every request passes here. Fixture files are answered from disk; nothing else is allowed.
+        view.AddWebResourceRequestedFilter(
+            "*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
+        view.WebResourceRequested += (_, e) =>
+        {
+            var uri = e.Request.Uri;
+            if (!gate.Tab.MayLoad(uri))
+            {
+                e.Response = view.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+                denied(Denied.Resource);
+            }
+            else if (gate.Tab.Host.EndsWith(".ridge.invalid", StringComparison.Ordinal))
+            {
+                e.Response = Packaged(view.Environment, gate.Tab, fixtureRoot, uri);
+            }
+        };
+    }
+
+    private static CoreWebView2WebResourceResponse Packaged(
+        CoreWebView2Environment environment, FixtureTab tab, string fixtureRoot, string uri)
+    {
+        // `uri` is one of the tab's exact destinations, so its last segment is a fixed file name.
+        var name = uri[(uri.LastIndexOf('/') + 1)..];
+        var type = name.EndsWith(".css", StringComparison.Ordinal) ? "text/css" : "text/html";
+        try
+        {
+            var bytes = File.ReadAllBytes(Path.Combine(fixtureRoot, Fixtures.Folder(tab), name));
+            var headers = new StringBuilder($"Content-Type: {type}; charset=utf-8\r\n")
+                .Append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+            return environment.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK", headers.ToString());
+        }
+        catch (IOException)
+        {
+            return environment.CreateWebResourceResponse(null, 404, "Missing", "");
+        }
+    }
+}

@@ -1,0 +1,239 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+using Ridge.Shell.Policy;
+
+namespace Ridge.Shell;
+
+/// <summary>What the window is given. The application passes only its own packaged fixtures.</summary>
+internal sealed record ShellSetup(Session Session, string Runtime, IReadOnlyList<FixtureTab> Tabs, string FixtureRoot);
+
+internal partial class ShellWindow : Window
+{
+    private static readonly TimeSpan BrowserExitDeadline = TimeSpan.FromSeconds(10);
+
+    private readonly ShellSetup setup;
+    private readonly List<TabGate> gates = [];
+    private readonly List<WebView2> views = [];
+    private readonly List<RadioButton> buttons = [];
+    private CoreWebView2Environment? environment;
+    private int active;
+    private bool closing;
+    private bool closed;
+    private string message;
+
+    public int ExitCode { get; private set; }
+    /// <summary>Set when the data folder could not be removed; the next start tries again.</summary>
+    public Keep? LeftBehind { get; private set; }
+
+    internal event Action<int, Denied>? Refused;
+    internal event Action? Changed;
+    internal event Action? Ready;
+    internal IReadOnlyList<TabGate> Gates => gates;
+    internal IReadOnlyList<WebView2> Views => views;
+    internal CoreWebView2Environment? Engine => environment;
+
+    public ShellWindow(ShellSetup setup)
+    {
+        this.setup = setup;
+        message = $"WebView2 Runtime {setup.Runtime}. Temporary data is removed on close.";
+        InitializeComponent();
+        DrawWordmark();
+
+        for (var i = 0; i < setup.Tabs.Count; i++)
+        {
+            var index = i;
+            var button = new RadioButton
+            {
+                Content = setup.Tabs[i].Name, Style = (Style)FindResource("Tab"), GroupName = "tabs",
+            };
+            button.Checked += (_, _) => Select(index);
+            buttons.Add(button);
+            Tabs.Children.Add(button);
+            gates.Add(new TabGate(setup.Tabs[i]));
+        }
+
+        Minimise.Click += (_, _) => WindowState = WindowState.Minimized;
+        Maximise.Click += (_, _) =>
+            WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        CloseWindow.Click += (_, _) => Close();
+        // A window without a system frame overhangs the screen edges when maximised.
+        StateChanged += (_, _) => Frame.Margin = new Thickness(WindowState == WindowState.Maximized ? 7 : 0);
+        PreviewKeyDown += Shortcuts;
+        Loaded += async (_, _) => await StartViews();
+        Closing += async (_, e) =>
+        {
+            if (closed) return;
+            e.Cancel = true;
+            if (closing) return;
+            closing = true;
+            await Shutdown();
+            closed = true;
+            // Close() may not be called from inside the Closing handler itself.
+            _ = Dispatcher.BeginInvoke(Close);
+        };
+        buttons[0].IsChecked = true;
+        Update();
+    }
+
+    internal void Select(int index)
+    {
+        active = index;
+        buttons[index].IsChecked = true;
+        Update();
+    }
+
+    private async Task StartViews()
+    {
+        try
+        {
+            var options = new CoreWebView2EnvironmentOptions
+            {
+                AllowSingleSignOnUsingOSPrimaryAccount = false,
+                AreBrowserExtensionsEnabled = false,
+                ExclusiveUserDataFolderAccess = true,
+            };
+            if (!string.IsNullOrEmpty(options.AdditionalBrowserArguments))
+                throw new InvalidOperationException("browser arguments are set");
+            environment = await CoreWebView2Environment.CreateAsync(null, setup.Session.UserData, options);
+            var folder = System.IO.Path.GetFullPath(environment.UserDataFolder);
+            var expected = System.IO.Path.GetFullPath(setup.Session.UserData);
+            if (!folder.StartsWith(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("the engine chose another data folder");
+            environment.NewBrowserVersionAvailable += (_, _) =>
+                Say("A newer WebView2 Runtime is installed. Restart Ridge to use it.");
+
+            for (var i = 0; i < gates.Count; i++)
+            {
+                var index = i;
+                var view = new WebView2
+                {
+                    DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x12, 0x14),
+                    AllowExternalDrop = false,
+                };
+                System.Windows.Automation.AutomationProperties.SetName(view, $"{setup.Tabs[i].Name} page");
+                views.Add(view);
+                ViewHost.Children.Add(view);
+                // The control is shown, still blank, while its engine starts, then hidden until validated.
+                await view.EnsureCoreWebView2Async(environment);
+                view.Visibility = Visibility.Hidden;
+                if (closing) return;
+                BrowserRules.Apply(view.CoreWebView2, gates[i], setup.FixtureRoot,
+                    kind => Deny(index, kind), Update, kind => Fail(index, kind));
+                view.CoreWebView2.Navigate(setup.Tabs[i].Page);
+            }
+            Update();
+            Ready?.Invoke();
+        }
+        catch (Exception error)
+        {
+            if (closing) return; // closed while starting: the views are already disposed
+            // The type only: a message could contain a path.
+            ExitCode = Program.BrowserFailed;
+            foreach (var gate in gates) gate.Fail();
+            Say($"The browser engine could not start ({error.GetType().Name}). Close Ridge.");
+            Update();
+        }
+    }
+
+    private void Deny(int tab, Denied kind)
+    {
+        Say($"Blocked in {setup.Tabs[tab].Name}: {kind}.");
+        Refused?.Invoke(tab, kind);
+    }
+
+    private void Fail(int tab, CoreWebView2ProcessFailedKind kind)
+    {
+        if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            foreach (var gate in gates) gate.Fail();
+        else if (kind is CoreWebView2ProcessFailedKind.RenderProcessExited
+                 or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
+                 or CoreWebView2ProcessFailedKind.FrameRenderProcessExited)
+            gates[tab].Fail();
+        // Nothing is reloaded. The person restarts the application.
+        Say($"Part of the browser engine stopped ({kind}). Close and start Ridge again.");
+        Update();
+    }
+
+    private void Say(string text)
+    {
+        message = text;
+        Status.Text = text;
+    }
+
+    private void Update()
+    {
+        if (Origin is null) return; // still building
+        var gate = gates.Count > active ? gates[active] : null;
+        for (var i = 0; i < views.Count; i++)
+        {
+            if (views[i].CoreWebView2 is null) continue;
+            views[i].Visibility = i == active && gates[i].Visible ? Visibility.Visible : Visibility.Hidden;
+        }
+        Origin.Text = gate?.Origin ?? TabGate.Blocked;
+        Status.Text = message;
+        Notice.Text = gate?.Visible == true ? "" : "No validated page to show.";
+        Changed?.Invoke();
+    }
+
+    private void Shortcuts(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control || gates.Count == 0) return;
+        int? wanted = e.Key switch
+        {
+            Key.D1 or Key.NumPad1 => 0,
+            Key.D2 or Key.NumPad2 => 1,
+            Key.Tab => (active + 1) % gates.Count,
+            _ => null,
+        };
+        if (wanted is null || wanted >= gates.Count) return;
+        e.Handled = true;
+        Select(wanted.Value);
+    }
+
+    /// <summary>Close both views, wait a bounded time for the engine to exit, then remove its data.</summary>
+    private async Task Shutdown()
+    {
+        var exited = new TaskCompletionSource();
+        var waiting = environment is not null && views.Any(v => v.CoreWebView2 is not null);
+        if (waiting) environment!.BrowserProcessExited += (_, _) => exited.TrySetResult();
+        foreach (var view in views) view.Dispose();
+        if (waiting) await Task.WhenAny(exited.Task, Task.Delay(BrowserExitDeadline));
+        LeftBehind = setup.Session.Close();
+    }
+
+    private void DrawWordmark()
+    {
+        // The same 5 by 7 glyphs as the companion's wordmark.
+        string[] letters =
+        [
+            "11110100011000111110101001001010001", // R
+            "11111001000010000100001000010011111", // I
+            "11110100011000110001100011000111110", // D
+            "01110100011000010111100011000101110", // G
+            "11111100001000011110100001000011111", // E
+        ];
+        const double pitch = 3.4;
+        var ink = (Brush)FindResource("Ink");
+        for (var letter = 0; letter < letters.Length; letter++)
+            for (var cell = 0; cell < 35; cell++)
+            {
+                if (letters[letter][cell] != '1') continue;
+                var dot = new Ellipse { Width = 2.8, Height = 2.8, Fill = ink };
+                Canvas.SetLeft(dot, (letter * 6 + cell % 5) * pitch);
+                Canvas.SetTop(dot, cell / 5 * pitch);
+                Wordmark.Children.Add(dot);
+            }
+        var stop = new Ellipse { Width = 3.6, Height = 3.6, Fill = (Brush)FindResource("Red") };
+        Canvas.SetLeft(stop, 30 * pitch);
+        Canvas.SetTop(stop, 6 * pitch);
+        Wordmark.Children.Add(stop);
+        Wordmark.Width = 32 * pitch;
+        Wordmark.Height = 7 * pitch;
+    }
+}

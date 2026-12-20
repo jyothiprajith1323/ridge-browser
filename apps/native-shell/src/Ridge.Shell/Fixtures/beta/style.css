@@ -1,0 +1,7 @@
+:root { color-scheme: dark; }
+body { margin: 0; background: #17181b; color: #ece9e2; font: 16px/1.5 "Segoe UI", sans-serif; }
+main { max-width: 34rem; margin: 0 auto; padding: 3rem 1.5rem; }
+h1 { font-weight: 600; }
+.mark { color: #ff6a6f; font: 12px Consolas, monospace; letter-spacing: 0.1em; }
+a { color: #ece9e2; }
+a:focus-visible { outline: 3px solid #ece9e2; }
