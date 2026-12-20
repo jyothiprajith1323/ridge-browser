@@ -53,7 +53,7 @@ In a graphical session, `python workers/desktop.py --profile development` launch
 
 ## Windows direction
 
-A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView2 [developer prototype](docs/native-prototype-v011.md) next, no Chromium fork, and no public distribution yet. An unreleased [Windows prototype](docs/native-shell.md) now compiles and passes unit tests, but has not been run.
+A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView2 [developer prototype](docs/native-prototype-v011.md) next, no Chromium fork, and no public distribution yet. An unreleased [Windows prototype](docs/native-shell.md) has been run once on the owner's desktop; several security rows are still unverified.
 
 ## Project map
 

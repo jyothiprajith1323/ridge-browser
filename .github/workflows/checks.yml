@@ -78,10 +78,11 @@ jobs:
           persist-credentials: false
       - run: python3 -m pip install -r workers/requirements.txt
       - run: python3 -m playwright install --with-deps chromium
-      - run: xvfb-run -a python3 workers/check_companion.py
-      - run: xvfb-run -a python3 workers/check_reading.py
-      - run: xvfb-run -a python3 workers/check_transfer.py
-      - run: xvfb-run -a python3 workers/check_cleanup.py
+      # Unbuffered, and aborted before the job limit, so that a hang prints where it was. No retries.
+      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_companion.py
+      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_reading.py
+      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_transfer.py
+      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_cleanup.py
   # The live-profile refusal depends on how Chromium locks a profile, which differs on Windows.
   companion-windows:
     runs-on: windows-latest

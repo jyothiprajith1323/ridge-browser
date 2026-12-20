@@ -181,3 +181,9 @@ The first version of the refusal check also compared timestamps and reported a d
 
 **Open: `check_reading.py` is intermittent.** On CI run 50575721547 (commit 20de27b, first attempt) the first click on the start page stayed "outside of the viewport" until it timed out; the 12 companion checks before it passed. It was not rerun. Locally with the same default virtual screen, one batch of 10 had one saved-state mismatch and one run that reached the 90 s limit without output; 12 further runs on this branch and 12 on the 0.10 branch all passed. The extension is unchanged in 0.11; the shared startup helper is not. Cause unknown. The check now prints the window and button geometry, or the differing state, when it fails.
 
+## Live run on the owner's desktop, 2026-12-20
+
+The owner authorised testing on their own Windows 11 laptop as a standard user. This is **not** isolated-environment evidence. The application was cross-built in WSL as self-contained win-x64 and copied to a new temporary folder; nothing was installed and no policy or certificate store was changed. Real app: both pages, tab switching, Ctrl+1/2/Tab, refused outside link, minimum and large window sizes at 125%, close and cleanup, killed host, two instances: all passed. Harness: 27 passed, 0 failed, after two product fixes. Rows, measurements and what stayed blocked are in [native-shell](native-shell.md). Edge was run only with throwaway `--user-data-dir` folders, removed afterwards.
+
+After the fixes, on Linux: `cargo fmt`, both clippy runs, the guard suites (90 and 18, debug and release), demo, release build, `check_mcp.py` (mcp 1.29.0 and 2.4.0), worker and Node tests, dashboard check, and the companion, reading, transfer and cleanup browser checks all passed. CI now aborts a browser check before the job limit so that a hang prints its stack; nothing is retried.
+

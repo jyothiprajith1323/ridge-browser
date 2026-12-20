@@ -2,13 +2,15 @@
 Live checks and measurements for the native prototype. Run with PowerShell 7 as a STANDARD user on
 an isolated Windows test desktop with no real accounts:
 
-    pwsh -File apps\native-shell\scripts\live-check.ps1
+    pwsh -File apps\native-shell\scripts\live-check.ps1 -Isolated
+
+Without -Isolated the harness skips the rows that could touch other things on the machine.
 
 It needs the .NET 10 SDK and the WebView2 Runtime already installed. It installs nothing and changes
 no setting. It stops only processes it started. Leave the desktop alone while it runs.
 Exit codes: 0 all passed, 1 a check failed, 2 blocked (nothing live was run).
 #>
-param([string]$Results = "live-results", [int]$Runs = 5)
+param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated)
 
 $ErrorActionPreference = "Stop"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
@@ -38,7 +40,9 @@ try {
         exit 2
     }
 
-    dotnet live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.dll (Join-Path $Results "screenshots") |
+    # Rows that could touch other things on the machine run only when this desktop is a disposable one.
+    $harness = @(if ($Isolated) { "--isolated" })
+    dotnet live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.dll (Join-Path $Results "screenshots") @harness |
         Tee-Object (Join-Path $Results "events.txt")
     Record "event matrix harness" ($LASTEXITCODE -eq 0)
 
@@ -87,21 +91,27 @@ using System; using System.Runtime.InteropServices;
 public static class Shot {
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
-  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 }
 "@
     [Shot]::SetProcessDPIAware() | Out-Null
     $pictures = (New-Item -ItemType Directory -Force (Join-Path $Results "screenshots")).FullName
-    function Picture($p, [string]$name) {
-        [Shot]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
-        Start-Sleep 1
+    # A window's own content only. Nothing that overlaps it can appear.
+    function Snapshot($p) {
         $r = New-Object Shot+Rect
         [Shot]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
-        $bitmap = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+        $bitmap = New-Object System.Drawing.Bitmap ([Math]::Max(1, $r.R - $r.L)), ([Math]::Max(1, $r.B - $r.T))
         $draw = [System.Drawing.Graphics]::FromImage($bitmap)
-        $draw.CopyFromScreen($r.L, $r.T, 0, 0, $bitmap.Size)
-        $bitmap.Save((Join-Path $pictures "$name.png")); $draw.Dispose(); $bitmap.Dispose()
+        $dc = $draw.GetHdc()
+        [Shot]::PrintWindow($p.MainWindowHandle, $dc, 2) | Out-Null
+        $draw.ReleaseHdc($dc); $draw.Dispose()
+        $bitmap
+    }
+    function Picture($p, [string]$name) {
+        Start-Sleep 1
+        $bitmap = Snapshot $p
+        $bitmap.Save((Join-Path $pictures "$name.png")); $bitmap.Dispose()
     }
     function Element($p, $property, $value) {
         $window = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
@@ -130,16 +140,6 @@ public static class Shot {
     Record "no session folder remains" ((Sessions).Count -eq 0)
 
     # Measurements: the same fixture, five alternated runs after one uncounted warm-up each.
-    Add-Type -AssemblyName System.Drawing
-    Add-Type @"
-using System; using System.Runtime.InteropServices;
-public static class Win {
-  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
-  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
-  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-}
-"@
-    [Win]::SetProcessDPIAware() | Out-Null
     $edge = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | ForEach-Object { Join-Path $_ "Microsoft/Edge/Application/msedge.exe" } |
         Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $edge) { throw "Edge is needed for the baseline" }
@@ -148,12 +148,8 @@ public static class Win {
     function Fixture-Shown($p) {
         $p.Refresh()
         if ($p.MainWindowHandle -eq 0) { return $false }
-        $r = New-Object Win+Rect
-        [Win]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
-        $bitmap = New-Object System.Drawing.Bitmap 1, 1
-        $draw = [System.Drawing.Graphics]::FromImage($bitmap)
-        $draw.CopyFromScreen($r.L + 60, [int](($r.T + $r.B) / 2), 0, 0, $bitmap.Size)
-        $c = $bitmap.GetPixel(0, 0); $draw.Dispose(); $bitmap.Dispose()
+        $bitmap = Snapshot $p
+        $c = $bitmap.GetPixel([Math]::Min(60, $bitmap.Width - 1), [int]($bitmap.Height / 2)); $bitmap.Dispose()
         $c.R -eq 0x17 -and $c.G -eq 0x18 -and $c.B -eq 0x1b
     }
     function Measure-One([string]$kind) {
@@ -164,7 +160,8 @@ public static class Win {
             # A new empty profile, InPrivate so that no operating-system account is signed in.
             $profile = Join-Path ([IO.Path]::GetTempPath()) "ridge-edge-baseline-$([guid]::NewGuid().ToString('N'))"
             $p = Start-Process $edge -PassThru -ArgumentList "--user-data-dir=`"$profile`"", "--inprivate",
-                "--no-first-run", "--no-default-browser-check", "--disable-sync", "--window-size=1100,720", "`"$fixture`""
+                "--no-first-run", "--no-default-browser-check", "--disable-sync",
+                "--disable-features=msImplicitSignin", "--disable-background-networking", "--window-size=1100,720", "`"$fixture`""
         }
         $shown = Until { Fixture-Shown $p } 60
         $launch = $watch.Elapsed.TotalSeconds

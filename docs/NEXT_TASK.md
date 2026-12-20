@@ -1,6 +1,6 @@
 # Next task
 
-Run `apps/native-shell/scripts/live-check.ps1` as a standard user on an isolated Windows test desktop with no real accounts, fix what it finds and record the results in [native-shell](native-shell.md). Decide how to treat the rows that cannot be tested there. Until then 0.12 is a no-go: add no features to the prototype.
+Run `apps/native-shell/scripts/live-check.ps1 -Isolated` as a standard user on a disposable Windows test desktop with no real accounts, to cover the rows still blocked in [native-shell](native-shell.md) and to complete the script for the first time. Then look into the prototype's startup time. Decide how to treat any row that cannot be tested.
 
 Keep it local: no general browsing, accounts, agent bridge, approval integration, signing or release. Keep the companion's permissions at `storage` and `sidePanel`, Windows review disabled and the MCP tool list unchanged.
 
