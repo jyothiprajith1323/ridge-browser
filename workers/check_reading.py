@@ -94,7 +94,17 @@ def run(playwright, chromium, root, proxy):
     for page in (home, panel):
         until("empty", lambda: page.locator(".links li.empty").count() == 1)
 
-    home.locator("button.add").click()
+    try:
+        home.locator("button.add").click()
+    except Exception:
+        # Seen once on CI as "outside of the viewport". Numbers only.
+        print("click diagnostics:", home.evaluate(
+            "() => ({view: [innerWidth, innerHeight], scroll: [scrollX, scrollY], state: document.visibilityState,"
+            " size: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],"
+            " button: document.querySelector('button.add').getBoundingClientRect().toJSON()})"),
+            one.js("async () => (await chrome.windows.getAll()).map((w) => [w.state, w.width, w.height])"),
+            file=sys.stderr, flush=True)
+        raise
     home.fill("#link-url", "https://docs.example.org/guide?token=SECRETQUERY#SECRETPART")
     shown = home.locator("#link-preview").inner_text()
     assert "docs.example.org" in shown and "https://docs.example.org/guide" in shown, shown
@@ -105,7 +115,8 @@ def run(playwright, chromium, root, proxy):
     until("saved", lambda: names(home) == ["Guide"] and names(panel) == ["Guide"])
     assert one.tab_ids() == pages_before and home.url.endswith("newtab.html")
     assert "SECRET" not in json.dumps(one.js("async () => chrome.storage.local.get()"))
-    assert one.js("async () => (await chrome.storage.local.get('state')).state") == old
+    kept = one.js("async () => (await chrome.storage.local.get('state')).state")
+    assert kept == old, kept  # synthetic page references and notes only
     ok("paste, preview and save: query and fragment dropped, nothing opened, 0.8 data kept")
 
     for url, text in (("http://example.org/", "Only links that start with https://"),

@@ -177,4 +177,7 @@ Defects found and fixed during testing: the file panel's key handler cancelled E
 | Refusal while elevated, data folder unchanged | CI Windows | Pass |
 | Window, event matrix, renderer integrity, live cleanup, screenshots, performance | | **Blocked: no standard-user Windows desktop** |
 
-The first version of the refusal check compared timestamps as well and reported a difference that was not printed, so **it is unexplained**. The check now asserts only names and file contents, which is narrower, and prints any metadata difference without failing on it.
+The first version of the refusal check also compared timestamps and reported a difference it did not print. The check now asserts only names and file contents, which is narrower, and prints metadata differences without failing on them. The next run showed one: the session folder's own timestamp, 2.7 ms later than first read. The programs under test started tens of seconds after the folder was set up, so this is read as the setup writes being reflected late. That is an inference.
+
+**Open: `check_reading.py` is intermittent.** On CI run 50575721547 (commit 20de27b, first attempt) the first click on the start page stayed "outside of the viewport" until it timed out; the 12 companion checks before it passed. It was not rerun. Locally with the same default virtual screen, one batch of 10 had one saved-state mismatch and one run that reached the 90 s limit without output; 12 further runs on this branch and 12 on the 0.10 branch all passed. The extension is unchanged in 0.11; the shared startup helper is not. Cause unknown. The check now prints the window and button geometry, or the differing state, when it fails.
+
