@@ -46,22 +46,24 @@ Runs the preflight, the event harness with hostile pages, killed-host and two-in
 | Permission | Deny, not saved | none | Not run |
 | Certificate error | Cancel | none | Not run |
 | External protocol | Cancel | exact destinations only (navigation layer) | Not run |
-| Download, Save As | Cancel | none | Download not run; Save As **no test** |
+| Download, Save As | Cancel | none | Test exists, not run |
 | Basic authentication | Cancel | none | Not run |
-| Client certificate | Cancel | none | **Cannot be tested**, see below |
+| Client certificate | Cancel | none | Test exists, not run; may not be reachable, see below |
 | Script dialog, window close, fullscreen | Dismiss, ignore, window unchanged | none | Not run |
-| Screen capture | Cancel | none | **No test** |
-| Host objects, web messages | Off | none | Messages not run; host objects **no test** |
+| Screen capture | Cancel | none | Test exists, not run |
+| Host objects, web messages | Off | none | Test exists, not run |
 | Origin line and hidden content | From `Source` only | content gate, stale completion, failed process | Not run |
 | Process failure | Hide, no reload | a failed process stays hidden | Not run |
 | Data cleanup | As above | nine session cases, junction on Windows | Not run with a live engine |
 | Sandbox, renderer integrity | No switches added | none | Not run |
-| SmartScreen | Left on | none | **No test** |
+| SmartScreen and settings | SmartScreen left on | none | Setting read back by test, not run; **blocking itself has no test** |
 | DPI, keyboard, screen reader | | none | **No test** |
 
-## Stop condition reached
+## Open question on one row
 
-The specification says to stop if any event row cannot be enforced or tested. **The client-certificate row cannot be tested:** WebView2 asks for a certificate only on a connection it trusts, so a test needs a certificate added to the machine's trust store, which the handoff does not allow. The handler cancels the request, but nothing shows that it runs. (This reasoning is from how TLS client authentication works and has not been observed here.) Screen capture, Save As, host objects and SmartScreen also have no test yet.
+The specification says to stop if any event row cannot be enforced or tested. The harness has a loopback server that requires a client certificate, on a throwaway server certificate trusted nowhere. **It is not known** whether WebView2 then raises the client-certificate event or only the server-certificate error. If only the latter, the client-certificate row cannot be tested without changing a trust store, which is not allowed here, and that stop condition applies.
+
+WebRTC traffic does not pass through request interception. What prevents it is that the packaged pages run no script (`default-src 'none'`). The runtime floor (157) is a compatibility choice, not a security one: Microsoft ships security updates only to the latest Stable release.
 
 ## Measurements
 
@@ -69,4 +71,4 @@ The specification says to stop if any event row cannot be enforced or tested. **
 
 ## Recommendation for 0.12: no-go
 
-Do not extend the prototype until `live-check.ps1` has passed on a standard-user desktop, screenshots have been reviewed, and someone has decided how to treat the untestable rows: accept them as reviewed code, or provide a disposable test machine where a test certificate may be trusted.
+Do not extend the prototype until `live-check.ps1` has passed on a standard-user desktop, screenshots have been reviewed, and someone has decided how to treat any row the run shows to be untestable: accept them as reviewed code, or provide a disposable test machine where a test certificate may be trusted.

@@ -80,6 +80,48 @@ try {
     Stop-Process -Id $first.Id -Force
     Record "engine exits after its host is killed" (Until { -not (Get-Process -Id $engine -ErrorAction SilentlyContinue) })
     $second = Open-Shell
+    # Pictures of the application itself, its own window only, using accessibility actions and no keys.
+    Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
+    Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class Shot {
+  [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+"@
+    [Shot]::SetProcessDPIAware() | Out-Null
+    $pictures = (New-Item -ItemType Directory -Force (Join-Path $Results "screenshots")).FullName
+    function Picture($p, [string]$name) {
+        [Shot]::SetForegroundWindow($p.MainWindowHandle) | Out-Null
+        Start-Sleep 1
+        $r = New-Object Shot+Rect
+        [Shot]::GetWindowRect($p.MainWindowHandle, [ref]$r) | Out-Null
+        $bitmap = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+        $draw = [System.Drawing.Graphics]::FromImage($bitmap)
+        $draw.CopyFromScreen($r.L, $r.T, 0, 0, $bitmap.Size)
+        $bitmap.Save((Join-Path $pictures "$name.png")); $draw.Dispose(); $bitmap.Dispose()
+    }
+    function Element($p, $property, $value) {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+        $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+            (New-Object System.Windows.Automation.PropertyCondition $property, $value))
+    }
+    $name = [System.Windows.Automation.AutomationElement]::NameProperty
+    Picture $second "app-tab-alpha"
+    $beta = Element $second $name "Beta"
+    Record "the Beta tab is reachable by accessibility" ($null -ne $beta)
+    if ($beta) {
+        $beta.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Picture $second "app-tab-beta"
+    }
+    $link = Element $second ([System.Windows.Automation.AutomationElement]::ControlTypeProperty) ([System.Windows.Automation.ControlType]::Hyperlink)
+    Record "the refused link is reachable by accessibility" ($null -ne $link)
+    if ($link) {
+        $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Picture $second "app-blocked-link"
+    }
     Record "next start removes a killed host's folder" (-not ($left | Where-Object { (Sessions) -contains $_ }))
     # Two launches at once use two folders.
     $third = Open-Shell

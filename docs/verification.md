@@ -177,4 +177,4 @@ Defects found and fixed during testing: the file panel's key handler cancelled E
 | Refusal while elevated, data folder unchanged | CI Windows | Pass |
 | Window, event matrix, renderer integrity, live cleanup, screenshots, performance | | **Blocked: no standard-user Windows desktop** |
 
-The first version of the refusal check compared directory timestamps and reported a change; comparing names and contents showed none.
+The first version of the refusal check compared timestamps as well and reported a difference that was not printed, so **it is unexplained**. The check now asserts only names and file contents, which is narrower, and prints any metadata difference without failing on it.

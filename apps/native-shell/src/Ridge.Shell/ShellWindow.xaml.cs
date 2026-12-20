@@ -101,9 +101,11 @@ internal partial class ShellWindow : Window
             if (!string.IsNullOrEmpty(options.AdditionalBrowserArguments))
                 throw new InvalidOperationException("browser arguments are set");
             environment = await CoreWebView2Environment.CreateAsync(null, setup.Session.UserData, options);
-            var folder = System.IO.Path.GetFullPath(environment.UserDataFolder);
+            // The engine reports either the folder it was given or its own subfolder of it.
+            var folder = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(environment.UserDataFolder));
             var expected = System.IO.Path.GetFullPath(setup.Session.UserData);
-            if (!folder.StartsWith(expected, StringComparison.OrdinalIgnoreCase))
+            if (!new[] { expected, System.IO.Path.Combine(expected, "EBWebView") }
+                    .Contains(folder, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException("the engine chose another data folder");
             environment.NewBrowserVersionAvailable += (_, _) =>
                 Say("A newer WebView2 Runtime is installed. Restart Ridge to use it.");

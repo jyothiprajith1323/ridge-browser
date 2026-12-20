@@ -42,8 +42,10 @@ internal static partial class LiveProgram
         }
         using var secure = new Loopback(tls: true);
         using var plain = new Loopback(tls: false);
+        using var asking = new Loopback(tls: true, clientCertificate: true);
         List<FixtureTab> tabs =
-            [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, [])];
+            [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, []),
+             new FixtureTab("Client certificate", asking.Page, [])];
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile));
@@ -60,6 +62,14 @@ internal static partial class LiveProgram
         Console.WriteLine($"{checks.Passed} passed, {checks.Failed} failed, runtime {runtime}");
         return checks.Failed == 0 ? 0 : 1;
     }
+}
+
+/// <summary>Offered to a page only to show that it cannot be called.</summary>
+[System.Runtime.InteropServices.ComVisible(true)]
+public sealed class Probe
+{
+    public int Calls { get; private set; }
+    public void Touch() => Calls++;
 }
 
 internal sealed partial class Checks(ShellWindow window, Session session, string shots)
@@ -108,12 +118,17 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         Record("both fixtures load and are shown",
             await Until(() => window.Gates[0].Visible && window.Gates[1].Visible));
         window.Select(0);
+        var s = View(0).Settings;
+        Record("settings are as specified",
+            s.IsReputationCheckingRequired && !s.AreDefaultScriptDialogsEnabled && !s.AreDevToolsEnabled
+            && !s.AreDefaultContextMenusEnabled && !s.AreHostObjectsAllowed && !s.IsWebMessageEnabled
+            && !s.IsPasswordAutosaveEnabled && !s.IsGeneralAutofillEnabled && !s.AreBrowserAcceleratorKeysEnabled);
         Record("origin comes from the source", window.Gates[0].Origin == "LOCAL FIXTURE · alpha.ridge.invalid");
         await Task.Delay(1000);
-        Shot("tab-alpha");
+        Shot("harness-tab-alpha");
         window.Select(1);
         await Task.Delay(1000);
-        Shot("tab-beta");
+        Shot("harness-tab-beta");
         window.Select(0);
 
         var matched = true;
@@ -149,6 +164,21 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             "const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['x'])); a.download='x.txt'; a.click()",
             Denied.Download);
         await Refuses("unrelated resource", "fetch('https://example.invalid/x').catch(()=>{})", Denied.Resource);
+        await Refuses("screen capture", "navigator.mediaDevices.getDisplayMedia().catch(()=>{})",
+            Denied.ScreenCapture, Denied.Permission);
+        await Refuses("websocket", "new WebSocket('wss://example.invalid/')", Denied.Resource);
+
+        refused.Clear();
+        _ = View(0).ShowSaveAsUIAsync();
+        Record("save as", await Until(() => refused.Any(r => r.Kind == Denied.SaveAs)));
+
+        var probe = new Probe();
+        View(0).AddHostObjectToScript("probe", probe);
+        await Act("chrome.webview.hostObjects.probe.Touch().catch(()=>{})");
+        await Task.Delay(500);
+        Record("a host object cannot be reached", probe.Calls == 0);
+        View(0).RemoveHostObjectFromScript("probe");
+
         await Refuses("script dialog", "setTimeout(()=>alert('synthetic'),0)", Denied.ScriptDialog);
         await Refuses("window close", "window.close()", Denied.WindowClose);
 
@@ -168,8 +198,14 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         window.Select(3);
         Record("basic authentication is cancelled",
             await Until(() => refused.Contains((3, Denied.BasicAuthentication))));
-        Console.WriteLine("NOT TESTED client certificate (needs a trusted server certificate)");
-        Console.WriteLine("NOT TESTED SmartScreen, screen capture, Save As, keyboard and screen reader");
+        // Unknown until observed: the engine may reject the server's certificate before it gets as far
+        // as asking for one of ours. Only the second event shows that the row's handler runs.
+        window.Select(4);
+        await Until(() => refused.Any(r => r.Tab == 4));
+        var first = refused.Where(r => r.Tab == 4).Select(r => r.Kind.ToString()).Distinct().ToList();
+        Record("client certificate request is cancelled", refused.Contains((4, Denied.ClientCertificate)),
+            first.Count > 0 ? string.Join("+", first) : "no event");
+        Console.WriteLine("NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader");
 
         window.Select(0);
         var processes = window.Engine!.GetProcessInfos();
@@ -183,7 +219,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         Record("a changed address hides the page", await Until(() => !window.Gates[0].Visible)
             && window.Gates[0].Origin == TabGate.Blocked);
         await Task.Delay(500);
-        Shot("blocked");
+        Shot("harness-blocked");
 
         // Only a renderer of this harness's own browser is ended.
         window.Select(1);

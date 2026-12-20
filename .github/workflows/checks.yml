@@ -168,6 +168,13 @@ jobs:
               "$([IO.Path]::GetRelativePath($data, $_.FullName)) $content"
             }
           }
+          # Metadata is reported, not asserted: an earlier run saw it differ without knowing which.
+          function Metadata {
+            Get-ChildItem -Recurse -Force $data | Sort-Object FullName | ForEach-Object {
+              "$([IO.Path]::GetRelativePath($data, $_.FullName)) length=$($_.Length) written=$($_.LastWriteTimeUtc.Ticks)"
+            }
+          }
+          $metadataBefore = @(Metadata)
           $before = @(Snapshot)
           ./scripts/live-check.ps1 -Results (Join-Path $env:RUNNER_TEMP "live")
           if ($LASTEXITCODE -ne 2) { throw "expected BLOCKED (2), got $LASTEXITCODE. An eligible runner needs the live job wired up." }
@@ -182,8 +189,11 @@ jobs:
             $changes | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
             throw "a refused start changed the data folder"
           }
+          $moved = Compare-Object $metadataBefore @(Metadata)
+          if ($moved) { "NOTE metadata differs:"; $moved | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" } }
+          else { "NOTE no size or timestamp difference" }
           Remove-Item -Recurse -Force $data
-          "PASS refused while elevated, before any data was touched"
+          "PASS refused while elevated: nothing in the data folder was created, removed or rewritten"
           "::warning title=Native live checks BLOCKED::This runner is elevated. No window, event, cleanup or performance check of the native prototype ran."
           "### Native prototype`nElevated start refused: **PASS**. Window, event matrix, renderer integrity, cleanup, screenshots, performance: **BLOCKED**." | Out-File -Append $env:GITHUB_STEP_SUMMARY
           $global:LASTEXITCODE = 0 # the expected 2 above must not become the step's result

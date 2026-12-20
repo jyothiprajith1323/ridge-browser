@@ -1,4 +1,4 @@
-// Two one-purpose servers on 127.0.0.1 for the certificate and authentication rows. They exist
+// One-purpose servers on 127.0.0.1 for the certificate and authentication rows. They exist
 // only in this harness. The certificate is made in memory and trusted nowhere.
 using System;
 using System.IO;
@@ -17,8 +17,11 @@ internal sealed class Loopback : IDisposable
     private readonly TcpListener listener = new(IPAddress.Loopback, 0);
     private readonly X509Certificate2? certificate;
 
-    public Loopback(bool tls)
+    private readonly bool wantsClientCertificate;
+
+    public Loopback(bool tls, bool clientCertificate = false)
     {
+        wantsClientCertificate = clientCertificate;
         if (tls)
         {
             using var key = RSA.Create(2048);
@@ -53,7 +56,12 @@ internal sealed class Loopback : IDisposable
                 if (certificate is not null)
                 {
                     var secure = new SslStream(stream);
-                    await secure.AuthenticateAsServerAsync(certificate);
+                    await secure.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                    {
+                        ServerCertificate = certificate,
+                        ClientCertificateRequired = wantsClientCertificate,
+                        RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                    });
                     stream = secure;
                 }
                 _ = await stream.ReadAsync(new byte[4096]);
