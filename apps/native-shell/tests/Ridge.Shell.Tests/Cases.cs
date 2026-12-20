@@ -1,0 +1,249 @@
+using System.Diagnostics;
+using Ridge.Shell.Policy;
+
+namespace Ridge.Shell.Tests;
+
+internal static class Cases
+{
+    private static readonly string[] Everywhere =
+    [
+        "standard users only", "exact destinations only", "content hidden until validated",
+        "stale and cancelled completions are ignored", "a failed process stays hidden", "runtime floor",
+        "a session is created, held and removed", "two sessions do not disturb each other",
+        "a stale session is swept", "unrelated folders are left alone",
+        "a redirected root is refused", "someone else's folder is refused", "a live browser lockfile is refused",
+    ];
+
+    // Links inside a session: junctions on Windows, which need no privilege; symbolic links elsewhere.
+    public static List<string> Expected(bool windows) =>
+        [.. Everywhere, windows ? "a junction is refused" : "a link inside is refused"];
+
+    private static void True(bool value, string what = "condition")
+    {
+        if (!value) throw new InvalidOperationException($"not true: {what}");
+    }
+
+    private static void Same<T>(T expected, T actual)
+    {
+        if (!EqualityComparer<T>.Default.Equals(expected, actual))
+            throw new InvalidOperationException($"expected {expected}, got {actual}");
+    }
+
+    private static void Scratch(Action<string> body)
+    {
+        var folder = Directory.CreateTempSubdirectory("ridge-native-test-").FullName;
+        try { body(folder); }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    private static SessionStore Store(string root) => new(Path.Combine(root, "root"), _ => true);
+
+    /// <summary>A session whose host has gone: its lock is free and its files remain.</summary>
+    private static string Abandoned(SessionStore store)
+    {
+        var session = store.Create();
+        File.WriteAllText(Path.Combine(session.UserData, "Cookies"), "synthetic");
+        session.Dispose();
+        return session.Folder;
+    }
+
+    public static IEnumerable<(string Name, Action Body)> All()
+    {
+        var tab = Fixtures.Tabs[0];
+        var page = tab.Page;
+
+        yield return ("standard users only", () =>
+        {
+            Same(null, Privilege.Refusal(new TokenFacts(false, Privilege.Medium)));
+            Same(null, Privilege.Refusal(new TokenFacts(false, Privilege.Medium + 0x100)));
+            foreach (var token in new TokenFacts[] { new(true, Privilege.Medium), new(false, Privilege.High),
+                         new(true, Privilege.High), new(false, 0x4000), new(false, 0x1000), new(false, 0) })
+                True(Privilege.Refusal(token) is not null, token.ToString());
+        });
+
+        yield return ("exact destinations only", () =>
+        {
+            True(tab.MayNavigate(page) && tab.MayLoad(tab.Resources[0]));
+            True(!tab.MayNavigate(tab.Resources[0]), "a resource is not a destination");
+            foreach (var uri in new[]
+            {
+                Fixtures.Tabs[1].Page, page + "?q=1", page + "#x", page.Replace("https", "http"),
+                page.ToUpperInvariant(), "https://alpha.ridge.invalid/", "https://alpha.ridge.invalid:443/index.html",
+                "https://user@alpha.ridge.invalid/index.html", "https://alpha.ridge.invalid.example.org/index.html",
+                "https://alpha.ridge.invalid/../index.html", "https://example.org/", "about:blank", "file:///index.html",
+                "data:text/html,x", "javascript:alert(1)", "ms-settings:", "",
+            })
+                True(!tab.MayLoad(uri), uri);
+        });
+
+        yield return ("content hidden until validated", () =>
+        {
+            var gate = new TabGate(tab);
+            Same(TabGate.Blocked, gate.Origin);
+            True(gate.Starting(1, page) && !gate.Visible);
+            gate.Completed(1, true, page);
+            True(gate.Visible);
+            Same("LOCAL FIXTURE · alpha.ridge.invalid", gate.Origin);
+            True(!gate.Starting(2, "https://example.org/") && gate.Visible, "a refusal changes nothing");
+            gate.SourceChanged("https://example.org/");
+            Same(TabGate.Blocked, gate.Origin);
+            gate.Starting(3, page);
+            gate.Completed(3, false, page);
+            True(!gate.Visible, "a failed load stays hidden");
+            gate.Starting(4, page);
+            gate.Completed(4, true, "about:blank");
+            True(!gate.Visible, "the source is checked again");
+        });
+
+        yield return ("stale and cancelled completions are ignored", () =>
+        {
+            var gate = new TabGate(tab);
+            gate.Starting(1, page);
+            gate.Starting(2, page);
+            gate.Completed(1, true, page);
+            True(!gate.Visible, "older navigation");
+            gate.Completed(2, true, page);
+            gate.Completed(9, false, "about:blank");
+            True(gate.Visible, "a cancelled navigation hides nothing");
+        });
+
+        yield return ("a failed process stays hidden", () =>
+        {
+            var gate = new TabGate(tab);
+            gate.Starting(1, page);
+            gate.Fail();
+            gate.Completed(1, true, page);
+            True(!gate.Visible && !gate.Starting(2, page));
+        });
+
+        yield return ("runtime floor", () =>
+        {
+            True(RuntimeFloor.Accepts("157.0.0.0") && RuntimeFloor.Accepts("159.0.4400.1"));
+            foreach (var version in new[] { "156.0.9999.0", "160.0.1.0 beta", "", null, "latest" })
+                True(!RuntimeFloor.Accepts(version), version ?? "null");
+        });
+
+        yield return ("a session is created, held and removed", () => Scratch(root =>
+        {
+            var store = Store(root);
+            var session = store.Create();
+            True(Directory.Exists(session.UserData));
+            Same(Keep.Active, store.SweepStale().Kept.Single());
+            Same(null, session.Close());
+            True(!Directory.Exists(session.Folder));
+        }));
+
+        yield return ("two sessions do not disturb each other", () => Scratch(root =>
+        {
+            var store = Store(root);
+            var first = store.Create();
+            var second = store.Create();
+            True(first.Folder != second.Folder);
+            Same(null, first.Close());
+            True(Directory.Exists(second.UserData));
+            Same(null, second.Close());
+        }));
+
+        yield return ("a stale session is swept", () => Scratch(root =>
+        {
+            var store = Store(root);
+            var folder = Abandoned(store);
+            Same(1, store.SweepStale().Removed);
+            True(!Directory.Exists(folder));
+        }));
+
+        yield return ("unrelated folders are left alone", () => Scratch(root =>
+        {
+            var store = Store(root);
+            store.Prepare();
+            var inside = Path.Combine(root, "root");
+            var look = "session-" + new string('a', 32);
+            foreach (var name in new[] { "Documents", look })
+            {
+                Directory.CreateDirectory(Path.Combine(inside, name));
+                File.WriteAllText(Path.Combine(inside, name, "keep.txt"), "mine");
+            }
+            File.WriteAllText(Path.Combine(inside, "note.txt"), "mine");
+            // Marked, but the marker names another folder: a copy, not ours to delete.
+            var copied = Path.Combine(inside, "session-" + new string('b', 32));
+            Directory.CreateDirectory(copied);
+            File.WriteAllText(Path.Combine(copied, "ridge-native-shell-session"), look);
+            var sweep = store.SweepStale();
+            Same(0, sweep.Removed);
+            Same(4, sweep.Kept.Count(k => k == Keep.NotOurs));
+            True(File.Exists(Path.Combine(inside, "Documents", "keep.txt")));
+        }));
+
+        if (!OperatingSystem.IsWindows()) yield return ("a link inside is refused", () => Scratch(root =>
+        {
+            var store = Store(root);
+            var folder = Abandoned(store);
+            var outside = Directory.CreateDirectory(Path.Combine(root, "outside")).FullName;
+            File.WriteAllText(Path.Combine(outside, "keep.txt"), "mine");
+            Directory.CreateSymbolicLink(Path.Combine(folder, "webview", "escape"), outside);
+            Same(Keep.Linked, store.SweepStale().Kept.Single());
+            True(File.Exists(Path.Combine(outside, "keep.txt")));
+        }));
+
+        yield return ("a redirected root is refused", () => Scratch(root =>
+        {
+            var real = Directory.CreateDirectory(Path.Combine(root, "real")).FullName;
+            var link = Path.Combine(root, "link");
+            Link(link, real);
+            try
+            {
+                new SessionStore(Path.Combine(link, "root"), _ => true).Create();
+                True(false, "created through a link");
+            }
+            catch (IOException) { }
+            True(!Directory.EnumerateFileSystemEntries(real).Any());
+            Directory.Delete(link);
+        }));
+
+        yield return ("someone else's folder is refused", () => Scratch(root =>
+        {
+            var folder = Abandoned(Store(root));
+            var other = new SessionStore(Path.Combine(root, "root"), path => path != folder);
+            Same(Keep.NotOurs, other.SweepStale().Kept.Single());
+            True(Directory.Exists(folder));
+        }));
+
+        yield return ("a live browser lockfile is refused", () => Scratch(root =>
+        {
+            var store = Store(root);
+            var folder = Abandoned(store);
+            var lockfile = Path.Combine(folder, "webview", "lockfile");
+            using (new FileStream(lockfile, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                Same(Keep.InUse, store.SweepStale().Kept.Single());
+                True(File.Exists(Path.Combine(folder, "webview", "Cookies")), "nothing was deleted");
+            }
+            Same(1, store.SweepStale().Removed);
+        }));
+
+        if (OperatingSystem.IsWindows())
+        {
+            yield return ("a junction is refused", () => Scratch(root =>
+            {
+                var store = Store(root);
+                var folder = Abandoned(store);
+                var outside = Directory.CreateDirectory(Path.Combine(root, "outside")).FullName;
+                File.WriteAllText(Path.Combine(outside, "keep.txt"), "mine");
+                var junction = Path.Combine(folder, "webview", "escape");
+                Link(junction, outside);
+                Same(Keep.Linked, store.SweepStale().Kept.Single());
+                True(File.Exists(Path.Combine(outside, "keep.txt")));
+                Directory.Delete(junction);
+            }));
+        }
+    }
+
+    private static void Link(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows()) { Directory.CreateSymbolicLink(link, target); return; }
+        using var mklink = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target])
+            { RedirectStandardOutput = true })!;
+        mklink.WaitForExit();
+        Same(0, mklink.ExitCode);
+    }
+}
