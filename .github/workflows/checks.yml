@@ -161,8 +161,14 @@ jobs:
           New-Item -ItemType Directory "$data/$name/webview" | Out-Null
           Set-Content "$data/$name/ridge-native-shell-session" $name -NoNewline
           Set-Content "$data/$name/lock" ""
-          function Snapshot { (Get-ChildItem -Recurse $data | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join "`n" }
-          $before = Snapshot
+          # Names and file contents. Each read is of the file itself, not of the directory's cached entry.
+          function Snapshot {
+            Get-ChildItem -Recurse -Force $data | Sort-Object FullName | ForEach-Object {
+              $content = if ($_.PSIsContainer) { "folder" } else { (Get-FileHash -LiteralPath $_.FullName).Hash }
+              "$([IO.Path]::GetRelativePath($data, $_.FullName)) $content"
+            }
+          }
+          $before = @(Snapshot)
           ./scripts/live-check.ps1 -Results (Join-Path $env:RUNNER_TEMP "live")
           if ($LASTEXITCODE -ne 2) { throw "expected BLOCKED (2), got $LASTEXITCODE. An eligible runner needs the live job wired up." }
           foreach ($program in "src/Ridge.Shell/bin/Release/net10.0-windows/Ridge.Shell.exe",
@@ -171,7 +177,11 @@ jobs:
             Get-Content refusal.txt, out.txt
             if ($p.ExitCode -ne 10) { throw "expected the privilege refusal (10), got $($p.ExitCode)" }
           }
-          if ((Snapshot) -ne $before) { throw "a refused start changed the data folder" }
+          $changes = Compare-Object $before @(Snapshot)
+          if ($changes) {
+            $changes | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }
+            throw "a refused start changed the data folder"
+          }
           Remove-Item -Recurse -Force $data
           "PASS refused while elevated, before any data was touched"
           "::warning title=Native live checks BLOCKED::This runner is elevated. No window, event, cleanup or performance check of the native prototype ran."
