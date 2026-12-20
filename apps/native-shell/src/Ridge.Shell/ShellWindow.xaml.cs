@@ -125,6 +125,7 @@ internal partial class ShellWindow : Window
                 await view.EnsureCoreWebView2Async(environment);
                 view.Visibility = Visibility.Hidden;
                 if (closing) return;
+                BrowserRules.KeepOpenOnPageClose(view);
                 BrowserRules.Apply(view.CoreWebView2, gates[i], setup.FixtureRoot,
                     kind => Deny(index, kind), Update, kind => Fail(index, kind));
                 view.CoreWebView2.Navigate(setup.Tabs[i].Page);

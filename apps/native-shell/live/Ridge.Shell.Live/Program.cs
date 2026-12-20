@@ -2,7 +2,10 @@
 // local pages. Run only as a standard user on an isolated desktop: the same startup checks as the
 // application decide, and there is no way past them.
 //
-//   dotnet Ridge.Shell.Live.dll <folder for screenshots>
+//   Ridge.Shell.Live <folder for screenshots> [--isolated]
+//
+// Without --isolated, rows that would touch other things on the machine if a refusal failed (another
+// application, a Downloads folder, a picker of windows, files or certificates) are not run.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -43,19 +46,44 @@ internal static partial class LiveProgram
         using var secure = new Loopback(tls: true);
         using var plain = new Loopback(tls: false);
         using var asking = new Loopback(tls: true, clientCertificate: true);
+        using var sink = new Loopback(tls: false);
         List<FixtureTab> tabs =
-            [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, []),
-             new FixtureTab("Client certificate", asking.Page, [])];
+            [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, [])];
+        if (args.Contains("--isolated")) tabs.Add(new FixtureTab("Client certificate", asking.Page, []));
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile));
-        var checks = new Checks(window, session!, shots);
+        var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink);
+        checks.Watch(); // before anything loads: a first navigation can be refused before Ready
         window.Ready += async () =>
         {
             try { await checks.Run(); }
-            catch (Exception error) { checks.Record("harness completed", false, error.GetType().Name); }
+            catch (Exception error)
+            {
+                checks.Record("harness completed", false, error.GetType().Name);
+                Console.WriteLine(error); // synthetic pages only
+                // Close properly, so that a failed run does not leave its session behind.
+                var closed = new TaskCompletionSource();
+                window.Closed += (_, _) => closed.TrySetResult();
+                window.Close();
+                await Task.WhenAny(closed.Task, Task.Delay(15_000));
+            }
             finally { app.Shutdown(); }
         };
+        // A start that fails leaves a window saying so. Report it and leave normally: a killed run
+        // cannot dispose its certificates, and their keys would stay in the user's key folder.
+        var started = false;
+        window.Ready += () => started = true;
+        var watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        watchdog.Tick += (_, _) =>
+        {
+            watchdog.Stop();
+            if (started) return;
+            checks.Record("the shell started", false, window.Status.Text);
+            window.Closed += (_, _) => app.Shutdown();
+            window.Close();
+        };
+        watchdog.Start();
         window.Show();
         app.Run();
         Directory.Delete(hostile, recursive: true);
@@ -72,8 +100,14 @@ public sealed class Probe
     public void Touch() => Calls++;
 }
 
-internal sealed partial class Checks(ShellWindow window, Session session, string shots)
+internal sealed partial class Checks(ShellWindow window, Session session, string shots, bool isolated, Loopback sink)
 {
+    private bool Isolated(string name)
+    {
+        if (!isolated) Console.WriteLine($"BLOCKED {name} (not run on a desktop in use)");
+        return isolated;
+    }
+
     private readonly List<(int Tab, Denied Kind)> refused = [];
     public int Passed { get; private set; }
     public int Failed { get; private set; }
@@ -102,16 +136,19 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
 
     private async Task Refuses(string name, string script, params Denied[] expected)
     {
-        refused.Clear();
+        ForgetFirstTab(); // other tabs keep what happened while they loaded
         await Act(script);
-        var seen = await Until(() => refused.Any(r => expected.Contains(r.Kind)));
+        var seen = await Until(() => refused.Any(r => r.Tab == 0 && expected.Contains(r.Kind)));
         var held = View(0).Source == Fixtures.Tabs[0].Page && window.Gates[0].Visible;
-        Record(name, seen && held, seen ? string.Join("+", refused.Select(r => r.Kind).Distinct()) : "no event");
+        Record(name, seen && held, seen ? string.Join("+", refused.Where(r => r.Tab == 0).Select(r => r.Kind).Distinct()) : "no event");
     }
+
+    private void ForgetFirstTab() => refused.RemoveAll(r => r.Tab == 0);
+
+    public void Watch() => window.Refused += (tab, kind) => refused.Add((tab, kind));
 
     public async Task Run()
     {
-        window.Refused += (tab, kind) => refused.Add((tab, kind));
         var messages = 0;
         View(0).WebMessageReceived += (_, _) => messages++;
 
@@ -159,18 +196,28 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             Denied.FrameNavigation, Denied.Resource);
         await Refuses("popup", "window.open('https://example.invalid/')", Denied.Popup);
         await Refuses("permission prompt", "navigator.geolocation.getCurrentPosition(()=>{}, ()=>{})", Denied.Permission);
-        await Refuses("external protocol", "location.href='ms-settings:'", Denied.ExternalScheme, Denied.Navigation);
-        await Refuses("download",
+        if (Isolated("external protocol"))
+            await Refuses("external protocol", "location.href='ms-settings:'", Denied.ExternalScheme, Denied.Navigation);
+        if (Isolated("download")) await Refuses("download",
             "const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['x'])); a.download='x.txt'; a.click()",
             Denied.Download);
-        await Refuses("unrelated resource", "fetch('https://example.invalid/x').catch(()=>{})", Denied.Resource);
-        await Refuses("screen capture", "navigator.mediaDevices.getDisplayMedia().catch(()=>{})",
+        await Refuses("unrelated resource", "new Image().src='https://example.invalid/x.png'", Denied.Resource);
+        if (Isolated("screen capture")) await Refuses("screen capture", "navigator.mediaDevices.getDisplayMedia().catch(()=>{})",
             Denied.ScreenCapture, Denied.Permission);
-        await Refuses("websocket", "new WebSocket('wss://example.invalid/')", Denied.Resource);
+        // Request interception does not see a WebSocket, so what is measured is whether anything arrives.
+        await Act($"fetch('http://127.0.0.1:{new Uri(sink.Page).Port}/x', {{ mode: 'no-cors' }}).catch(()=>{{}})");
+        await Task.Delay(1000);
+        Record("a fetch opens no connection", sink.Connections == 0, $"{sink.Connections} connection(s)");
+        await Act($"new WebSocket('ws://127.0.0.1:{new Uri(sink.Page).Port}/')");
+        await Task.Delay(1500);
+        Record("a websocket opens no connection", sink.Connections == 0, $"{sink.Connections} connection(s)");
 
-        refused.Clear();
-        _ = View(0).ShowSaveAsUIAsync();
-        Record("save as", await Until(() => refused.Any(r => r.Kind == Denied.SaveAs)));
+        if (Isolated("save as"))
+        {
+            ForgetFirstTab();
+            _ = View(0).ShowSaveAsUIAsync();
+            Record("save as", await Until(() => refused.Contains((0, Denied.SaveAs))));
+        }
 
         var probe = new Probe();
         View(0).AddHostObjectToScript("probe", probe);
@@ -183,7 +230,18 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         await Refuses("window close", "window.close()", Denied.WindowClose);
 
         var size = (window.ActualWidth, window.ActualHeight, window.WindowState);
-        await Refuses("fullscreen leaves the window alone", "document.documentElement.requestFullscreen()", Denied.Fullscreen);
+        // The engine may reject the request itself. Then the host's handler never ran, and saying
+        // that it passed would be wrong.
+        ForgetFirstTab();
+        var answer = await View(0).CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
+        {
+            expression = "document.documentElement.requestFullscreen().then(()=>'entered', e=>'rejected: '+e.message)",
+            userGesture = true, awaitPromise = true, returnByValue = true,
+        }));
+        var outcome = JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
+        if (outcome == "entered")
+            Record("fullscreen is reported to the host", await Until(() => refused.Contains((0, Denied.Fullscreen))));
+        else Console.WriteLine($"NOT TESTED fullscreen handler (the engine {outcome})");
         Record("window unchanged by fullscreen", size == (window.ActualWidth, window.ActualHeight, window.WindowState));
         await Act("document.exitFullscreen().catch(()=>{})");
 
@@ -200,11 +258,14 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             await Until(() => refused.Contains((3, Denied.BasicAuthentication))));
         // Unknown until observed: the engine may reject the server's certificate before it gets as far
         // as asking for one of ours. Only the second event shows that the row's handler runs.
-        window.Select(4);
-        await Until(() => refused.Any(r => r.Tab == 4));
-        var first = refused.Where(r => r.Tab == 4).Select(r => r.Kind.ToString()).Distinct().ToList();
-        Record("client certificate request is cancelled", refused.Contains((4, Denied.ClientCertificate)),
-            first.Count > 0 ? string.Join("+", first) : "no event");
+        if (Isolated("client certificate"))
+        {
+            window.Select(4);
+            await Until(() => refused.Any(r => r.Tab == 4));
+            var first = refused.Where(r => r.Tab == 4).Select(r => r.Kind.ToString()).Distinct().ToList();
+            Record("client certificate request is cancelled", refused.Contains((4, Denied.ClientCertificate)),
+                first.Count > 0 ? string.Join("+", first) : "no event");
+        }
         Console.WriteLine("NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader");
 
         window.Select(0);
@@ -255,19 +316,23 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         finally { CloseHandle(token); CloseHandle(process); }
     }
 
-    /// <summary>A picture of this window's own rectangle, with the window brought to the front.</summary>
+    /// <summary>This window's own content. Other windows cannot appear in it.</summary>
     private void Shot(string name)
     {
-        window.Topmost = true;
-        window.Activate();
+        var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
         var from = window.PointToScreen(new Point(0, 0));
         var to = window.PointToScreen(new Point(window.ActualWidth, window.ActualHeight));
         using var picture = new System.Drawing.Bitmap((int)(to.X - from.X), (int)(to.Y - from.Y));
         using var draw = System.Drawing.Graphics.FromImage(picture);
-        draw.CopyFromScreen((int)from.X, (int)from.Y, 0, 0, picture.Size);
+        var dc = draw.GetHdc();
+        PrintWindow(handle, dc, 2); // PW_RENDERFULLCONTENT
+        draw.ReleaseHdc(dc);
         picture.Save(Path.Combine(shots, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
-        window.Topmost = false;
     }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
 
     [LibraryImport("kernel32.dll")]
     private static partial IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int id);

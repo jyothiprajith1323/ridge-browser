@@ -1,8 +1,10 @@
 // The event table of docs/native-prototype-v011.md, applied to one view before it loads anything.
 // Everything is refused. There is no allow path for popups, permissions, downloads or the host.
 using System.IO;
+using System.Reflection;
 using System.Text;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using Ridge.Shell.Policy;
 
 namespace Ridge.Shell;
@@ -15,6 +17,29 @@ internal enum Denied
 
 internal static class BrowserRules
 {
+    // Added to every page the host serves. No script may open a connection: request interception
+    // does not see a WebSocket, so refusing requests alone leaves that way out.
+    private const string HostPolicy = "connect-src 'none'";
+
+    /// <summary>
+    /// The WPF control answers a page's window.close() by disposing itself and closing the window that
+    /// holds it. That handler is private, so it is removed by name. A runtime package that no longer
+    /// has it stops the start instead of running with the protection silently missing.
+    /// </summary>
+    public static void KeepOpenOnPageClose(WebView2 control)
+    {
+        // The handler belongs to a helper object that the control holds in a private field.
+        const BindingFlags own = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        foreach (var field in control.GetType().GetFields(own))
+        {
+            var handler = field.FieldType.GetMethod("CoreWebView2_WindowCloseRequested", own);
+            if (handler is null || field.GetValue(control) is not { } holder) continue;
+            control.CoreWebView2.WindowCloseRequested -= handler.CreateDelegate<EventHandler<object>>(holder);
+            return;
+        }
+        throw new InvalidOperationException("The control's window.close() handler was not found.");
+    }
+
     public static void Apply(
         CoreWebView2 view, TabGate gate, string fixtureRoot, Action<Denied> denied, Action changed,
         Action<CoreWebView2ProcessFailedKind> failed)
@@ -112,7 +137,8 @@ internal static class BrowserRules
         {
             var bytes = File.ReadAllBytes(Path.Combine(fixtureRoot, Fixtures.Folder(tab), name));
             var headers = new StringBuilder($"Content-Type: {type}; charset=utf-8\r\n")
-                .Append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff");
+                .Append("Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n")
+                .Append("Content-Security-Policy: ").Append(HostPolicy);
             return environment.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK", headers.ToString());
         }
         catch (IOException)

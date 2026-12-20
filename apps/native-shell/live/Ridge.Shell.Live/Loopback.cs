@@ -5,6 +5,7 @@ using System.IO;
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Threading;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
@@ -18,6 +19,10 @@ internal sealed class Loopback : IDisposable
     private readonly X509Certificate2? certificate;
 
     private readonly bool wantsClientCertificate;
+    private int connections;
+
+    /// <summary>How many times anything opened a connection here.</summary>
+    public int Connections => Volatile.Read(ref connections);
 
     public Loopback(bool tls, bool clientCertificate = false)
     {
@@ -42,6 +47,7 @@ internal sealed class Loopback : IDisposable
             TcpClient client;
             try { client = await listener.AcceptTcpClientAsync(); }
             catch (Exception error) when (error is SocketException or ObjectDisposedException) { return; }
+            Interlocked.Increment(ref connections);
             _ = Serve(client);
         }
     }
