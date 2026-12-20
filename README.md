@@ -1,6 +1,6 @@
 # Ridge Browser
 
-**0.10 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
+**0.11 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
 
 Start with the [workspace companion](docs/companion.md), the [dashboard](apps/dashboard) or the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
 
@@ -53,7 +53,7 @@ In a graphical session, `python workers/desktop.py --profile development` launch
 
 ## Windows direction
 
-A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView2 [developer prototype](docs/native-prototype-v011.md) next, no Chromium fork, and no public distribution yet. No native application exists.
+A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView2 [developer prototype](docs/native-prototype-v011.md) next, no Chromium fork, and no public distribution yet. An unreleased [Windows prototype](docs/native-shell.md) now compiles and passes unit tests, but has not been run.
 
 ## Project map
 

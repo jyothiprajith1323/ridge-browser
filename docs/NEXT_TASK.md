@@ -1,7 +1,7 @@
 # Next task
 
-Build the [0.11 native Windows prototype](native-prototype-v011.md) as specified, and nothing beyond it. First check the unverified assumption: that a standard Windows CI runner can run WebView2 with a window. Respect the stop conditions. Do not distribute, sign or release anything.
+Run `apps/native-shell/scripts/live-check.ps1` as a standard user on an isolated Windows test desktop with no real accounts, fix what it finds and record the results in [native-shell](native-shell.md). Decide how to treat the rows that cannot be tested there. Until then 0.12 is a no-go: add no features to the prototype.
 
-Before any public distribution of anything, a person must be named to own security updates and a patch-time target agreed; see the [engine decision](windows-engine-decision.md). No Chromium fork or source build.
+Keep it local: no general browsing, accounts, agent bridge, approval integration, signing or release. Keep the companion's permissions at `storage` and `sidePanel`, Windows review disabled and the MCP tool list unchanged.
 
-Also open: a screen-reader review; a human check of the interface on real Windows and Wayland with a physical keyboard; Windows worker isolation. Approval stays as decided in [approval-decision](approval-decision.md). Keep the companion's permissions at `storage` and `sidePanel`, Windows review disabled and the MCP tool list unchanged.
+Also open: a screen-reader review; a human check of the companion on real Windows and Wayland; Windows worker isolation; the cause of the one companion startup timeout seen in 0.10.

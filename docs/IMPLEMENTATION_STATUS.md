@@ -9,6 +9,7 @@
 - 0.8 records the approval decision (no graphical or authenticator approval), starts the Linux worker with an empty environment, labels terminal review as not secure and adds an optional [workspace companion](companion.md) with a browser test.
 - 0.9 adds a reading list of typed `https` links to the companion with no new permission ([decision](reading-list-decision.md)), and assesses a [standalone Chromium](standalone-feasibility.md) build without building it.
 - 0.10 adds reading-list file export and previewed, add-only import, recommends a WebView2 developer prototype without building it ([decision](windows-engine-decision.md)), and repeats the idle CPU measurement.
+- 0.11 adds an unreleased WPF and WebView2 [prototype](native-shell.md) that compiles, passes unit tests and refuses elevation, but has not run live.
 - Outstanding: enabling Windows review by default (needs Windows worker isolation), an authenticated database, approval with trustworthy input, connecting review to real operations, native Windows and Wayland desktop verification, an installed-assistant check, upstream patch rehearsals and security review. The company pilot remains blocked.
 
 See [next task](NEXT_TASK.md) and [architecture gates](architecture.md).

@@ -1,6 +1,6 @@
 # 0.11: native Windows prototype
 
-Status: specification only. **Nothing here is built.** It follows the [engine decision](windows-engine-decision.md) and is a developer prototype, never a release.
+Status: built and unit tested in 0.11, **never run live**; see the [prototype notes](native-shell.md). The text below is the specification. It follows the [engine decision](windows-engine-decision.md) and is a developer prototype, never a release.
 
 ## Question it must answer
 

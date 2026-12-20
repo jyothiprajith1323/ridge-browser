@@ -1,4 +1,4 @@
-# Security status • 0.10 developer preview
+# Security status • 0.11 developer preview
 
 **Only exercise the preview with synthetic data.** This is a development prototype, not a supported browser distribution. No real accounts, production sites, company data, payment flows, vaults or saved credentials. Do not set it as the default browser.
 
@@ -59,4 +59,8 @@ An export is **plain text**: link names, addresses and workspaces. Address paths
 
 An imported file is untrusted. It is refused whole if larger than 1 MiB (checked before reading), not UTF-8 JSON, a different version, carrying any unexpected field, or holding a name or address the reading list itself would not store unchanged. Nothing is written until the person confirms a preview. The merge is checked again against the current list inside the same queue as other edits, only adds, and is one storage write. Importing opens and fetches nothing. A valid file can still hold misleading names or hostile sites: the preview shows each host, and opening a link later is as risky as opening it anywhere. A file proves nothing about who made it.
 
-No native Windows shell exists. The [engine decision](docs/windows-engine-decision.md) and [prototype specification](docs/native-prototype-v011.md) are plans; public distribution is a no-go.
+Public distribution of a Windows shell is a no-go; see the [engine decision](docs/windows-engine-decision.md).
+
+## 0.11 native prototype
+
+An unreleased [WPF and WebView2 prototype](docs/native-shell.md) shows two packaged local pages and refuses everything else. It refuses to run elevated. **Its window and event handlers have never run**, so none of its browser protections is verified; only its pure decisions are unit tested and, on an elevated runner, its refusal to start. Do not browse with it, and do not treat it as a security boundary. A program running as the same user can read its temporary data while it runs.

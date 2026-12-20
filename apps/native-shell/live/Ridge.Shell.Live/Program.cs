@@ -116,6 +116,27 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         Shot("tab-beta");
         window.Select(0);
 
+        var matched = true;
+        for (var i = 0; i < 200; i++)
+        {
+            var tab = i % 2;
+            window.Select(tab);
+            matched &= window.Origin.Text == window.Gates[tab].Origin
+                && window.Views[tab].Visibility == Visibility.Visible
+                && window.Views[1 - tab].Visibility == Visibility.Hidden;
+        }
+        Record("rapid switching keeps the origin line with the shown tab", matched);
+        window.Select(0);
+        window.Width = window.MinWidth;
+        window.Height = window.MinHeight;
+        await Task.Delay(500);
+        var line = window.Origin.TransformToAncestor(window).Transform(new Point(0, window.Origin.ActualHeight));
+        var page = window.Views[0].TransformToAncestor(window).Transform(new Point(0, 0));
+        Record("at minimum size the page stays below the origin line",
+            window.Origin.ActualHeight > 0 && window.Views[0].ActualHeight > 0 && page.Y >= line.Y);
+        window.Width = 1100;
+        window.Height = 720;
+
         await Refuses("top-level navigation", "location.href='https://example.invalid/'", Denied.Navigation);
         await Refuses("other tab's page", "location.href='https://beta.ridge.invalid/index.html'", Denied.Navigation);
         await Refuses("frame navigation",

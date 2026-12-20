@@ -165,3 +165,16 @@ Local: same WSL2 machine. CI results are on the pull request.
 | Screenshots, private Xvfb: narrow window, sidebar and 200% zoom | Manual |
 
 Defects found and fixed during testing: the file panel's key handler cancelled Enter, Space and Tab; a follow-up edit left a syntax error that no unit test would have caught; and confirming an import twice quickly raised an error. Each now has a test. Not verified: a screen reader, the sidebar's own file picker, Windows or Wayland use, physical input, a real upgrade from 0.9 by hand, and the 0.11 prototype, which does not exist.
+
+# 0.11 verification
+
+| Check | Where | Result |
+|---|---|---|
+| Existing Rust, MCP, launcher, Node and browser checks | Local WSL2 | Pass, same counts as 0.10 |
+| Native locked restore and build, warnings as errors | CI Ubuntu and Windows; local Linux | Pass. Compiling is not running |
+| Native unit cases | CI Ubuntu and Windows | 14 of 14 each; junction on Windows, symbolic link on Linux |
+| Preflight on hosted Windows | CI | Elevated, integrity 0x3000, interactive desktop, runtime 158.0.4370.61 |
+| Refusal while elevated, data folder unchanged | CI Windows | Pass |
+| Window, event matrix, renderer integrity, live cleanup, screenshots, performance | | **Blocked: no standard-user Windows desktop** |
+
+The first version of the refusal check compared directory timestamps and reported a change; comparing names and contents showed none.
