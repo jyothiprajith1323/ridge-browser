@@ -161,6 +161,8 @@ public static class Shot {
     }
     function Measure-One([string]$kind) {
         $profile = $null
+        # Free memory changes the result on a small machine, so every row records it.
+        $free = [Math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
         $watch = [Diagnostics.Stopwatch]::StartNew()
         if ($kind -eq "ridge") { $p = Start-Process $exe -PassThru }
         else {
@@ -170,7 +172,10 @@ public static class Shot {
                 "--no-first-run", "--no-default-browser-check", "--disable-sync",
                 "--disable-features=msImplicitSignin", "--disable-background-networking", "--window-size=1100,720", "`"$fixture`""
         }
-        $shown = Until { Fixture-Shown $p } 60
+        # The same two milestones for both: a top-level window exists, then the fixture's colour is drawn.
+        $windowed = Until { $p.Refresh(); $p.MainWindowHandle -ne 0 } 60
+        $window = $watch.Elapsed.TotalSeconds
+        $shown = $windowed -and (Until { Fixture-Shown $p } 60)
         $launch = $watch.Elapsed.TotalSeconds
         Start-Sleep 15
         $last = @{}; $cpu = 0.0
@@ -186,13 +191,16 @@ public static class Shot {
         }
         $processes = @(Get-Process -Id (Tree $p.Id) -ErrorAction SilentlyContinue)
         $row = [pscustomobject]@{
-            kind = $kind; shown = $shown; launch_s = [Math]::Round($launch, 2)
+            kind = $kind; shown = $shown; window_s = [Math]::Round($window, 2); launch_s = [Math]::Round($launch, 2)
             idle_cpu_pct_of_one_core = [Math]::Round(100 * $cpu / $clock.Elapsed.TotalSeconds, 2)
             private_mib = [Math]::Round(($processes | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
             working_set_mib = [Math]::Round(($processes | Measure-Object WorkingSet64 -Sum).Sum / 1MB)
             processes = $processes.Count
+            free_mib_at_start = $free
         }
+        $closing = [Diagnostics.Stopwatch]::StartNew()
         Close-Own $p
+        $row | Add-Member close_s ([Math]::Round($closing.Elapsed.TotalSeconds, 2))
         if ($profile) { Start-Sleep 2; Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue }
         $row
     }
@@ -203,6 +211,17 @@ public static class Shot {
     }
     $rows | Export-Csv (Join-Path $Results "measurements.csv") -NoTypeInformation
     $rows | Format-Table | Out-String | Write-Host
+    # Median, minimum and maximum of each measured column, per browser.
+    $summary = foreach ($group in ($rows | Group-Object kind)) {
+        foreach ($column in "window_s", "launch_s", "close_s", "idle_cpu_pct_of_one_core", "private_mib", "working_set_mib", "processes") {
+            $values = @($group.Group | ForEach-Object { [double]$_.$column } | Sort-Object)
+            $middle = [int][Math]::Floor($values.Count / 2)
+            $median = if ($values.Count % 2) { $values[$middle] } else { ($values[$middle - 1] + $values[$middle]) / 2 }
+            [pscustomobject]@{ kind = $group.Name; measure = $column; median = $median; min = $values[0]; max = $values[-1]; runs = $values.Count }
+        }
+    }
+    $summary | Export-Csv (Join-Path $Results "summary.csv") -NoTypeInformation
+    $summary | Format-Table | Out-String | Write-Host
     Record "every measured run showed the fixture" (-not ($rows | Where-Object { -not $_.shown }))
 
     Write-Host "Results are in the '$(Split-Path $Results -Leaf)' folder. Check the screenshots by eye."
