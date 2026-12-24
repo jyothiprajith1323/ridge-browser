@@ -79,6 +79,7 @@ A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView
 - [Standalone Chromium feasibility](docs/standalone-feasibility.md)
 - [Desktop windows: read-only activity and deny-only review](docs/desktop.md)
 - [MCP client configuration](docs/mcp.md)
+- [Contributing](CONTRIBUTING.md), [changelog](CHANGELOG.md) and the [pull-request integration plan](docs/INTEGRATION_PLAN.md)
 - [Contributor handoff](CLAUDE.md)
 
 Working name. License and redistribution terms are pending. Do not submit third-party source or confidential information.
