@@ -1,0 +1,27 @@
+# Technical debt
+
+Ordered by risk. Each item names where it lives and what would retire it.
+
+## Security-relevant
+
+1. **A private WebView2 handler is removed by reflection** (`apps/native-shell/src/Ridge.Shell/BrowserRules.cs`). The WPF control answers a page's `window.close()` by closing its parent window; there is no public switch (`WindowCloseRequested` has no `Cancel` or `Handled`). Since 0.11 the removal is confirmed by reading the engine's listener list back, and the start stops if either private name is missing, so an SDK update fails closed. It is still tied to the pinned SDK. **Retire by** hosting `CoreWebView2Controller` in an `HwndHost` ourselves, which is all public API; the cost is owning focus, accelerator keys, DPI and visibility. Needs a Windows developer machine to build and test interactively.
+2. **Windows has no worker isolation**, so Windows review stays off (`crates/ridge-winpipe`). Thirty-three `unsafe` blocks live in that crate; the core and desk crates forbid `unsafe`.
+3. **The database is not authenticated** (`src/store.rs`). Rollback and tampering by the same user are possible.
+4. **Session folder sweep checks for links before taking the lock** (`SessionStore.Remove`). Recursive delete does not follow reparse points, so the gap is narrow; re-check under the lock and skip reparse points while enumerating `lockfile`s.
+5. **Legacy synthetic grants are still reachable** through `job demo` (`src/store.rs`).
+
+## Correctness and maintainability
+
+6. `src/store.rs` is one 1,149-line file: store, migration, jobs, legacy path and CLI.
+7. Two workspace UIs with separate storage and URL validation: `apps/dashboard/app.js` and `apps/companion/links.js`.
+8. The companion browser checks import each other in a chain (`check_transfer` → `check_reading` → `check_companion`), and `until()` checks its deadline only between calls, so a hung `evaluate` is ended only by the outer `timeout`. Several fixed sleeps stand in for "nothing happened".
+9. The reading-list check takes 2 to 3.5 minutes on this laptop against a 4-minute abort.
+10. MCP accepts any `protocolVersion` and answers `2025-11-25` (`src/mcp.rs`). That is allowed by the protocol, but clients that cannot speak it are not told why.
+11. The dashboard has no unit tests; its only check was outside CI until 0.11.
+12. Manual desktop evidence came from throwaway scripts not kept in the repository.
+13. No `.gitattributes`. Every file is LF today and no check compares checked-out bytes, but a future fixture could.
+
+## Performance
+
+14. A new WebView2 profile is created on every launch, by specification. On a mechanical disk that is likely the largest part of startup and cannot be removed without changing the privacy model. Measure first (see [native shell](native-shell.md#measurements)).
+15. The native prototype is not published ReadyToRun; JIT cost on a cold disk is unmeasured.

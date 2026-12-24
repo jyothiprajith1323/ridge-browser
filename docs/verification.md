@@ -189,3 +189,14 @@ After the fixes, on Linux: `cargo fmt`, both clippy runs, the guard suites (90 a
 
 A possible cause of the earlier reading-list state mismatch, **not confirmed**: the extension's `reconcile()` reads the saved state and writes it back on tab events, so it could overwrite the state the test seeds just after the start page appears. It does not explain the "outside of the viewport" failure.
 
+
+## Audit and stabilization, 2026-12-24
+
+On WSL2 (Linux 6.18, 2 vCPU, 6 GB) with Rust 1.100.1, Node 24, Python 3.14, Chrome for Testing 159.0.8154.6 and .NET SDK 10.0.405 installed from Microsoft's archive after checking its published SHA-512. No Windows program was run.
+
+- `cargo fmt`, Clippy with warnings as errors, and every expected case for `linux` (90) and `linux-desk`, debug and release, passed. Inside this session's command sandbox the six `isolation` tests fail on SQLite's "read-only filesystem" in the sandbox's temporary folder; outside it all six pass. Results here come from runs outside it.
+- `check_mcp.py` passed on mcp 1.29.0 against the release binary. 2.4.0 was not run this time.
+- **`workers/check.py` was broken and outside CI.** Its string waits use eval, which the dashboard's policy refuses. Replaced with locator assertions; it passes and now runs in CI.
+- All four native projects build on Linux without warnings; 15 of 15 unit cases pass, including a new one for request serving.
+- Companion checks under Xvfb: companion 12, reading 16, transfer 8 and cleanup 2 passed on most runs, slowly (up to 198 s of the 240 s budget). **Intermittent:** two of the first five `check_reading.py` runs stopped at 240 s before any result. Its results were printed only at the end, so an abort could not say how far it got, or whether the run had hung or was only slow; each check now prints as it passes, and the harness names its start-up steps. With the window and screen sized and the start page brought forward before the first click, six of six runs passed. That narrows the cause; it does not prove it. One `check_cleanup.py` run in five timed out waiting for the profile lock to clear; three repeats passed, and a failure now prints whether the lock remains and whether its process is alive.
+- `live-check.ps1` printed an incomplete event matrix but still exited 0; it now exits 3, as its header said.

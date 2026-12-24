@@ -70,6 +70,7 @@ A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView
 ## Documentation
 
 - [Architecture, threat model, diagrams and 24 primary references](docs/architecture.md)
+- [Project status](docs/PROJECT_STATUS.md), [acceptance matrix](docs/ACCEPTANCE_MATRIX.md), [roadmap](docs/ROADMAP.md) and [technical debt](docs/TECHNICAL_DEBT.md)
 - [Verification record and remaining gates](docs/verification.md)
 - [Development and test commands](docs/development.md)
 - [Workspace companion](docs/companion.md)
