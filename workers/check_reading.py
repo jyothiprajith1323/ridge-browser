@@ -20,7 +20,7 @@ from playwright.sync_api import sync_playwright
 
 import check_companion
 import companion
-from check_companion import Browser, sandboxed, send, until
+from check_companion import Browser, sandboxed, send, step, until
 
 SEEN = []  # the request line of everything the browser tried to fetch
 
@@ -81,19 +81,33 @@ def unnamed_controls(page):
 
 def run(playwright, chromium, root, proxy):
     passed = []
-    ok = passed.append
+    ok = lambda name: (passed.append(name), print(f"PASS {name}", flush=True))  # as it happens, so an abort shows how far it got
     launch = lambda name: Browser(playwright, chromium, root / name, proxy)
     one = launch("one")
     sandboxed(str(root / "one"))
+    step("waiting for the start page")
     until("start page", lambda: one.js("1") and any(p.url.endswith("newtab.html") for p in one.context.pages))
     # What 0.8 left behind must come through unchanged.
     old = {"selected": "build", "open": ["build/setup"], "recent": ["build/testing"],
            "notes": {"build": "old build note", "research": "old research note"}}
+    step("seeding 0.8 data")
     one.js("async (state) => chrome.storage.local.set({state})", old)
+    step("opening the start page and the sidebar")
     home, panel = one.page("newtab.html"), one.page("panel.html")
     for page in (home, panel):
         until("empty", lambda: page.locator(".links li.empty").count() == 1)
 
+    # The sidebar tab was opened last, so the start page is behind it. Bring it forward and wait,
+    # bounded, until it is visible, sized and has the button on screen before the first click.
+    step("bringing the start page forward")
+    home.bring_to_front()
+    # page.evaluate, not wait_for_function: the latter evaluates with eval, which the extension's
+    # content policy refuses.
+    until("start page visible with its add button on screen", lambda: home.evaluate(
+        "() => { const b = document.querySelector('button.add'); if (!b) return false;"
+        " const r = b.getBoundingClientRect(); return document.visibilityState === 'visible'"
+        " && innerWidth > 0 && innerHeight > 0 && r.bottom > 0 && r.top < innerHeight; }"), seconds=10)
+    step("first click")
     try:
         home.locator("button.add").click()
     except Exception:
@@ -384,8 +398,6 @@ def main():
             chromium = args.chromium or p.chromium.executable_path
             version = os.popen(f'"{chromium}" --version').read().strip()
             passed = run(p, chromium, root, f"127.0.0.1:{server.server_address[1]}")
-        for name in passed:
-            print(f"PASS {name}")
         print(f"PASS {len(passed)} reading-list checks ({version or 'Chromium'})")
         return 0
     finally:

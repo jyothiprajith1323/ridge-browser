@@ -18,12 +18,21 @@ import time
 from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 
 EXTENSION = Path(__file__).resolve().parents[1] / "apps" / "companion"
+BEGAN = time.monotonic()
+
+
+def step(name):
+    """Where a run is, with the time since start. Step names only: no address, title or stored data.
+    A hang aborted by `timeout -s ABRT` then shows the last step reached, which faulthandler alone
+    cannot, because Playwright's calls run inside a greenlet."""
+    print(f"step {time.monotonic() - BEGAN:7.1f}s {name}", file=sys.stderr, flush=True)
 
 
 class Browser:
     def __init__(self, playwright, chromium, profile, proxy="127.0.0.1:9"):
         self.profile = str(profile)
         self.requests = []
+        step(f"launch {Path(profile).name}")
         self.context = playwright.chromium.launch_persistent_context(
             self.profile,
             executable_path=chromium,
@@ -35,14 +44,18 @@ class Browser:
                 f"--load-extension={EXTENSION}",
                 f"--disable-extensions-except={EXTENSION}",
                 f"--proxy-server={proxy}",
+                # A fixed window, so that layout does not depend on the virtual screen's default.
+                "--window-size=1366,768",
             ],
         )
         self.context.set_default_timeout(15000)
         self.context.on("request", lambda r: self.requests.append(r.url)
                         if r.url.startswith(("http:", "https:", "ws")) else None)
+        step("launched; waiting for the service worker")
         workers = self.context.service_workers
         self.worker = workers[0] if workers else self._started_worker()
         self.base = self.worker.url.rsplit("/", 1)[0] + "/"
+        step("service worker found")
 
     def _started_worker(self):
         began = time.monotonic()
@@ -125,7 +138,7 @@ def sandboxed(profile):
 
 def run(playwright, chromium, root):
     passed = []
-    ok = passed.append
+    ok = lambda name: (passed.append(name), print(f"PASS {name}", flush=True))  # as it happens, so an abort shows how far it got
     one = Browser(playwright, chromium, root / "one")
     sandboxed(str(root / "one"))
     ok("sandbox on")
@@ -292,8 +305,6 @@ def main():
             chromium = args.chromium or p.chromium.executable_path
             version = os.popen(f'"{chromium}" --version').read().strip()
             passed = run(p, chromium, root)
-        for name in passed:
-            print(f"PASS {name}")
         print(f"PASS {len(passed)} companion checks ({version or 'Chromium'})")
         return 0
     finally:

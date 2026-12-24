@@ -33,6 +33,12 @@ jobs:
       - run: python scripts/check_expected_tests.py ${{ matrix.expected }}
       - run: python scripts/check_expected_tests.py ${{ matrix.expected }} --release
       - run: cargo run --offline --locked -- demo
+      # The MCP adapter through the official Python SDK, against the release binary.
+      - if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked --offline
+          python -m pip install -r scripts/requirements.txt
+          python scripts/check_mcp.py
       # Windows review is off by default. Its candidate path runs here, behind a feature, with
       # real child processes, and never ships in the normal binary.
       - if: runner.os == 'Windows'
@@ -81,10 +87,10 @@ jobs:
       # Unbuffered, and aborted before the job limit, so that a hang prints where it was. No retries.
       # The dashboard fixture is headless; it was not run in CI before 0.11 and had broken unseen.
       - run: timeout -s ABRT 240 python3 -u -X faulthandler workers/check.py
-      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_companion.py
-      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_reading.py
-      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_transfer.py
-      - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_cleanup.py
+      - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_companion.py
+      - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_reading.py
+      - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_transfer.py
+      - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_cleanup.py
   # The live-profile refusal depends on how Chromium locks a profile, which differs on Windows.
   companion-windows:
     runs-on: windows-latest
