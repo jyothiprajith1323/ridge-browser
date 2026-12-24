@@ -30,19 +30,36 @@ internal static class BrowserRules
     {
         // The handler belongs to a helper object that the control holds in a private field.
         const BindingFlags own = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        var core = control.CoreWebView2;
         foreach (var field in control.GetType().GetFields(own))
         {
             var handler = field.FieldType.GetMethod("CoreWebView2_WindowCloseRequested", own);
             if (handler is null || field.GetValue(control) is not { } holder) continue;
-            control.CoreWebView2.WindowCloseRequested -= handler.CreateDelegate<EventHandler<object>>(holder);
+            core.WindowCloseRequested -= handler.CreateDelegate<EventHandler<object>>(holder);
+            // Removing a delegate that was never added does nothing and raises nothing. So check the
+            // result: if the SDK subscribed through a wrapper, the helper would still be listening.
+            if (Subscribers(core).Any(d => ReferenceEquals(d.Target, holder)))
+                throw new InvalidOperationException("The control's window.close() handler could not be removed.");
             return;
         }
         throw new InvalidOperationException("The control's window.close() handler was not found.");
     }
 
+    /// <summary>
+    /// Who listens for a page's window.close(). The engine wrapper keeps them in a private field; if it
+    /// is not there, nothing can be confirmed and the start stops.
+    /// </summary>
+    private static Delegate[] Subscribers(CoreWebView2 core)
+    {
+        var list = typeof(CoreWebView2).GetField("privateWindowCloseRequested", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (list is null || !typeof(Delegate).IsAssignableFrom(list.FieldType))
+            throw new InvalidOperationException("The engine's window.close() listeners cannot be inspected.");
+        return (list.GetValue(core) as Delegate)?.GetInvocationList() ?? [];
+    }
+
     public static void Apply(
-        CoreWebView2 view, TabGate gate, string fixtureRoot, Action<Denied> denied, Action changed,
-        Action<CoreWebView2ProcessFailedKind> failed)
+        CoreWebView2 view, TabGate gate, string fixtureRoot, bool loopbackForTests, Action<Denied> denied,
+        Action changed, Action<CoreWebView2ProcessFailedKind> failed)
     {
         var settings = view.Settings;
         settings.AreDefaultScriptDialogsEnabled = false;
@@ -115,14 +132,17 @@ internal static class BrowserRules
         view.WebResourceRequested += (_, e) =>
         {
             var uri = e.Request.Uri;
-            if (!gate.Tab.MayLoad(uri))
+            switch (Serving.Decide(gate.Tab, uri, loopbackForTests))
             {
-                e.Response = view.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
-                denied(Denied.Resource);
-            }
-            else if (gate.Tab.Host.EndsWith(".ridge.invalid", StringComparison.Ordinal))
-            {
-                e.Response = Packaged(view.Environment, gate.Tab, fixtureRoot, uri);
+                case Serve.Packaged:
+                    e.Response = Packaged(view.Environment, gate.Tab, fixtureRoot, uri);
+                    break;
+                case Serve.PassThrough:
+                    break; // the live harness's own loopback servers only
+                default:
+                    e.Response = view.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+                    denied(Denied.Resource);
+                    break;
             }
         };
     }

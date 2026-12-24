@@ -63,7 +63,7 @@ def untouched(browser):
 
 def run(playwright, chromium, root, proxy):
     passed, logged = [], []
-    ok = passed.append
+    ok = lambda name: (passed.append(name), print(f"PASS {name}", flush=True))  # as it happens, so an abort shows how far it got
 
     def start(name):
         browser = Browser(playwright, chromium, root / name, proxy)
@@ -221,8 +221,6 @@ def main():
             chromium = args.chromium or p.chromium.executable_path
             version = os.popen(f'"{chromium}" --version').read().strip()
             passed = run(p, chromium, root, f"127.0.0.1:{server.server_address[1]}")
-        for name in passed:
-            print(f"PASS {name}")
         print(f"PASS {len(passed)} export and import checks ({version or 'Chromium'})")
         return 0
     finally:

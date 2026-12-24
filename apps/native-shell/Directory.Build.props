@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
+    <!-- Source paths in symbols become /_/, so no checkout or user path reaches a stack trace. -->
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
     <!-- This repository uses SHA-256 object names, which SourceLink rejects. Nothing is published. -->
     <EnableSourceLink>false</EnableSourceLink>
     <!-- Lets Linux compile the Windows projects. It does not make them runnable there. -->
