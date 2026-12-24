@@ -79,6 +79,8 @@ jobs:
       - run: python3 -m pip install -r workers/requirements.txt
       - run: python3 -m playwright install --with-deps chromium
       # Unbuffered, and aborted before the job limit, so that a hang prints where it was. No retries.
+      # The dashboard fixture is headless; it was not run in CI before 0.11 and had broken unseen.
+      - run: timeout -s ABRT 240 python3 -u -X faulthandler workers/check.py
       - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_companion.py
       - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_reading.py
       - run: xvfb-run -a timeout -s ABRT 240 python3 -u -X faulthandler workers/check_transfer.py
