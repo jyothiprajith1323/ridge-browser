@@ -1,14 +1,36 @@
+/* Colours, sizes and motion come from design/tokens.json; scripts/check_tokens.mjs enforces it. */
+:root {
+  --bg: #0B0B0D;
+  --surface: #111113;
+  --surface-2: #18181B;
+  --hover: #232326;
+  --divider: #303034;
+  --control-border: #6A6A72;
+  --text: #F5F5F5;
+  --text-muted: #A7A7AD;
+  --accent: #FF3B30;
+  --accent-text: #FF6B63;
+  --on-accent: #0B0B0D;
+  --focus: #F5F5F5;
+  --mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --radius-control: 4px;
+  --radius-panel: 6px;
+  --fast: 120ms;
+  color-scheme: dark;
+}
 * {
   box-sizing: border-box;
 }
 body {
-  background: #0c0c0e;
-  color: #f5f5f6;
+  background: var(--bg);
+  color: var(--text);
   margin: auto;
   font:
     15px system-ui,
+    "Segoe UI Variable",
+    "Segoe UI",
+    Ubuntu,
     sans-serif;
-  color-scheme: dark;
 }
 main,
 header {
@@ -25,7 +47,7 @@ label,
 #list div {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 header {
   height: 72px;
@@ -35,40 +57,39 @@ small,
 footer,
 #date,
 #count {
-  font:
-    12px ui-monospace,
-    monospace;
+  font: 12px var(--mono);
   letter-spacing: 1px;
-  color: #b8b8c0;
+  color: var(--text-muted);
 }
 b {
   font-weight: bold;
-  color: white;
+  color: var(--text);
   letter-spacing: 4px;
   font-size: 17px;
   margin-right: auto;
 }
 i {
   display: inline-block;
-  background: #ff4137;
+  background: var(--accent);
   width: 12px;
   height: 12px;
   border-radius: 100%;
 }
 #hero {
+  /* The illustration is the only picture; the shade keeps the text on it readable. */
   background:
-    linear-gradient(90deg, #0a0a0be6, transparent 80%),
+    linear-gradient(90deg, #0B0B0De6, transparent 80%),
     url(ridge.svg) center/cover;
-  border: 1px solid #29292d;
-  border-radius: 22px;
-  padding: clamp(24px, 3.4vw, 54px);
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-panel);
+  padding: clamp(24px, 3.4vw, 56px);
 }
 h1 {
   font: 700 clamp(60px, 7vw, 104px) / 1 monospace;
   letter-spacing: -5px;
-  margin: 14px 0 26px;
+  margin: 16px 0 24px;
   color: transparent;
-  background: radial-gradient(circle, #fafafa 54%, transparent 58%) 0 0/5px 5px;
+  background: radial-gradient(circle, var(--text) 54%, transparent 58%) 0 0/5px 5px;
   background-clip: text;
 }
 input,
@@ -76,12 +97,17 @@ button,
 textarea,
 #search {
   font: inherit;
-  border: 1px solid #303035;
-  background: #19191cef;
-  padding: 11px 14px;
+  border: 1px solid var(--divider);
+  background: #18181Bef;
+  padding: 12px 16px;
   color: inherit;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   min-width: 0;
+}
+/* A field's edge is how it is found, so fields get the stronger border. */
+input,
+textarea {
+  border-color: var(--control-border);
 }
 input {
   flex: 1;
@@ -89,86 +115,89 @@ input {
 button {
   cursor: pointer;
   font-size: 13px;
+  transition: background-color var(--fast);
 }
 button:hover,
 #links div:hover {
-  background: #28282e;
+  background: var(--hover);
 }
 #search {
-  max-width: 510px;
+  max-width: 512px;
   padding: 4px;
+  border-color: var(--control-border);
 }
 #search > * {
   border: 0;
   background: none;
 }
 #search button {
-  color: #ff6258;
+  color: var(--accent-text);
   font-size: 20px;
 }
 #layout {
   display: grid;
   grid-template-columns: 2.1fr 1fr;
   gap: 32px;
-  margin: 26px 0;
+  margin: 24px 0;
 }
 nav,
 footer {
   flex-wrap: wrap;
 }
 nav button {
-  padding: 9px 12px;
+  padding: 8px 12px;
 }
+/* The active workspace is off-white. Red is kept for marks and refusals. */
 nav button[aria-pressed="true"] {
-  background: #fafafa;
-  color: #111;
+  background: var(--text);
+  color: var(--bg);
 }
 #links {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
-  margin: 20px 0;
+  gap: 8px;
+  margin: 16px 0;
 }
 #links div,
 aside {
-  border: 1px solid #29292f;
-  background: #141416;
-  border-radius: 14px;
-  padding: 10px;
+  border: 1px solid var(--divider);
+  background: var(--surface);
+  border-radius: var(--radius-panel);
+  padding: 8px;
 }
 a {
   color: inherit;
   text-decoration: none;
   flex: 1;
   min-width: 0;
-  padding: 10px;
+  padding: 8px;
   overflow-wrap: anywhere;
   font-weight: 600;
 }
 a span {
   display: block;
-  font: 12px monospace;
-  color: #a5a5ab;
-  margin-top: 7px;
+  font: 12px var(--mono);
+  color: var(--text-muted);
+  margin-top: 8px;
 }
 #links button,
 #list button {
   background: none;
   border: 0;
-  color: #aaa;
+  color: var(--text-muted);
   padding: 8px;
 }
 #links button:hover,
 #list button:hover,
 #notice {
-  color: #ff7066;
+  color: var(--accent-text);
 }
 aside {
-  padding: 20px;
+  padding: 24px;
 }
 h2 {
   font-size: 16px;
-  margin: 4px 0 10px;
+  margin: 4px 0 12px;
 }
 .row,
 footer {
@@ -177,18 +206,18 @@ footer {
 progress,
 textarea {
   width: 100%;
-  accent-color: #ff4439;
+  accent-color: var(--accent);
 }
 progress {
   height: 6px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
 }
 textarea {
   resize: vertical;
-  height: 95px;
+  height: 96px;
 }
 #list {
-  margin: 12px 0 18px;
+  margin: 12px 0 16px;
 }
 label {
   flex: 1;
@@ -197,15 +226,15 @@ label {
 }
 label input {
   flex: none;
-  accent-color: #ff4439;
+  accent-color: var(--accent);
 }
 label:has(:checked) {
-  color: #aaa;
+  color: var(--text-muted);
   text-decoration: line-through;
 }
 footer {
-  padding: 18px 0 30px;
-  border-top: 1px solid #27272b;
+  padding: 16px 0 32px;
+  border-top: 1px solid var(--divider);
   line-height: 1.8;
   letter-spacing: 0;
 }
@@ -213,7 +242,8 @@ footer {
   display: none;
 }
 :focus-visible {
-  outline: 2px solid #ff6156;
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 #date {
   margin-right: 12px;
@@ -226,7 +256,7 @@ footer {
     flex-wrap: wrap;
   }
   #add input {
-    min-width: 130px;
+    min-width: 128px;
   }
 }
 @media (max-width: 540px) {
@@ -237,13 +267,18 @@ footer {
     display: none;
   }
   header {
-    gap: 5px;
+    gap: 4px;
   }
   header button {
-    padding: 9px;
+    padding: 8px;
   }
   #hero {
     background-position: 72% top;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
   }
 }
 @media (forced-colors: active) {

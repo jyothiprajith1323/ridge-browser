@@ -43,6 +43,8 @@ jobs:
         run: python scripts/check_expected_tests.py windows-review --release --features ridge-policy/windows-review
       - run: python -m unittest discover -s workers
       - run: node --check apps/dashboard/app.js
+      # Every surface uses design tokens only, and each token pair keeps its contrast.
+      - run: node scripts/check_tokens.mjs
       - run: node --test apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
   # The desktop windows are optional and built separately. These tests are headless: they need no
   # display, and their input is simulated.
