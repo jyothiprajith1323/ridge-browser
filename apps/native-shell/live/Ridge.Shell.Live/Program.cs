@@ -52,7 +52,8 @@ internal static partial class LiveProgram
         if (args.Contains("--isolated")) tabs.Add(new FixtureTab("Client certificate", asking.Page, []));
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile));
+        // Only the harness passes its loopback servers' requests through; the application cannot.
+        var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile, LoopbackForTests: true));
         var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink);
         checks.Watch(); // before anything loads: a first navigation can be refused before Ready
         window.Ready += async () =>
@@ -61,7 +62,8 @@ internal static partial class LiveProgram
             catch (Exception error)
             {
                 checks.Record("harness completed", false, error.GetType().Name);
-                Console.WriteLine(error); // synthetic pages only
+                // The type only: a stack trace can carry source and user paths into the results folder.
+                Console.WriteLine($"harness stopped: {error.GetType().Name}");
                 // Close properly, so that a failed run does not leave its session behind.
                 var closed = new TaskCompletionSource();
                 window.Closed += (_, _) => closed.TrySetResult();
@@ -205,7 +207,13 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         await Refuses("popup", "window.open('https://example.invalid/')", Denied.Popup);
         await Refuses("permission prompt", "navigator.geolocation.getCurrentPosition(()=>{}, ()=>{})", Denied.Permission);
         if (Isolated("external protocol"))
+        {
             await Refuses("external protocol", "location.href='ms-settings:'", Denied.ExternalScheme, Denied.Navigation);
+            // The navigation rule refuses the address before the engine asks about the scheme, so the
+            // row's own handler may never run. Then the row is covered, but its handler is not tested.
+            if (!refused.Any(r => r.Tab == 0 && r.Kind == Denied.ExternalScheme))
+                Skip("NOT TESTED external protocol handler (the navigation rule refused the address first)");
+        }
         if (Isolated("download")) await Refuses("download",
             "const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['x'])); a.download='x.txt'; a.click()",
             Denied.Download);

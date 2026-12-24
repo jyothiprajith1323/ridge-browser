@@ -7,7 +7,8 @@ internal static class Cases
 {
     private static readonly string[] Everywhere =
     [
-        "standard users only", "exact destinations only", "content hidden until validated",
+        "standard users only", "exact destinations only", "every request is answered by the host",
+        "content hidden until validated",
         "stale and cancelled completions are ignored", "a failed process stays hidden", "runtime floor",
         "a session is created, held and removed", "two sessions do not disturb each other",
         "a stale session is swept", "unrelated folders are left alone",
@@ -74,6 +75,26 @@ internal static class Cases
                 "data:text/html,x", "javascript:alert(1)", "ms-settings:", "",
             })
                 True(!tab.MayLoad(uri), uri);
+        });
+
+        yield return ("every request is answered by the host", () =>
+        {
+            // The application's tabs: its own files, never the network, whatever the caller asks.
+            foreach (var loopback in new[] { false, true })
+            {
+                Same(Serve.Packaged, Serving.Decide(tab, page, loopback));
+                Same(Serve.Packaged, Serving.Decide(tab, tab.Resources[0], loopback));
+                Same(Serve.Refuse, Serving.Decide(tab, "https://example.org/", loopback));
+            }
+            // A tab elsewhere is refused unless it is on 127.0.0.1 and the harness asked for that.
+            var local = new FixtureTab("Local", "https://127.0.0.1:4443/index.html", []);
+            var named = new FixtureTab("Named", "https://localhost:4443/index.html", []);
+            var remote = new FixtureTab("Remote", "https://example.org/index.html", []);
+            Same(Serve.Refuse, Serving.Decide(local, local.Page, false));
+            Same(Serve.PassThrough, Serving.Decide(local, local.Page, true));
+            Same(Serve.Refuse, Serving.Decide(local, "https://127.0.0.1:4443/other.html", true));
+            Same(Serve.Refuse, Serving.Decide(named, named.Page, true));
+            Same(Serve.Refuse, Serving.Decide(remote, remote.Page, true));
         });
 
         yield return ("content hidden until validated", () =>

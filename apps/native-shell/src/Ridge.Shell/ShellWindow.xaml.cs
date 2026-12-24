@@ -11,17 +11,26 @@ using Ridge.Shell.Policy;
 namespace Ridge.Shell;
 
 /// <summary>What the window is given. The application passes only its own packaged fixtures.</summary>
-internal sealed record ShellSetup(Session Session, string Runtime, IReadOnlyList<FixtureTab> Tabs, string FixtureRoot);
+/// <remarks><paramref name="LoopbackForTests"/> lets the live harness's 127.0.0.1 servers answer their own
+/// tabs. The application never sets it, so every request it makes is answered by the host.</remarks>
+internal sealed record ShellSetup(
+    Session Session, string Runtime, IReadOnlyList<FixtureTab> Tabs, string FixtureRoot, bool LoopbackForTests = false);
 
 internal partial class ShellWindow : Window
 {
     private static readonly TimeSpan BrowserExitDeadline = TimeSpan.FromSeconds(10);
+    /// <summary>How long later tabs wait for the first to be shown before starting anyway.</summary>
+    private static readonly TimeSpan FirstTabHeadStart = TimeSpan.FromSeconds(5);
 
     private readonly ShellSetup setup;
     private readonly List<TabGate> gates = [];
     private readonly List<WebView2> views = [];
     private readonly List<RadioButton> buttons = [];
     private CoreWebView2Environment? environment;
+    private Task<CoreWebView2Environment>? starting;
+    /// <summary>How many views have every rule applied. Only those are shown or hidden by a gate.</summary>
+    private int ruled;
+    private readonly TaskCompletionSource firstShown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int active;
     private bool closing;
     private bool closed;
@@ -65,6 +74,9 @@ internal partial class ShellWindow : Window
         // A window without a system frame overhangs the screen edges when maximised.
         StateChanged += (_, _) => Frame.Margin = new Thickness(WindowState == WindowState.Maximized ? 7 : 0);
         PreviewKeyDown += Shortcuts;
+        // The engine starts now, while the window is still being laid out. No view exists until
+        // StartViews, and each view gets every rule before it loads anything.
+        starting = StartEngine();
         Loaded += async (_, _) => await StartViews();
         Closing += async (_, e) =>
         {
@@ -88,19 +100,26 @@ internal partial class ShellWindow : Window
         Update();
     }
 
+    private async Task<CoreWebView2Environment> StartEngine()
+    {
+        var options = new CoreWebView2EnvironmentOptions
+        {
+            AllowSingleSignOnUsingOSPrimaryAccount = false,
+            AreBrowserExtensionsEnabled = false,
+            ExclusiveUserDataFolderAccess = true,
+        };
+        return await CoreWebView2Environment.CreateAsync(null, setup.Session.UserData, options);
+    }
+
     private async Task StartViews()
     {
         try
         {
-            var options = new CoreWebView2EnvironmentOptions
-            {
-                AllowSingleSignOnUsingOSPrimaryAccount = false,
-                AreBrowserExtensionsEnabled = false,
-                ExclusiveUserDataFolderAccess = true,
-            };
-            if (!string.IsNullOrEmpty(options.AdditionalBrowserArguments))
-                throw new InvalidOperationException("browser arguments are set");
-            environment = await CoreWebView2Environment.CreateAsync(null, setup.Session.UserData, options);
+            environment = await starting!;
+            // The floor was checked against what was installed; check it again against what loaded,
+            // since policy can choose another runtime.
+            if (!RuntimeFloor.Accepts(environment.BrowserVersionString))
+                throw new InvalidOperationException("the loaded runtime is below the floor");
             // The engine reports either the folder it was given or its own subfolder of it.
             var folder = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(environment.UserDataFolder));
             var expected = System.IO.Path.GetFullPath(setup.Session.UserData);
@@ -126,9 +145,17 @@ internal partial class ShellWindow : Window
                 view.Visibility = Visibility.Hidden;
                 if (closing) return;
                 BrowserRules.KeepOpenOnPageClose(view);
-                BrowserRules.Apply(view.CoreWebView2, gates[i], setup.FixtureRoot,
+                BrowserRules.Apply(view.CoreWebView2, gates[i], setup.FixtureRoot, setup.LoopbackForTests,
                     kind => Deny(index, kind), Update, kind => Fail(index, kind));
+                ruled = i + 1;
                 view.CoreWebView2.Navigate(setup.Tabs[i].Page);
+                // The first tab is what the person sees. Later tabs wait, for a bounded time, so that
+                // starting their engines does not compete with drawing it.
+                if (i == 0 && gates.Count > 1)
+                {
+                    await Task.WhenAny(firstShown.Task, Task.Delay(FirstTabHeadStart));
+                    if (closing) return;
+                }
             }
             Update();
             Ready?.Invoke();
@@ -173,11 +200,11 @@ internal partial class ShellWindow : Window
     {
         if (Origin is null) return; // still building
         var gate = gates.Count > active ? gates[active] : null;
-        for (var i = 0; i < views.Count; i++)
-        {
-            if (views[i].CoreWebView2 is null) continue;
+        // Every view whose rules are in place follows its gate. The engine object is not read here:
+        // after the engine stops it may be gone, and the view must still be hidden.
+        for (var i = 0; i < Math.Min(ruled, views.Count); i++)
             views[i].Visibility = i == active && gates[i].Visible ? Visibility.Visible : Visibility.Hidden;
-        }
+        if (gates.Count > 0 && gates[0].Visible) firstShown.TrySetResult();
         Origin.Text = gate?.Origin ?? TabGate.Blocked;
         Status.Text = message;
         Notice.Text = gate?.Visible == true ? "" : "No validated page to show.";
