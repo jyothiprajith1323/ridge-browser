@@ -13,7 +13,7 @@ Updated 2026-12-24 at the head of `feature/ridge-core-v0.11`.
 | Refuses to start elevated, before writing anything | PASS | CI `native-refusal` on the elevated hosted runner |
 | Event rows run against a hostile page | PARTIAL | Owner's desktop, not isolated: 27 passed, 0 failed, 6 not run |
 | External protocol, download, Save As, screen capture, client certificate | BLOCKED | Each could reach something outside the test on a desktop in use |
-| External protocol handler itself | BLOCKED, may be untestable | The navigation rule refuses the address first; the harness now says so |
+| External protocol handler itself | BLOCKED | Harness case added (a tab whose page is a `mailto:` address, isolated runs only); not yet run |
 | Content cannot change or cover the origin line | PASS (owner's desktop) | Harness rows: origin from source, rapid switching, minimum size |
 | Renderers below the host's integrity | PASS (owner's desktop) | Harness row |
 | Temporary folder removed: close, killed host, two instances | PASS (owner's desktop) | `live-check.ps1` rows, run separately |
@@ -34,7 +34,7 @@ Updated 2026-12-24 at the head of `feature/ridge-core-v0.11`.
 | Every expected Rust case runs, debug and release | PASS | `check_expected_tests.py`: 90 Linux core cases, desk cases |
 | MCP tool list unchanged (four tools) | PASS | `tests/stdio.rs` |
 | MCP Python SDK 1.29.0 | PASS | `scripts/check_mcp.py`, in CI from 0.11 |
-| MCP in an installed coding assistant | BLOCKED | Not attempted in an isolated session |
+| MCP in an installed coding assistant | NOT ATTEMPTED | Needs an isolated assistant session with synthetic data |
 | Companion permissions are `storage` and `sidePanel` only | PASS | `manifest.test.js` |
 | Companion browser checks | PASS | Four checks under Xvfb in CI; reading-list intermittent hang under investigation |
 | Dashboard browser check | PASS | `workers/check.py`, in CI from 0.11 |

@@ -74,12 +74,12 @@ Runs the preflight, the event harness with hostile pages, killed-host and two-in
 From an independent review on 2026-12-24. Built on Linux and in CI with 15 of 15 unit cases; none of it has run on Windows.
 
 - **No network path in the application.** A request the tab may load but the host does not serve used to go to the network; only the harness's loopback servers needed that. `Serving.Decide` now refuses it unless the harness, never the application, asks for loopback pass-through.
-- **The window.close() fix is confirmed, not assumed.** After removing the control's private handler, the engine's listener list is read back; if the control is still listening, or either private name is gone, the start stops.
+- **The window.close() fix is checked, not assumed.** After removing the control's private handler, the engine's listener list is read back. The start stops unless exactly one listener went and none from the WPF assembly remains (a wrapper or capturing lambda lives there too), or if either private name is gone. Checked in code against the pinned SDK's metadata; not yet run in a window.
 - **The runtime floor is checked against the runtime that loaded**, not only the one installed.
 - **Views follow their gate without reading the engine object**, so a view is hidden even after its engine has gone.
-- **The external-protocol row is honest about its handler.** The navigation rule refuses `ms-settings:` before the engine asks about the scheme, so the handler may never run; the harness now reports it as not tested.
+- **The external-protocol handler gets its own case.** From a page, the navigation rule refuses `ms-settings:` before the engine asks about the scheme, so the handler never ran. In isolated runs the harness now adds a tab whose page is a `mailto:` address on a `.invalid` domain: that navigation may start, so only the handler can stop the launch. If the engine reports something else, the row is recorded as not tested, with what it saw.
 - **Startup, unmeasured:** the engine is created from the window's constructor instead of after it loads, and the second tab's engine waits, up to 5 s, for the first tab to be shown. Every view still gets all its rules before it loads anything.
-- `live-check.ps1` records the same two milestones for Ridge and Edge (a window exists; the fixture's colour is drawn), the time to close and free memory at the start of each run, and writes a median, minimum and maximum summary.
+- `live-check.ps1` records the same two milestones for Ridge and Edge (a window exists; the fixture's colour is drawn), the time to close and free memory at the start of each run, and writes a median, minimum and maximum summary. `-BaselineExe` measures a second build of the prototype in the same rotation, for before-and-after comparisons.
 
 WebRTC traffic passes through neither request interception nor `connect-src`. What prevents it is that the packaged pages run no script (`default-src 'none'`). The runtime floor (157) is a compatibility choice, not a security one.
 
