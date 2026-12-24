@@ -21,7 +21,7 @@ It has no command-line options. Keys: Ctrl+1, Ctrl+2 and Ctrl+Tab switch tabs, A
 pwsh -File apps\native-shell\scripts\live-check.ps1
 ```
 
-Runs the preflight, the event harness with hostile pages, killed-host and two-instance cleanup, and five measured runs each of the prototype and an InPrivate Edge on an empty profile. Add `-Isolated` on a disposable desktop to include the harness rows that could touch other things on the machine. It writes `live-results\`. Exit 2 means blocked. **The script has been parsed, never completed**: the 2026-12-20 run used cross-built binaries and separate scripts, because that laptop has no .NET SDK.
+Runs the preflight, the event harness with hostile pages, killed-host and two-instance cleanup, and five measured runs each of the prototype and an InPrivate Edge on an empty profile. Add `-Isolated` on a disposable desktop to include the harness rows that could touch other things on the machine. It writes `live-results\`. Exit 1 means a check failed, 2 blocked, 3 incomplete (event rows not run; returned since 0.11, before which an incomplete run exited 0). **The script has been parsed, never completed**: the 2026-12-20 run used cross-built binaries and separate scripts, because that laptop has no .NET SDK.
 
 ## How it works
 
@@ -68,6 +68,18 @@ Runs the preflight, the event harness with hostile pages, killed-host and two-in
 - **A page could close the whole window.** The SDK's WPF control answers `window.close()` by disposing itself and closing its parent window. The host now removes that handler, which is private, by name, and refuses to start if it is not there. An SDK update can break this; it fails closed.
 - **A page without its own content policy could open a WebSocket.** Request interception never saw it. The packaged pages' own policy blocked it, but the host did not.
 - The harness lost first-load events, hung when the shell could not start, and then left two throwaway certificate key files in the user's key folder, which were removed. A harness that exits normally leaves none.
+
+## Changed after the live run, not yet run in a window
+
+From an independent review on 2026-12-24. Built on Linux and in CI with 15 of 15 unit cases; none of it has run on Windows.
+
+- **No network path in the application.** A request the tab may load but the host does not serve used to go to the network; only the harness's loopback servers needed that. `Serving.Decide` now refuses it unless the harness, never the application, asks for loopback pass-through.
+- **The window.close() fix is confirmed, not assumed.** After removing the control's private handler, the engine's listener list is read back; if the control is still listening, or either private name is gone, the start stops.
+- **The runtime floor is checked against the runtime that loaded**, not only the one installed.
+- **Views follow their gate without reading the engine object**, so a view is hidden even after its engine has gone.
+- **The external-protocol row is honest about its handler.** The navigation rule refuses `ms-settings:` before the engine asks about the scheme, so the handler may never run; the harness now reports it as not tested.
+- **Startup, unmeasured:** the engine is created from the window's constructor instead of after it loads, and the second tab's engine waits, up to 5 s, for the first tab to be shown. Every view still gets all its rules before it loads anything.
+- `live-check.ps1` records the same two milestones for Ridge and Edge (a window exists; the fixture's colour is drawn), the time to close and free memory at the start of each run, and writes a median, minimum and maximum summary.
 
 WebRTC traffic passes through neither request interception nor `connect-src`. What prevents it is that the packaged pages run no script (`default-src 'none'`). The runtime floor (157) is a compatibility choice, not a security one.
 

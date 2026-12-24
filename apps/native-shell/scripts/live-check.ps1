@@ -225,6 +225,7 @@ public static class Shot {
     Record "every measured run showed the fixture" (-not ($rows | Where-Object { -not $_.shown }))
 
     Write-Host "Results are in the '$(Split-Path $Results -Leaf)' folder. Check the screenshots by eye."
-    exit $(if ($script:failed) { 1 } else { 0 })
+    # 3 when nothing failed but event rows were not run: an incomplete matrix is not a pass.
+    exit $(if ($script:failed) { 1 } elseif ($incomplete) { 3 } else { 0 })
 }
 finally { Pop-Location }
