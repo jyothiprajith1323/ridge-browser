@@ -24,7 +24,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | "$ridge" mcp --audit 
 Use an existing private directory with restricted ACLs on Windows. The native binary is target/debug/ridge.exe. New Unix files request mode 0600. Keep the database on the local filesystem. Never use arbitrary paths provided by agents.
 
 - The three profile labels are development, research and testing. Names are unique within a profile. Labels are 1–80 UTF-8 bytes with no leading or trailing whitespace or control characters.
-- Initialization runs schema v2 in a transaction (see 0.4 below for migrating v1). The store checks the application ID, schema version, definitions and SQLite quick_check. An unknown schema fails closed. There is no automatic upgrade from future formats.
+- Initialization creates the current schema (version 3 since 0.5) in a transaction; this section first described version 2. See 0.4 below for migrating v1. The store checks the application ID, schema version, definitions and SQLite quick_check. An unknown schema fails closed. There is no automatic upgrade from future formats.
 - Backup and restore both use the SQLite backup API, require a **new** destination and check the result. Keep the original until the restored database passes verification. Failed operations can leave a reserved file. Retry with a new name.
 - The database is unencrypted. Access controls, safe paths and backup custody are the operator's responsibility. Schema checks do not authenticate database files. Never open untrusted snapshots.
 

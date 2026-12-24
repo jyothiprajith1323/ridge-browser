@@ -11,7 +11,7 @@
 
 ## What is missing
 
-A local caller with OS privileges may bypass the API. There is no authenticated IPC, strong process isolation, durable ledger, credential store, tenant model or audit backend. Process-local draft IDs are labels, not secrets. The demo reviewer does not represent a trusted human. The dashboard is independent of the MCP queue. Never expose an MCP client to untrusted accounts under the assumption that this protects the host.
+A local caller with OS privileges may bypass the API. Apart from the Linux review channel described below, there is no authenticated IPC, strong process isolation, durable ledger, credential store, tenant model or audit backend. Process-local draft IDs are labels, not secrets. The demo reviewer does not represent a trusted human. The dashboard is independent of the MCP queue. Never expose an MCP client to untrusted accounts under the assumption that this protects the host.
 
 The preview launches a separate Chromium runtime with persistent, named test directories. It has no Ridge update service. The runtime may access the network. Update or remove it independently. Separate profile paths are not a security sandbox. Never run as root or disable the browser sandbox. Review the [security and delivery gates](docs/architecture.md) before extending the scope.
 
