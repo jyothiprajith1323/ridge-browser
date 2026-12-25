@@ -35,10 +35,14 @@ internal static class BrowserRules
         {
             var handler = field.FieldType.GetMethod("CoreWebView2_WindowCloseRequested", own);
             if (handler is null || field.GetValue(control) is not { } holder) continue;
+            var before = Subscribers(core).Length;
             core.WindowCloseRequested -= handler.CreateDelegate<EventHandler<object>>(holder);
             // Removing a delegate that was never added does nothing and raises nothing. So check the
-            // result: if the SDK subscribed through a wrapper, the helper would still be listening.
-            if (Subscribers(core).Any(d => ReferenceEquals(d.Target, holder)))
+            // result: exactly one listener went, and nothing from the WPF assembly is left. A wrapper
+            // or a capturing lambda compiles to a class in that assembly, so it is caught too.
+            var wpf = typeof(WebView2).Assembly;
+            var after = Subscribers(core);
+            if (after.Length != before - 1 || after.Any(d => d.Target?.GetType().Assembly == wpf || d.Method.DeclaringType?.Assembly == wpf))
                 throw new InvalidOperationException("The control's window.close() handler could not be removed.");
             return;
         }

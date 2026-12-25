@@ -10,8 +10,11 @@ It needs the .NET 10 SDK and the WebView2 Runtime already installed. It installs
 no setting. It stops only processes it started. Leave the desktop alone while it runs.
 Exit codes: 0 all passed, 1 a check failed, 2 blocked (nothing live was run), 3 nothing failed but
 event rows were not run.
+
+-BaselineExe path\to\Ridge.Shell.exe also measures another build of the prototype, interleaved with this
+one and Edge under the same milestones, for a before-and-after comparison.
 #>
-param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated)
+param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated, [string]$BaselineExe = "")
 
 $ErrorActionPreference = "Stop"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
@@ -165,6 +168,7 @@ public static class Shot {
         $free = [Math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
         $watch = [Diagnostics.Stopwatch]::StartNew()
         if ($kind -eq "ridge") { $p = Start-Process $exe -PassThru }
+        elseif ($kind -eq "baseline") { $p = Start-Process $BaselineExe -PassThru }
         else {
             # A new empty profile, InPrivate so that no operating-system account is signed in.
             $profile = Join-Path ([IO.Path]::GetTempPath()) "ridge-edge-baseline-$([guid]::NewGuid().ToString('N'))"
@@ -205,9 +209,13 @@ public static class Shot {
         $row
     }
 
-    Measure-One "ridge" | Out-Null; Measure-One "edge" | Out-Null
+    $kinds = @("ridge", "edge") + @(if ($BaselineExe) { "baseline" })
+    if ($BaselineExe -and -not (Test-Path $BaselineExe)) { throw "the baseline build was not found" }
+    foreach ($kind in $kinds) { Measure-One $kind | Out-Null }
     $rows = foreach ($n in 1..$Runs) {
-        foreach ($kind in $(if ($n % 2) { "ridge", "edge" } else { "edge", "ridge" })) { Measure-One $kind }
+        # The order rotates each run, so no build is always first.
+        $shift = $n % $kinds.Count
+        foreach ($i in 0..($kinds.Count - 1)) { Measure-One $kinds[($i + $shift) % $kinds.Count] }
     }
     $rows | Export-Csv (Join-Path $Results "measurements.csv") -NoTypeInformation
     $rows | Format-Table | Out-String | Write-Host

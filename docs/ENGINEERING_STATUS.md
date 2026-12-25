@@ -20,6 +20,8 @@ A running log, newest first. Each entry: what was done, on which branch and comm
 
 **Verified here** (WSL2, 2 vCPU, 6 GB): Rust format, Clippy and every expected case (debug and release); MCP SDK 1.29.0; Node 27/27; Python 10/10; native build and 15/15 unit cases on Linux; dashboard check; companion checks (with the intermittency noted in [verification](verification.md)); token check.
 
+**CI:** run 51639177810 (v0.11 at 0da41cb) and 51639273266 (design at 099f010), nine of nine jobs green each; the logs show the MCP, dashboard, companion, reading-list and token checks ran.
+
 **Not verified:** anything on Windows. No native change has run in a window.
 
 **Blocked:** the six native rows, a completed `live-check.ps1`, DPI and screen reader, new startup numbers, an installed-assistant MCP check. All need a disposable Windows desktop or an isolated assistant session.

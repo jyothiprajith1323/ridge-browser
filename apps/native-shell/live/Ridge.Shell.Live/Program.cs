@@ -49,7 +49,14 @@ internal static partial class LiveProgram
         using var sink = new Loopback(tls: false);
         List<FixtureTab> tabs =
             [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, [])];
-        if (args.Contains("--isolated")) tabs.Add(new FixtureTab("Client certificate", asking.Page, []));
+        if (args.Contains("--isolated"))
+        {
+            tabs.Add(new FixtureTab("Client certificate", asking.Page, []));
+            // A tab whose own page is an external address: the navigation rule lets it start, so the
+            // engine must ask about the scheme and the row's handler has to cancel it. Isolated only,
+            // since a handler that failed would open the mail program.
+            tabs.Add(new FixtureTab("External protocol", "mailto:ridge-test@example.invalid", []));
+        }
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         // Only the harness passes its loopback servers' requests through; the application cannot.
@@ -208,11 +215,9 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         await Refuses("permission prompt", "navigator.geolocation.getCurrentPosition(()=>{}, ()=>{})", Denied.Permission);
         if (Isolated("external protocol"))
         {
+            // From a page, the navigation rule refuses the address before the engine asks about the
+            // scheme. The handler itself is tested on its own tab below.
             await Refuses("external protocol", "location.href='ms-settings:'", Denied.ExternalScheme, Denied.Navigation);
-            // The navigation rule refuses the address before the engine asks about the scheme, so the
-            // row's own handler may never run. Then the row is covered, but its handler is not tested.
-            if (!refused.Any(r => r.Tab == 0 && r.Kind == Denied.ExternalScheme))
-                Skip("NOT TESTED external protocol handler (the navigation rule refused the address first)");
         }
         if (Isolated("download")) await Refuses("download",
             "const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['x'])); a.download='x.txt'; a.click()",
@@ -281,6 +286,18 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             var first = refused.Where(r => r.Tab == 4).Select(r => r.Kind.ToString()).Distinct().ToList();
             Record("client certificate request is cancelled", refused.Contains((4, Denied.ClientCertificate)),
                 first.Count > 0 ? string.Join("+", first) : "no event");
+        }
+        if (Isolated("external protocol handler"))
+        {
+            window.Select(5);
+            await Until(() => refused.Any(r => r.Tab == 5));
+            var seen = refused.Where(r => r.Tab == 5).Select(r => r.Kind.ToString()).Distinct().ToList();
+            // Only the scheme event shows the handler ran. A navigation refusal here means the engine
+            // reported the address differently, which is recorded, not counted as a pass.
+            if (refused.Contains((5, Denied.ExternalScheme)))
+                Record("external protocol handler cancels the launch", !window.Gates[5].Visible, string.Join("+", seen));
+            else
+                Skip($"NOT TESTED external protocol handler (saw: {(seen.Count > 0 ? string.Join("+", seen) : "no event")})");
         }
         Console.WriteLine("NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader");
 
