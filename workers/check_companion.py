@@ -189,6 +189,10 @@ def run(playwright, chromium, root):
     assert listed(panel) == []
 
     shortcut = lambda name: panel.locator("#pages button", has_text=name)
+    # The blank tab just opened sits in front of the panel; CI once found the button "outside of the
+    # viewport" there for 15 s. Only this click needs it: bringing the panel forward before every
+    # click changes which tab is active, which the extension tracks, and made the check fail.
+    front(panel, shortcut("Overview"), "Overview")
     shortcut("Overview").click()
     shortcut("Local setup").click()
     until("two tabs", lambda: listed(panel) == ["Overview", "Local setup"])
