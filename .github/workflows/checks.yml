@@ -43,7 +43,7 @@ jobs:
         run: python scripts/check_expected_tests.py windows-review --release --features ridge-policy/windows-review
       - run: python -m unittest discover -s workers
       - run: node --check apps/dashboard/app.js
-      - run: node --test apps/companion/tests/core.test.js apps/companion/tests/manifest.test.js
+      - run: node --test apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js
   # The desktop windows are optional and built separately. These tests are headless: they need no
   # display, and their input is simulated.
   desk:
@@ -79,3 +79,16 @@ jobs:
       - run: python3 -m pip install -r workers/requirements.txt
       - run: python3 -m playwright install --with-deps chromium
       - run: xvfb-run -a python3 workers/check_companion.py
+      - run: xvfb-run -a python3 workers/check_reading.py
+      - run: xvfb-run -a python3 workers/check_cleanup.py
+  # The live-profile refusal depends on how Chromium locks a profile, which differs on Windows.
+  companion-windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python -m pip install -r workers/requirements.txt
+      - run: python -m playwright install chromium
+      - run: python workers/check_cleanup.py

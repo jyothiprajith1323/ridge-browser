@@ -1,13 +1,16 @@
 import { PAGES, WORKSPACES, search } from "./core.js";
+import { openSaved, readingList } from "./reading.js";
 import { bindNote, el, onChange, send, windowId, wordmark } from "./ui.js";
 
 const $ = (id) => document.getElementById(id);
 let state = null;
+let links = [];
 let results = [];
 let cursor = 0;
 
 wordmark($("mark"));
 const note = bindNote($("note"));
+const reading = readingList($("reading"));
 const choose = (id) => {
   note.flush();
   return send("workspace", { id });
@@ -17,6 +20,7 @@ const openPage = (ref) => send("open", { ref, reuse: true });
 async function activate(result) {
   if (!result) return;
   if (result.kind === "page") return openPage(result.ref);
+  if (result.kind === "link") return openSaved(result.id);
   await choose(result.workspace);
   $("q").value = "";
   showResults();
@@ -25,7 +29,7 @@ async function activate(result) {
 
 function showResults() {
   const query = $("q").value;
-  results = state ? search(query, state) : [];
+  results = state ? search(query, state, links) : [];
   cursor = Math.min(cursor, Math.max(results.length - 1, 0));
   $("results").replaceChildren(
     ...results.map((r, i) =>
@@ -42,7 +46,9 @@ function showResults() {
 }
 
 async function render() {
-  ({ state } = await send("view"));
+  const view = await send("view");
+  ({ state, links } = view);
+  reading.update(view);
   $("workspaces").replaceChildren(
     ...WORKSPACES.map((w) =>
       el("button", { "aria-pressed": String(w.id === state.selected), onclick: () => choose(w.id) }, w.name),

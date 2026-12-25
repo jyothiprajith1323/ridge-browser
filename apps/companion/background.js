@@ -3,6 +3,7 @@
 import {
   PAGES, managed, missing, pageFor, sanitize, withClosed, withOpen, MAX_NOTE, WORKSPACES,
 } from "./core.js";
+import { addLink, moveLink, readLinks, removeLink, renameLink, restoreLink, writeLinks } from "./links.js";
 
 const base = chrome.runtime.getURL("");
 
@@ -10,7 +11,7 @@ const base = chrome.runtime.getURL("");
 let tail = Promise.resolve();
 const serial = (task) => {
   const next = tail.then(task);
-  tail = next.catch((error) => console.error(error));
+  tail = next.catch(() => console.error("Ridge: an operation failed"));
   return next;
 };
 
@@ -98,6 +99,24 @@ async function restoreSession() {
   await chrome.storage.session.set({ restored: true });
 }
 
+// The reading list has its own storage key, so it never disturbs what 0.8 stored.
+const loadLinks = async () => readLinks((await chrome.storage.local.get("links")).links);
+const undoable = () => session("removed", null);
+
+/** Read, change and write in one queued step. Nothing is written when the change is refused. */
+async function editLinks(change) {
+  const { links, unreadable, broken } = await loadLinks();
+  if (broken) return { error: "unreadable" };
+  const result = change(links);
+  if (result.error) return { error: result.error };
+  try {
+    await chrome.storage.local.set({ links: writeLinks(result.links, unreadable) });
+  } catch {
+    return { error: "storage" };
+  }
+  return result;
+}
+
 async function view(windowId) {
   const state = await loadState();
   const [active] = await chrome.tabs.query({ active: true, windowId });
@@ -107,13 +126,38 @@ async function view(windowId) {
     workspace: pageFor(t.ref).workspace,
     active: t.id === active?.id,
   }));
-  return { state, tabs };
+  const { links, unreadable, broken } = await loadLinks();
+  const removed = await undoable();
+  return {
+    state, tabs, links, broken,
+    unreadable: unreadable.length,
+    removed: removed ? { label: removed.link.label } : null,
+  };
 }
 
 /** A tab id from the page is only a request. It must still be ours, here and now. */
 const ours = async (tabId, windowId) => (await live(windowId)).find((t) => t.id === tabId);
 
+const only = ({ error }) => ({ error });
+
+// There is deliberately no message that opens an address. Pages open a saved link themselves.
 const actions = {
+  addLink: async ({ url, label, workspace }) =>
+    only(await editLinks((links) => addLink(links, { url, label, workspace }, crypto.randomUUID()))),
+  renameLink: async (message) => only(await editLinks((links) => renameLink(links, message))),
+  moveLink: async (message) => only(await editLinks((links) => moveLink(links, message))),
+  removeLink: async (message) => {
+    const result = await editLinks((links) => removeLink(links, message));
+    // Undo lasts until the browser closes, so that removed addresses are not kept on disk.
+    if (!result.error) await chrome.storage.session.set({ removed: result.removed });
+    return only(result);
+  },
+  undoRemove: async () => {
+    const removed = await undoable();
+    const result = await editLinks((links) => restoreLink(links, removed));
+    if (!result.error) await chrome.storage.session.remove("removed");
+    return only(result);
+  },
   view: ({ windowId }) => view(windowId),
   open: ({ ref, windowId, reuse }, sender) =>
     open(ref, windowId, reuse ? sender.tab?.id : undefined),

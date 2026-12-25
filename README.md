@@ -1,6 +1,6 @@
 # Ridge Browser
 
-**0.8 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
+**0.9 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
 
 Start with the [workspace companion](docs/companion.md), the [dashboard](apps/dashboard) or the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
 
@@ -14,7 +14,7 @@ For an optional new-tab override, use a disposable Chromium test profile and loa
 
 ## Workspace companion
 
-An optional sidebar, two workspaces and a local search page, in a new disposable profile. Synthetic data only. See [the companion guide](docs/companion.md).
+An optional sidebar, two workspaces, a reading list of links you type and a local search page, in a new disposable profile. Synthetic data only. See [the companion guide](docs/companion.md).
 
 ```sh
 python3 workers/companion.py --offline --chromium /absolute/path/to/chrome
@@ -70,6 +70,8 @@ In a graphical session, `python workers/desktop.py --profile development` launch
 - [Development and test commands](docs/development.md)
 - [Workspace companion](docs/companion.md)
 - [Approval decision record](docs/approval-decision.md)
+- [Reading-list decision record](docs/reading-list-decision.md)
+- [Standalone Chromium feasibility](docs/standalone-feasibility.md)
 - [Desktop windows: read-only activity and deny-only review](docs/desktop.md)
 - [MCP client configuration](docs/mcp.md)
 - [Contributor handoff](CLAUDE.md)

@@ -53,7 +53,7 @@ export async function send(type, data = {}) {
 /** Re-render whenever the service worker or another page changes something. */
 export function onChange(render) {
   chrome.storage.onChanged.addListener((changes) => {
-    if (changes.revision || changes.state) render();
+    if (changes.revision || changes.state || changes.links) render();
   });
 }
 

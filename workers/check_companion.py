@@ -21,7 +21,7 @@ EXTENSION = Path(__file__).resolve().parents[1] / "apps" / "companion"
 
 
 class Browser:
-    def __init__(self, playwright, chromium, profile):
+    def __init__(self, playwright, chromium, profile, proxy="127.0.0.1:9"):
         self.profile = str(profile)
         self.requests = []
         self.context = playwright.chromium.launch_persistent_context(
@@ -34,7 +34,7 @@ class Browser:
             args=[
                 f"--load-extension={EXTENSION}",
                 f"--disable-extensions-except={EXTENSION}",
-                "--proxy-server=127.0.0.1:9",
+                f"--proxy-server={proxy}",
             ],
         )
         self.context.set_default_timeout(15000)
@@ -67,13 +67,14 @@ class Browser:
 
 def until(what, check, seconds=15):
     end = time.monotonic() + seconds
+    last = None
     while True:
         try:
             if check():
                 return
-        except Exception:  # the page may be re-rendering
-            pass
-        assert time.monotonic() < end, f"timed out: {what}"
+        except Exception as error:  # the page may be re-rendering
+            last = error
+        assert time.monotonic() < end, f"timed out: {what} ({last!r})"
         time.sleep(0.1)
 
 

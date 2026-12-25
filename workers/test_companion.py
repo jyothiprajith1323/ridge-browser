@@ -65,6 +65,18 @@ class CompanionLauncherTests(unittest.TestCase):
         companion.cleanup(directory)
         self.assertFalse(directory.exists())
 
+    def test_refresh_removes_only_the_script_cache_of_a_stopped_preview(self):
+        directory = companion.create(self.base)
+        default = directory / "profile" / "Default"
+        for name in ("Service Worker", "Local Extension Settings"):
+            (default / name).mkdir(parents=True)
+            (default / name / "file").write_text("x")
+        companion.refresh(directory)
+        self.assertFalse((default / "Service Worker").exists())
+        self.assertTrue((default / "Local Extension Settings" / "file").exists())
+        with self.assertRaises(ValueError):
+            companion.refresh(self.base)
+
     def test_the_first_tab_makes_no_request(self):
         args = companion.command(self.binary, companion.create(self.base))
         self.assertEqual(args[-1], "about:blank")
