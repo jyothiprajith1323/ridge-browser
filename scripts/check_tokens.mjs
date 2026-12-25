@@ -1,6 +1,6 @@
 // Fails when a surface uses a colour that is not a design token, or a token pair loses contrast.
 // No dependencies:  node scripts/check_tokens.mjs
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -40,7 +40,10 @@ const surfaces = [
   "apps/dashboard/style.css",
   "apps/native-shell/src/Ridge.Shell/ShellWindow.xaml",
 ];
-for (const path of surfaces) {
+// The native shell is not on every branch. A surface that is absent is named, never counted.
+const checked = surfaces.filter((path) => existsSync(root + path));
+for (const path of surfaces.filter((p) => !checked.includes(p))) console.log(`not in this checkout: ${path}`);
+for (const path of checked) {
   const text = read(path);
   // In CSS only declarations hold colours; `#add {` is a selector. Innermost braces are declarations.
   const regions = path.endsWith(".css")
@@ -74,4 +77,4 @@ if (failures.length) {
   for (const message of failures) console.log(`FAIL ${message}`);
   process.exit(1);
 }
-console.log(`PASS ${Object.keys(color).length} colour tokens, ${pairs} contrast pairs, ${surfaces.length} surfaces use tokens only`);
+console.log(`PASS ${Object.keys(color).length} colour tokens, ${pairs} contrast pairs, ${checked.length} surfaces use tokens only`);
