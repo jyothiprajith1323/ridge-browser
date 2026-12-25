@@ -17,10 +17,10 @@ Updated 2026-12-24 at the head of `feature/ridge-core-v0.11`.
 | Content cannot change or cover the origin line | PASS (owner's desktop) | Harness rows: origin from source, rapid switching, minimum size |
 | Renderers below the host's integrity | PASS (owner's desktop) | Harness row |
 | Temporary folder removed: close, killed host, two instances | PASS (owner's desktop) | `live-check.ps1` rows, run separately |
-| `live-check.ps1` completes end to end | BLOCKED | Never completed; needs the .NET SDK on a disposable Windows desktop |
+| `live-check.ps1` completes end to end | BLOCKED | Never completed. No disposable Windows desktop exists; Windows Sandbox is prepared ([windows sandbox](windows-sandbox.md)) and needs the owner to enable it |
 | DPI change, screen reader | BLOCKED | Not tried |
 | Screenshots of both tabs and a refusal | PASS (owner's desktop) | `docs/screenshots/native-*.png`; not isolated |
-| Startup, memory, idle CPU against Edge, five runs each | PARTIAL | Recorded before 0.11's startup changes; readiness then measured differently |
+| Startup, memory, idle CPU against Edge, five runs each | PARTIAL | Recorded before 0.11's startup changes. The app now records its own startup milestones and `live-check.ps1 -BaselineExe` compares builds; neither has run on Windows |
 | Owner named for host updates before distribution | BLOCKED | No one named; distribution has not started |
 | Written go/no-go for 0.12 | PASS | No-go, in [native shell](native-shell.md#recommendation-for-012-no-go) |
 
@@ -36,7 +36,7 @@ Updated 2026-12-24 at the head of `feature/ridge-core-v0.11`.
 | MCP Python SDK 1.29.0 | PASS | `scripts/check_mcp.py`, in CI from 0.11 |
 | MCP in an installed coding assistant | NOT ATTEMPTED | Needs an isolated assistant session with synthetic data |
 | Companion permissions are `storage` and `sidePanel` only | PASS | `manifest.test.js` |
-| Companion browser checks | PASS | Four checks under Xvfb in CI; reading-list intermittent hang under investigation |
+| Companion browser checks | PASS | Four checks under Xvfb in CI. Cleanup timeout fixed at its cause (#11); background-tab clicks guarded (transfer 9/9 at three screen sizes under load) |
 | Dashboard browser check | PASS | `workers/check.py`, in CI from 0.11 |
 | Windows review off by default | PASS | `windows-default` list; feature-gated |
 | Graphical approval disabled | PASS | By [decision](approval-decision.md); no code path |

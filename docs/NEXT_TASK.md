@@ -1,5 +1,7 @@
 # Next task
 
+**No disposable Windows desktop exists yet.** The prepared route is Windows Sandbox on the development laptop: see [windows sandbox](windows-sandbox.md) for the owner's approval step, the input builder (`scripts/sandbox/prepare-input.sh`, no SDK needed in the Sandbox) and the exact run. It also measures a build of `a5401cc` in the same rotation when one is supplied. The steps below are the same run on any other disposable desktop.
+
 On a disposable Windows 11 desktop with no real accounts, as a standard user, with the .NET 10 SDK and the WebView2 Runtime 157 or later already installed:
 
 ```powershell
