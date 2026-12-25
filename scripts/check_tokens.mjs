@@ -40,9 +40,14 @@ const surfaces = [
   "apps/dashboard/style.css",
   "apps/native-shell/src/Ridge.Shell/ShellWindow.xaml",
 ];
-// The native shell is not on every branch. A surface that is absent is named, never counted.
+// The native shell is not on every branch. A surface may be absent only when its whole app is
+// (apps/<name>); then it is named and not counted. A missing file inside a present app fails.
 const checked = surfaces.filter((path) => existsSync(root + path));
-for (const path of surfaces.filter((p) => !checked.includes(p))) console.log(`not in this checkout: ${path}`);
+for (const path of surfaces.filter((p) => !checked.includes(p))) {
+  const app = path.split("/").slice(0, 2).join("/");
+  if (existsSync(root + app)) fail(`${path} is missing, but ${app} is here`);
+  else console.log(`not in this checkout: ${path}`);
+}
 for (const path of checked) {
   const text = read(path);
   // In CSS only declarations hold colours; `#add {` is a selector. Innermost braces are declarations.
