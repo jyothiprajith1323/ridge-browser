@@ -4,12 +4,13 @@ use ridge_policy::store::{Grant, JobError, State, Store};
 use rusqlite::Connection;
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicUsize, Ordering},
         mpsc::{self, Receiver},
+        Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -70,10 +71,19 @@ impl Temp {
             .args(extra)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let stdin = child.stdin.take();
+        // Kept so a failing assertion can show why a worker stopped (timings only).
+        let errors = Arc::new(Mutex::new(String::new()));
+        let mut err = child.stderr.take().unwrap();
+        let sink = Arc::clone(&errors);
+        thread::spawn(move || {
+            let mut text = String::new();
+            let _ = err.read_to_string(&mut text);
+            sink.lock().unwrap().push_str(&text);
+        });
         let out = BufReader::new(child.stdout.take().unwrap());
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
@@ -87,6 +97,7 @@ impl Temp {
             child,
             stdin,
             lines,
+            errors,
         }
     }
 }
@@ -101,6 +112,7 @@ struct Worker {
     child: Child,
     stdin: Option<ChildStdin>,
     lines: Receiver<String>,
+    errors: Arc<Mutex<String>>,
 }
 impl Worker {
     fn line(&self) -> Option<String> {
@@ -122,6 +134,11 @@ impl Worker {
     fn kill(&mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
+    }
+    /// The worker's standard error, complete once it has exited.
+    fn errors(&self) -> String {
+        thread::sleep(Duration::from_millis(200));
+        self.errors.lock().unwrap().clone()
     }
 }
 impl Drop for Worker {
@@ -341,7 +358,12 @@ fn heartbeat_protects_a_live_job_and_process_death_is_found_by_lease_expiry() {
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert_eq!(events, ["job.created", "job.running", "job.interrupted"]);
+    assert_eq!(
+        events,
+        ["job.created", "job.running", "job.interrupted"],
+        "worker said: {}",
+        w.errors()
+    );
     // A retry is awaiting approval, never running.
     let mut again = t.worker(id, &["--lease", "2"]);
     assert_eq!(
