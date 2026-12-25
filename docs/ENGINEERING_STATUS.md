@@ -8,7 +8,7 @@ A running log, newest first. Each entry: what was done, on which branch and comm
 
 **Fixed**
 - Cleanup timeout (#11): removal could delete the ownership marker and then fail as Chromium's helper processes still wrote; every later cleanup refused the folder. The marker now goes last and comes back if removal fails. A regression test failed on the old code.
-- Transfer check on CI (run 51714398866): Export was clicked in a background tab and reported outside the viewport. One shared helper brings a tab forward and confirms the control is on screen before clicking, with numbers-only diagnostics. Not reproduced locally on Chromium 159 (CI used 151); 9/9 at three screen sizes under load, and PR #9's CI passed.
+- Transfer check on CI (run 51714398866): Export was clicked in a background tab and reported outside the viewport. One shared helper brings a tab forward and confirms the control is on screen before clicking, with numbers-only diagnostics. Not reproduced locally on Chromium 159 (CI used 151); 9/9 at three screen sizes under load. CI green at the current heads: #9 run 51736044773, #10 run 51736402535, #12 run 51735463942, `main` run 51721251156.
 
 **Prepared, not run**
 - Windows Sandbox route ([windows sandbox](windows-sandbox.md)): read-only inventory found no disposable VM; Sandbox is recommended and needs the owner to enable it. `live-check.ps1 -BinDir` runs prebuilt self-contained builds; an input builder publishes from an exported commit (tested on Linux, 8 minutes, 0.85 GB).

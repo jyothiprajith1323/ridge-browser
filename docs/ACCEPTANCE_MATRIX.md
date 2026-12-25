@@ -2,7 +2,9 @@
 
 One row per gate. PASS needs a test or an observed result you can repeat; BLOCKED says what is missing; PLANNED has no code. The native prototype's security rows, with the event behind each, are in [native shell](native-shell.md#security-matrix) and are summarised here, not copied.
 
-Updated 2026-12-24 at the head of `feature/ridge-core-v0.11`.
+Updated 2026-12-25 at the head of `feature/ridge-core-v0.11`. CI at that head: run 51736044773, all jobs green.
+
+**"PASS (owner's desktop)"** means one non-isolated run on the owner's Windows 11 laptop on 2026-12-20, of the build before the 0.11 stabilization commits (`feaff61` and later). Those rows do not cover the current code, and no row passes in an isolated run yet. The raw log from that run was not kept; the screenshots were.
 
 ## 0.11 gates (from the [specification](native-prototype-v011.md))
 
@@ -36,7 +38,7 @@ Updated 2026-12-24 at the head of `feature/ridge-core-v0.11`.
 | MCP Python SDK 1.29.0 | PASS | `scripts/check_mcp.py`, in CI from 0.11 |
 | MCP in an installed coding assistant | NOT ATTEMPTED | Needs an isolated assistant session with synthetic data |
 | Companion permissions are `storage` and `sidePanel` only | PASS | `manifest.test.js` |
-| Companion browser checks | PASS | Four checks under Xvfb in CI. Cleanup timeout fixed at its cause (#11); background-tab clicks guarded (transfer 9/9 at three screen sizes under load) |
+| Companion browser checks | PASS, with known intermittency | Four checks under Xvfb in CI. The reading-list check has aborted intermittently in the past ([verification](verification.md)). Cleanup timeout fixed at its cause (#11); background-tab clicks guarded (transfer 9/9 at three screen sizes under load) |
 | Dashboard browser check | PASS | `workers/check.py`, in CI from 0.11 |
 | Windows review off by default | PASS | `windows-default` list; feature-gated |
 | Graphical approval disabled | PASS | By [decision](approval-decision.md); no code path |

@@ -28,3 +28,6 @@ Ordered by risk. Each item names where it lives and what would retire it.
 16. Tab 2's control is added visible, over tab 1, until its own engine starts (`ShellWindow.xaml.cs`, `StartViews`), so the first page may wait for both. Creating later tabs hidden needs a per-view rule flag and harness changes. Unmeasured: decide with the startup milestones.
 17. The stale-session sweep walks a leftover profile before the window appears. Free normally, possibly seconds after a crash. Could move after first paint; the lock-then-mark design already allows it.
 18. A self-contained Windows publish cannot use the locked restore (the runtime packs are not in the lock files), so `scripts/sandbox/prepare-input.sh` restores without the lock and records the SDK and executable hashes instead.
+19. `live-check.ps1` detects the fixture by one exact pixel colour (`#17181B`). Colour management or scaling could make it miss; the shell's own surface (`#18181B`) does not match, so a false pass is unlikely.
+20. Companion cleanup: if the process dies between removing the marker and removing the empty folder, that folder is left unrecognised (a narrow window; the folder is empty by then).
+21. #9 carries #11's cleanup fix as separate commits instead of a merge of `main`; the content is identical, so a later merge resolves without conflict.

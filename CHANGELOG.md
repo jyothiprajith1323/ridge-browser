@@ -9,7 +9,14 @@ Developer previews only; nothing here is a release. Each version's details are i
 - `live-check.ps1`: equal milestones for Ridge and Edge, a summary, a baseline build option, and exit 3 for an incomplete matrix.
 - CI runs the dashboard check (repaired) and the MCP Python SDK check.
 - Status, acceptance, debt, roadmap and integration documents.
-- Draft, separate: design tokens, a contrast check, and the tokens applied to all three surfaces ([design system](docs/design-system.md), PR #10).
+- Prepared, not run: a Windows Sandbox route for the live checks (`live-check.ps1 -BinDir`, an input builder, a logon script) and startup milestones written by the app.
+- Draft v0.12 requirements with a gate on live general browsing.
+- Draft, separate: design tokens and a contrast check for the companion and dashboard (PR #12, against `main`), and the native colours (PR #10).
+
+## Merged to main on 2026-12-25
+
+- 0.3 to 0.10 (#1 to #8), with merge commits.
+- Companion cleanup fix (#11): a removal that stopped part way no longer leaves a folder that cleanup refuses as not its own.
 
 ## 0.10
 
