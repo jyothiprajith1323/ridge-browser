@@ -25,3 +25,6 @@ Ordered by risk. Each item names where it lives and what would retire it.
 
 14. A new WebView2 profile is created on every launch, by specification. On a mechanical disk that is likely the largest part of startup and cannot be removed without changing the privacy model. Measure first (see [native shell](native-shell.md#measurements)).
 15. The native prototype is not published ReadyToRun; JIT cost on a cold disk is unmeasured.
+16. Tab 2's control is added visible, over tab 1, until its own engine starts (`ShellWindow.xaml.cs`, `StartViews`), so the first page may wait for both. Creating later tabs hidden needs a per-view rule flag and harness changes. Unmeasured: decide with the startup milestones.
+17. The stale-session sweep walks a leftover profile before the window appears. Free normally, possibly seconds after a crash. Could move after first paint; the lock-then-mark design already allows it.
+18. A self-contained Windows publish cannot use the locked restore (the runtime packs are not in the lock files), so `scripts/sandbox/prepare-input.sh` restores without the lock and records the SDK and executable hashes instead.

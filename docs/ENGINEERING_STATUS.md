@@ -2,6 +2,21 @@
 
 A running log, newest first. Each entry: what was done, on which branch and commit, what was verified, what is blocked, and what to do next. Summaries live in [project status](PROJECT_STATUS.md) and the [acceptance matrix](ACCEPTANCE_MATRIX.md).
 
+## 2026-12-25: integration, CI fixes, Windows Sandbox preparation
+
+**Integration.** With the owner's approval, #1 to #8 were merged into `main` bottom-up with merge commits, then #11 (the cleanup fix). `main` is 0.10 plus that fix, CI green. #9 (0.11) is retargeted to `main`, still a draft. The companion and dashboard design work was split from #10 into #12 against `main`; #10 merges #12 and keeps the native colours.
+
+**Fixed**
+- Cleanup timeout (#11): removal could delete the ownership marker and then fail as Chromium's helper processes still wrote; every later cleanup refused the folder. The marker now goes last and comes back if removal fails. A regression test failed on the old code.
+- Transfer check on CI (run 51714398866): Export was clicked in a background tab and reported outside the viewport. One shared helper brings a tab forward and confirms the control is on screen before clicking, with numbers-only diagnostics. Not reproduced locally on Chromium 159 (CI used 151); 9/9 at three screen sizes under load, and PR #9's CI passed.
+
+**Prepared, not run**
+- Windows Sandbox route ([windows sandbox](windows-sandbox.md)): read-only inventory found no disposable VM; Sandbox is recommended and needs the owner to enable it. `live-check.ps1 -BinDir` runs prebuilt self-contained builds; an input builder publishes from an exported commit (tested on Linux, 8 minutes, 0.85 GB).
+- Startup milestones written by the app (fixed names, milliseconds) and collected per measured row.
+- [v0.12 requirements](V0_12_REQUIREMENTS.md), a draft with a gate: no live general browsing until every 0.11 native row passes in an isolated run.
+
+**Startup hypotheses, unmeasured** (from reading the code): tab 2's control is added visible over tab 1 until its own engine starts, so the first page may wait for both; a fresh on-disk profile with every step in series; WebView2's managed code is not precompiled; the stale-session sweep runs before the window. Each needs the new milestones on Windows before anything is changed.
+
 ## 2026-12-24: audit, 0.11 stabilization, design system
 
 **Branches.** `feature/ridge-core-v0.11` (draft PR #9) carries the stabilization. `feature/ridge-design-system`, stacked on it, carries the design tokens. Nothing is merged; no history was rewritten.
