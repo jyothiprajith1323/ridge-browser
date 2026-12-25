@@ -996,9 +996,13 @@ fn worker(mut store: Store, session: &str, id: i64, lease_ms: i64, hold: bool) -
             }
         }
     });
+    // Renew on a fixed schedule from the last renewal. Waiting a full tick after each message or
+    // after each renewal finished let input lines, or slow renewals, push the next renewal back.
     let tick = std::time::Duration::from_millis((lease_ms / 4).max(100) as u64);
+    let mut renewed = std::time::Instant::now();
     loop {
-        match rx.recv_timeout(tick) {
+        let wait = tick.saturating_sub(renewed.elapsed());
+        match rx.recv_timeout(wait) {
             Ok(cmd) if cmd == "complete" || cmd == "fail" => {
                 let to = if cmd == "complete" {
                     State::Completed
@@ -1011,13 +1015,21 @@ fn worker(mut store: Store, session: &str, id: i64, lease_ms: i64, hold: bool) -
             }
             Ok(_) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                let started = std::time::Instant::now();
+                let since = started.duration_since(renewed);
                 lease = match store.heartbeat(session, &lease, lease_ms) {
                     Ok(next) => next,
                     Err(e) => {
-                        eprintln!("Authority lost: {e}");
+                        // Timings only, so a failure on a slow machine can be told from a bug.
+                        eprintln!(
+                            "Authority lost: {e} (renewal started {} ms after the last, took {} ms, lease {lease_ms} ms)",
+                            since.as_millis(),
+                            started.elapsed().as_millis()
+                        );
                         std::process::exit(3)
                     }
-                }
+                };
+                renewed = started;
             }
             Err(_) => {
                 store.finish(session, &lease, State::Interrupted)?;
