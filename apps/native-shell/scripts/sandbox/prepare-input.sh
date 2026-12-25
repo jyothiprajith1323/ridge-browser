@@ -29,6 +29,7 @@ mkdir -p "$out/pwsh" "$out/webview2"
   echo "commit $(git -C "$repo" rev-parse "$commit")"
   echo "sdk $(dotnet --version)"
   echo "publish: Release, win-x64, self-contained, restore without lock file"
-  (cd "$out/bin" && find . -name '*.exe' -type f | sort | xargs sha256sum)
+  # The .exe files are the same native launcher in every build; the code is in the Ridge DLLs.
+  (cd "$out/bin" && sha256sum */Ridge.*.dll)
 } > "$out/SOURCE.txt"
 echo "prepared $out"
