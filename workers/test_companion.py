@@ -48,7 +48,6 @@ class CompanionLauncherTests(unittest.TestCase):
         companion.cleanup(directory)
         self.assertFalse(directory.exists())
 
-    @unittest.skipIf(os.name == "nt", "POSIX lock is a symlink naming host and process")
     def test_cleanup_interrupted_part_way_can_be_finished(self):
         # A browser's child processes can still be writing for a moment after it exits, so a
         # removal may stop part way. The directory must still be recognised as ours afterwards.
@@ -75,6 +74,7 @@ class CompanionLauncherTests(unittest.TestCase):
         companion.cleanup(directory)  # must not refuse it as a stranger's directory
         self.assertFalse(directory.exists())
 
+    @unittest.skipIf(os.name == "nt", "POSIX lock is a symlink naming host and process")
     def test_cleanup_refuses_a_running_preview_but_not_a_crashed_one(self):
         directory = companion.create(self.base)
         (directory / "profile").mkdir()
