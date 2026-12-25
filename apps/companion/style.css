@@ -43,49 +43,52 @@ button:hover:not(:disabled) { border-color: var(--muted); background: var(--hove
 button:disabled { opacity: 0.45; cursor: default; }
 :focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 input, textarea, select { border-color: var(--field); }
-input, select { padding: 8px 10px; width: 100%; min-width: 0; }
+input, select { padding: 8px 12px; width: 100%; min-width: 0; }
+::placeholder { color: var(--muted); opacity: 1; }
 textarea { width: 100%; min-height: 110px; padding: 10px; resize: vertical; background: var(--surface); }
-.switcher { display: flex; flex-wrap: wrap; gap: 6px; }
+.switcher { display: flex; flex-wrap: wrap; gap: 8px; }
 .switcher button { flex: 1 1 5.5em; text-align: center; }
 /* Active and selected states are off-white. Red means a mark, a refusal or a problem. */
 .switcher button[aria-pressed="true"] { border-color: var(--text); box-shadow: inset 0 -2px 0 var(--text); font-weight: 600; }
 .item { flex: 1; width: 100%; min-width: 0; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 [hidden] { display: none !important; }
-.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 footer { color: var(--muted); font-size: 12px; }
 .empty { color: var(--muted); padding: 6px 2px; }
 
-body.panel { display: flex; flex-direction: column; gap: 14px; padding: 14px; min-height: 100vh; }
+body.panel { display: flex; flex-direction: column; gap: 16px; padding: 16px; min-height: 100vh; }
 .panel main, .panel section { display: flex; flex-direction: column; gap: 8px; }
-.panel main { gap: 20px; flex: 1; }
+.panel main { gap: 24px; flex: 1; }
 #tabs li, #pages li { display: flex; gap: 4px; margin-bottom: 4px; }
 .panel li.active .item { border-left: 3px solid var(--text); background: var(--hover); }
 .panel .close { padding: 6px 10px; }
 .quiet { background: transparent; }
 
-body.home { min-height: 100vh; display: flex; flex-direction: column; gap: 28px; padding: 28px clamp(16px, 5vw, 64px); }
+body.home { min-height: 100vh; display: flex; flex-direction: column; gap: 32px; padding: 32px clamp(16px, 5vw, 64px); }
+/* The header lines up with the content column. */
+.home header { width: 100%; max-width: 920px; margin: 0 auto; }
 .home svg { height: 34px; }
-.home main { width: 100%; max-width: 920px; margin: 0 auto; flex: 1; display: flex; flex-direction: column; gap: 18px; }
+.home main { width: 100%; max-width: 920px; margin: 0 auto; flex: 1; display: flex; flex-direction: column; gap: 16px; }
 .home footer { text-align: center; }
 #q { width: 100%; padding: 14px 16px; font-size: 16px; background: var(--surface); }
-#results li { display: flex; flex-direction: column; padding: 10px 14px; border-radius: var(--radius-control); cursor: pointer; }
+#results li { display: flex; flex-direction: column; padding: 12px 16px; border-radius: var(--radius-control); cursor: pointer; }
 #results li[aria-selected="true"] { background: var(--raised); box-shadow: inset 3px 0 0 var(--text); }
 #results span, .card span { color: var(--muted); font-size: 13px; }
 .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 .columns section { display: flex; flex-direction: column; gap: 10px; }
-.card { display: flex; flex-direction: column; padding: 12px 14px; margin-bottom: 8px; background: var(--surface); }
+.card { display: flex; flex-direction: column; padding: 12px 16px; margin-bottom: 8px; background: var(--surface); }
 .home textarea { min-height: 200px; }
 
 .reading { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.add-form { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.add-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
 .add-form label { color: var(--muted); font-size: 12px; }
 .add-form .actions { margin-top: 4px; }
-.primary { border-color: var(--red); font-weight: 600; }
+.primary { border-color: var(--text); font-weight: 600; }
 .preview-list { max-height: 16em; overflow-y: auto; }
 .preview-list li { margin-bottom: 4px; }
-.links li { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
-.links .actions button { padding: 4px 9px; font-size: 13px; }
+.links li { display: flex; flex-direction: column; gap: 4px; padding: 12px; margin-bottom: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); }
+.links .actions button { padding: 4px 8px; font-size: 13px; background: transparent; }
 .links li.empty { background: none; border: 0; padding: 6px 2px; margin: 0; }
 /* A host is never cut off: the end of it is what says who it belongs to. */
 .host { direction: ltr; unicode-bidi: isolate; overflow-wrap: anywhere; font-family: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace; }
@@ -103,3 +106,5 @@ body.doc { max-width: 640px; margin: 0 auto; padding: 40px 24px; }
 @media (max-width: 260px) { body.panel { padding: 8px; } button { padding-inline: 8px; } .links li, .add-form { padding: 8px; } }
 @media (max-width: 640px) { .columns { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+/* The host says who a page belongs to, so it stays full contrast, but lighter than the name. */
+.links .host { font-weight: 400; font-size: 13px; }

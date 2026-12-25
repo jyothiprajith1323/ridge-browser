@@ -1,6 +1,6 @@
 # Ridge design system
 
-Ridge looks like an instrument: near-black surfaces, off-white text, one red, dot-matrix lettering and nothing decorative that costs time or attention. This page is the reference; [`design/tokens.json`](../design/tokens.json) holds the values, and `node scripts/check_tokens.mjs` fails CI when a surface uses a colour that is not a token or a token pair loses contrast.
+Ridge looks like an instrument: near-black surfaces, off-white text, one red, dot-matrix lettering and nothing decorative that costs time or attention. This page is the reference; [`design/tokens.json`](../design/tokens.json) holds the values, and `node scripts/check_tokens.mjs` fails CI when a token pair loses contrast or when one of three files uses a colour that is not a token: the companion and dashboard stylesheets and the native shell's XAML. It does not see inline styles in HTML, the dashboard's illustration (`ridge.svg`), the native fixture pages or colours written in C#.
 
 Applied in 0.11 to the [dashboard](../apps/dashboard), the [companion](../apps/companion) and the [native shell](native-shell.md) (colours only; the native shell has not been run since).
 
@@ -58,7 +58,7 @@ Every token pair used for text meets 4.5:1 and every non-text indicator 3:1; the
 
 ## Screenshots
 
-Real renders of the application's pages with synthetic data, Chrome for Testing 159 under Xvfb, before and after this pass. The capture used a throwaway script (TypeScript on bun with `playwright-core`), not kept in the repository.
+Real renders of the application's pages with synthetic data, Chrome for Testing 159 under Xvfb, before and after this pass. The capture used a throwaway script (TypeScript on bun with `playwright-core`), not kept in the repository. Each size and scale had its own browser context with that viewport and device scale factor, and the script checked every image's pixel size against its label. An earlier capture did not apply its sizes and scales; an independent review caught that, and those images were replaced.
 
 | Before | After |
 |---|---|
@@ -66,7 +66,7 @@ Real renders of the application's pages with synthetic data, Chrome for Testing 
 | ![Before: dashboard](screenshots/design/before-dashboard-1366x768.png) | ![After: dashboard](screenshots/design/after-dashboard-1366x768.png) |
 | ![Before: sidebar](screenshots/design/before-sidebar-360x768.png) | ![After: sidebar](screenshots/design/after-sidebar-360x768.png) |
 
-Also: [the sidebar at 160 px](screenshots/design/after-sidebar-160x768.png) and [the new tab at 200 %](screenshots/design/after-newtab-1366x768-200pct.png). The native shell's [screenshots](native-shell.md) predate this pass.
+Also: [the sidebar at 160 px](screenshots/design/after-sidebar-160x768.png), [the new tab at 1920 × 1080](screenshots/design/after-newtab-1920x1080.png), [the new tab at 200 %](screenshots/design/after-newtab-1366x768-200pct.png) (2732 × 1536 pixels) and [the dashboard at 150 %](screenshots/design/after-dashboard-1366x768-150pct.png). Keyboard focus is not shown in any of them. The native shell's [screenshots](native-shell.md) predate this pass.
 
 ## Target browser layout: a plan, not a feature
 
