@@ -103,7 +103,24 @@ def cleanup(directory):
     directory = owned(directory)
     if running(directory / "profile"):
         raise ValueError("the preview browser still seems to be running")
-    shutil.rmtree(directory)
+    # The marker goes last, and comes back if the directory cannot be removed: a browser's child
+    # processes can still write for a moment after it exits, and a removal that stops part way
+    # must leave a directory that a later cleanup still recognises as its own.
+    marker = directory / MARKER
+    for entry in directory.iterdir():
+        if entry.name == MARKER:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    text = marker.read_text()
+    marker.unlink()
+    try:
+        directory.rmdir()
+    except OSError:
+        marker.write_text(text)
+        raise
 
 
 def main(argv=None):
