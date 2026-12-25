@@ -24,3 +24,34 @@ The Playwright Chromium download returned 403 in this environment. The working h
 ## 0.3 storage preview
 
 Local Linux verification passed 23 Rust checks in each of debug and release, formatting, strict Clippy, three Python launcher tests, the independent MCP SDK check, and the documented storage command sequence. The eight new storage tests cover scoped labels, no-clobber behavior, snapshot restore, rollback of an uncommitted transaction, corrupt and future stores, content redaction, retention with separate sessions, and unexpected schema objects. This does not simulate power loss or authenticate an agent. The dashboard and graphical launcher are unchanged.
+
+# 0.3 baseline re-run
+
+WSL2 Ubuntu (IronKV), Linux 6.18 x86-64, Rust 1.100.1, Python 3.14.4, Node 24.24.0, 4 cores, builds limited to two jobs.
+
+| Check | Observed |
+|---|---|
+| Rust, debug and release | 23 tests each: the earlier 15 plus 8 storage tests. fmt, Clippy with warnings denied, and the demo passed |
+| Python launcher tests, `node --check` | 3 tests passed. Dashboard script syntax OK |
+| scripts/check_mcp.py | Passed with mcp 1.29.0 (pinned in scripts/requirements.txt). mcp 2.4.0 renames `protocolVersion` and the script fails on it. Porting the script is outstanding |
+| Headless check | Passed with Playwright 1.62.0 and Chrome for Testing headless shell 160.0.8195.19, supplied with --chromium. Playwright's expected build (1234) is not in the local cache |
+| Graphical launch, extension, assistant adapter | Not yet run |
+
+# 0.4 job recovery verification
+
+Same platform as the baseline above (Linux 6.18 x86-64 on WSL2, Rust 1.100.1, Python 3.14.4, Node 24.24.0, builds with two jobs).
+
+| Check | Observed |
+|---|---|
+| Rust tests, debug and release | 45 in each mode: 3 library and unit, 14 jobs, 6 migration, 8 policy, 4 stdio, 8 storage, 2 compile-fail. fmt, Clippy with warnings denied, release build and demo passed |
+| Process termination | A child worker is killed. Its job stays running until the lease lapses, then reconcile marks it interrupted once, and a second reconcile changes nothing |
+| Live job protection | Repeated reconcile across more than one lease period leaves a heartbeating job running |
+| Simultaneous launches | Six workers start on one job. Exactly one claims it and the rest exit with an error. One running event |
+| Concurrent readers | Six threads, eight status reads each, run during worker writes with no failure |
+| Fencing | Stale, duplicate, wrong-job, expired and cancelled authority is rejected. Retry lands in awaiting_approval |
+| Migration | Dry run leaves the file byte-identical. Real run makes a verified backup first. Foreign, modified, damaged, future and existing-backup cases change nothing. Injected failure after each step rolls back |
+| Redaction | Owner token never printed. Database bytes hold neither the test path nor URL text. Only fixed event names exist |
+| scripts/check_mcp.py (mcp 1.29.0), launcher tests, headless Chromium 160.0.8195.19, node --check | Passed. MCP tool list unchanged |
+| Graphical launch, extension new-tab, installed coding assistant | Not run. Blocked: no graphical session was set up here |
+
+Timing-based tests use leases of 100 ms to 5 s and bounded waits of 15 to 20 seconds. A heavily loaded runner could still produce a false expiry. Windows results come from CI, not from this run.

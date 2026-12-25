@@ -1,12 +1,19 @@
 #![forbid(unsafe_code)]
 mod mcp;
-mod store;
+use ridge_policy::store;
 use ridge_policy::{Broker, Error::*, Resource::*, Role::*};
 fn main() {
     match std::env::args().skip(1).collect::<Vec<_>>().as_slice() {
         [cmd, db, args @ ..] if cmd == "store" => {
             if let Err(e) = store::run(db.as_ref(), args) {
                 eprintln!("Storage error: {e}");
+                std::process::exit(1)
+            }
+            return;
+        }
+        [cmd, db, args @ ..] if cmd == "job" => {
+            if let Err(e) = store::run_job(db.as_ref(), args) {
+                eprintln!("Job error: {e}");
                 std::process::exit(1)
             }
             return;
@@ -40,7 +47,7 @@ fn main() {
         [] => {}
         [cmd] if cmd == "demo" => {}
         _ => {
-            eprintln!("usage: ridge demo | mcp [--audit DB] | store DB COMMAND");
+            eprintln!("usage: ridge demo | mcp [--audit DB] | store DB COMMAND | job DB COMMAND");
             std::process::exit(2)
         }
     }

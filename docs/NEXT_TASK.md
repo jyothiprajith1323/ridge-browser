@@ -1,3 +1,3 @@
 # Next task
 
-Use synthetic jobs to prototype restart reconciliation. Model interrupted jobs separately from active ones. Never revive an approval after restart. Add deterministic tests for process termination, duplicate launches, unexpected schema versions and concurrent readers. Specify how the eventual trusted reviewer identifies participants before enabling IPC. Keep the MCP tool list unchanged until that review.
+Build the trusted reviewer as a separate local process that follows the identity design in docs/storage.md. Start with a synthetic, in-memory approval service reachable only over an owner-only local endpoint, with deterministic tests for peer identification, exact-operation binding, single use, expiry and voiding on fence change. Add stale-attempt audit events and job retention. Port scripts/check_mcp.py to mcp 2.x. Run the graphical launcher and extension checks in an isolated session. Keep the MCP tool list unchanged until that review.
