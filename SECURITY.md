@@ -1,4 +1,4 @@
-# Security status • 0.2 developer preview
+# Security status • 0.6 developer preview
 
 **Only exercise the preview with synthetic data.** This is a development prototype, not a supported browser distribution. No real accounts, production sites, company data, payment flows, vaults or saved credentials. Do not set it as the default browser.
 
@@ -30,3 +30,11 @@ Job state and its events live in the local database, which is neither encrypted 
 ## 0.5 local review
 
 Review authenticates a launched worker by uid, pid and an HMAC over a per-session secret, binds each decision to the exact job, owner digest, fence, revision, operation, payload digest, policy and expiry, and keeps approvals in memory only. It runs only on Linux. It does not protect against another process of the same user: ptrace, memory reads, the shared terminal and direct database edits are all out of scope. The database is not authenticated. The reviewed path is isolated from the v0.4 legacy simulations, and the MCP tools cannot reach it. Do not treat this as a production approval system. See [review](docs/review.md).
+
+## 0.6 reviewer-owned storage and worker isolation
+
+The worker no longer receives a database path. The reviewer owns the store and the job lease and performs every transition, so a worker can only ask for the narrow operations in [review](docs/review.md). On Linux the worker also leaves the controlling terminal (new session), becomes non-dumpable, and runs under a Landlock filesystem ruleset that denies the database, its sidecars and the terminal, plus a TCP deny where the kernel supports it. These are checked by tests with a disposable database. If a required rule cannot be applied, the worker exits and the review fails.
+
+Windows has a candidate reviewer over a local named pipe (first instance only, remote clients rejected, protected single-user ACL read back and checked, client process id, token user and logon session verified against a retained handle of the launched child). It is compiled only with the `windows-review` Cargo feature, which CI enables to run real child processes. The normal binary still refuses `review` on Windows. **Windows does not restrict the worker's file or network access**: only a missing console, a private stdin pipe and no database path by construction.
+
+Still not covered: a hostile same-user process on Windows, direct edits to the unauthenticated database file (including rollback to an older copy), memory disclosure, a compromised reviewer terminal and kernel bugs. Review is not a production approval system.
