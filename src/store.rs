@@ -6,15 +6,48 @@ use std::{fs::OpenOptions, path::Path};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const APP_ID: i64 = 0x52494447; // RIDG
-pub const SCHEMA: i64 = 2;
+pub const SCHEMA: i64 = 3;
 const V1: &str = concat!(
     include_str!("sql/workspace.sql"),
     include_str!("sql/v1_audit.sql")
 );
-const V2: &str = concat!(
+macro_rules! v2_new {
+    () => {
+        concat!(
+            include_str!("sql/audit_v2.sql"),
+            include_str!("sql/job.sql"),
+            include_str!("sql/delete_v2.sql")
+        )
+    };
+}
+macro_rules! v3_new {
+    () => {
+        concat!(
+            include_str!("sql/audit_v3.sql"),
+            include_str!("sql/delete_v3.sql")
+        )
+    };
+}
+const V2: &str = concat!(include_str!("sql/workspace.sql"), v2_new!());
+const V3: &str = concat!(
     include_str!("sql/workspace.sql"),
-    include_str!("sql/v2.sql")
+    include_str!("sql/audit_v3.sql"),
+    include_str!("sql/job.sql"),
+    include_str!("sql/delete_v3.sql")
 );
+/// Ordered SQL batches for each upgrade. Each runs inside the caller's transaction.
+const STEPS_1_2: [&str; 4] = [
+    include_str!("sql/migrate_1_2.sql"),
+    v2_new!(),
+    include_str!("sql/migrate_1_2_copy.sql"),
+    "PRAGMA user_version=2;",
+];
+const STEPS_2_3: [&str; 4] = [
+    include_str!("sql/migrate_2_3.sql"),
+    v3_new!(),
+    include_str!("sql/migrate_2_3_copy.sql"),
+    "PRAGMA user_version=3;",
+];
 const NOW_MS: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
 pub struct Store {
     db: Connection,
@@ -93,7 +126,7 @@ impl Store {
         reserve(path)?;
         let mut db = connect(path)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute_batch(V2)?;
+        tx.execute_batch(V3)?;
         tx.pragma_update(None, "application_id", APP_ID)?;
         tx.pragma_update(None, "user_version", SCHEMA)?;
         tx.commit()?;
@@ -226,7 +259,11 @@ fn validate(db: &Connection, version: i64) -> Result<()> {
         return Err("database integrity check failed".into());
     }
     let reference = Connection::open_in_memory()?;
-    reference.execute_batch(if version == 1 { V1 } else { V2 })?;
+    reference.execute_batch(match version {
+        1 => V1,
+        2 => V2,
+        _ => V3,
+    })?;
     if definitions(&reference)? != definitions(db)? {
         return Err("unexpected database schema".into());
     }
@@ -237,30 +274,46 @@ fn count(db: &Connection, table: &str) -> Result<i64> {
     Ok(db.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))?)
 }
 
-/// Run the v1 to v2 steps. `fault` aborts after that many steps, for rollback tests.
-fn upgrade(db: &Connection, fault: Option<usize>) -> Result<()> {
-    let steps: [&dyn Fn() -> Result<()>; 4] = [
-        &|| Ok(db.execute_batch(include_str!("sql/migrate_1_2.sql"))?),
-        &|| Ok(db.execute_batch(include_str!("sql/v2.sql"))?),
-        &|| Ok(db.execute_batch(include_str!("sql/migrate_1_2_copy.sql"))?),
-        &|| Ok(db.pragma_update(None, "user_version", 2)?),
-    ];
-    for (n, step) in steps.iter().enumerate() {
-        step()?;
-        if fault == Some(n + 1) {
+/// Run the upgrade batches from `version` to the next one. `done` counts steps already run across
+/// the whole chain, so `fault` can abort at any point for rollback tests.
+fn upgrade(db: &Connection, version: i64, done: &mut usize, fault: Option<usize>) -> Result<()> {
+    let steps = if version == 1 { STEPS_1_2 } else { STEPS_2_3 };
+    for step in steps {
+        db.execute_batch(step)?;
+        *done += 1;
+        if fault == Some(*done) {
             return Err("injected migration failure".into());
         }
     }
     Ok(())
 }
 
+/// Migrate step by step to the current schema inside one transaction. Returns the row counts.
 fn migrate_checked(db: &mut Connection, fault: Option<usize>) -> Result<(i64, i64)> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    validate(&tx, 1)?;
+    let mut version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    validate(&tx, version)?;
+    if version == SCHEMA {
+        return Err("already at the current schema".into());
+    }
     let (workspaces, events) = (count(&tx, "workspace")?, count(&tx, "audit")?);
-    upgrade(&tx, fault)?;
-    validate(&tx, 2)?;
-    if count(&tx, "workspace")? != workspaces || count(&tx, "audit")? != events {
+    let start = version;
+    let jobs = if start >= 2 { count(&tx, "job")? } else { 0 };
+    let mut done = 0;
+    while version < SCHEMA {
+        upgrade(&tx, version, &mut done, fault)?;
+        version += 1;
+        validate(&tx, version)?;
+    }
+    let jobs_after = if jobs > 0 || count(&tx, "job")? > 0 {
+        count(&tx, "job")?
+    } else {
+        0
+    };
+    if count(&tx, "workspace")? != workspaces
+        || count(&tx, "audit")? != events
+        || jobs_after != jobs
+    {
         return Err("row counts changed during migration".into());
     }
     tx.commit()?;
@@ -274,7 +327,8 @@ pub fn migrate(path: &Path, target: &str) -> Result<()> {
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )?;
-        validate(&source, 1)?;
+        let found: i64 = source.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        validate(&source, found)?;
         let mut copy = Connection::open_in_memory()?;
         rusqlite::backup::Backup::new(&source, &mut copy)?.run_to_completion(
             128,
@@ -282,11 +336,15 @@ pub fn migrate(path: &Path, target: &str) -> Result<()> {
             None,
         )?;
         let (w, e) = migrate_checked(&mut copy, None)?;
-        println!("Dry run OK: {w} workspaces and {e} events would move to schema 2. Nothing was changed.");
+        println!("Dry run OK: {w} workspaces and {e} events would move to schema 3. Nothing was changed.");
         return Ok(());
     }
     let mut db = connect(path)?;
-    validate(&db, 1)?;
+    let found: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    validate(&db, found)?;
+    if found == SCHEMA {
+        return Err("already at the current schema".into());
+    }
     let backup = Path::new(target);
     reserve(backup)?;
     let mut output = connect(backup)?;
@@ -295,11 +353,11 @@ pub fn migrate(path: &Path, target: &str) -> Result<()> {
         std::time::Duration::from_millis(10),
         None,
     )?;
-    validate(&output, 1)?;
+    validate(&output, found)?;
     drop(output);
     let (w, e) = migrate_checked(&mut db, None)?;
     println!(
-        "Migrated to schema 2: {w} workspaces and {e} events. Backup verified at the given path."
+        "Migrated to schema 3: {w} workspaces and {e} events. Backup verified at the given path."
     );
     Ok(())
 }
@@ -419,13 +477,43 @@ pub struct Lease {
     pub fence: i64,
     pub revision: i64,
 }
-/// Marks a decision by the in-process synthetic reviewer. Not persisted and not serializable.
-/// A trusted reviewer service must replace this and bind identity, operation and payload.
-pub struct Grant(());
-impl Grant {
-    pub fn synthetic() -> Self {
-        Self(())
+impl Lease {
+    /// SHA-256 of the owner token. Lets a reviewer bind to this claim without learning the token.
+    pub fn owner_digest(&self) -> [u8; 32] {
+        owner_digest(&self.owner)
     }
+    /// Follow the revision after a transition the reviewer made on this job's behalf.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only the Linux reviewer calls this
+    pub(crate) fn adopt_revision(&mut self, revision: i64) {
+        self.revision = revision;
+    }
+}
+/// LEGACY v0.4 simulations. Nothing here involves a human, an authenticated peer or a binding.
+/// The reviewed path (`crate::review`) never touches this module.
+pub mod legacy {
+    /// Stands for a simulated in-process decision. Not persisted, not serializable, not a review.
+    pub struct Grant(());
+    impl Grant {
+        pub fn synthetic() -> Self {
+            Self(())
+        }
+    }
+}
+pub use legacy::Grant;
+
+/// What the reviewer can see about a job. The owner appears only as a digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    pub state: State,
+    pub fence: i64,
+    pub revision: i64,
+    pub owner: Option<[u8; 32]>,
+    pub lease_live: bool,
+}
+
+pub fn owner_digest(owner: &str) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(owner.as_bytes()).into()
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobRow {
@@ -463,7 +551,7 @@ impl Store {
     }
     /// Take ownership. Queued becomes running. Interrupted becomes awaiting_approval,
     /// so a retry needs fresh review. A live or lapsed-but-unreconciled owner blocks the claim.
-    pub fn claim(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+    fn claim_inner(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -499,7 +587,7 @@ impl Store {
         })
     }
     /// Move a held job. Fails with Stale if anything about the caller's authority changed.
-    fn step(
+    fn step_inner(
         &mut self,
         session: &str,
         lease: &Lease,
@@ -545,6 +633,169 @@ impl Store {
             ..lease.clone()
         })
     }
+    /// Best-effort, content-free record of a refused attempt. A failed audit write never
+    /// changes the refusal the caller sees. Volume is bounded by the audit retention caps.
+    fn refused(&mut self, session: &str, id: i64, err: &JobError) {
+        let event = match err {
+            JobError::Stale => "job.stale",
+            JobError::Illegal | JobError::Owned | JobError::NeedsReconcile => "job.refused",
+            _ => return,
+        };
+        let _ = self.note(session, Some(id), event);
+    }
+    fn audited<T>(&mut self, session: &str, id: i64, result: JobResult<T>) -> JobResult<T> {
+        if let Err(e) = &result {
+            self.refused(session, id, e);
+        }
+        result
+    }
+    pub fn claim(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+        let r = self.claim_inner(session, id, lease_ms);
+        self.audited(session, id, r)
+    }
+    pub fn claim_awaiting(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+        let r = self.claim_awaiting_inner(session, id, lease_ms);
+        self.audited(session, id, r)
+    }
+    pub fn cancel(&mut self, session: &str, id: i64) -> JobResult<()> {
+        let r = self.cancel_inner(session, id);
+        self.audited(session, id, r)
+    }
+    fn step(
+        &mut self,
+        session: &str,
+        lease: &Lease,
+        to: State,
+        extend_ms: Option<i64>,
+    ) -> JobResult<Lease> {
+        let r = self.step_inner(session, lease, to, extend_ms);
+        self.audited(session, lease.job, r)
+    }
+
+    /// Reviewed claim. The job never commits a running state: queued goes through running to
+    /// awaiting_approval inside one transaction, and interrupted lands there directly. Only
+    /// `approve_resume` can move it on.
+    fn claim_awaiting_inner(&mut self, session: &str, id: i64, lease_ms: i64) -> JobResult<Lease> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (state, revision, fence, live): (String, i64, i64, bool) = tx
+            .query_row(
+                &format!("SELECT state,revision,fence,coalesce(lease_ms > {NOW_MS}, 0) FROM job WHERE id=?1"),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => JobError::Missing,
+                other => other.into(),
+            })?;
+        let hops = match State::parse(&state) {
+            Some(State::Queued) => 2,
+            Some(State::Interrupted) => 1,
+            Some(State::Running | State::AwaitingApproval) if live => return Err(JobError::Owned),
+            Some(State::Running | State::AwaitingApproval) => return Err(JobError::NeedsReconcile),
+            _ => return Err(JobError::Illegal),
+        };
+        let owner: String = tx.query_row("SELECT lower(hex(randomblob(16)))", [], |r| r.get(0))?;
+        let mut revision_now = revision;
+        if hops == 2 {
+            tx.execute(
+                &format!("UPDATE job SET state='running', owner=?1, fence=fence+1, revision=revision+1, lease_ms={NOW_MS}+?2, updated=unixepoch() WHERE id=?3 AND revision=?4"),
+                params![owner, lease_ms, id, revision],
+            )?;
+            revision_now += 1;
+        }
+        let from_interrupted = hops == 1;
+        tx.execute(
+            &format!("UPDATE job SET state='awaiting_approval', owner=?1, fence=CASE WHEN ?5 THEN fence+1 ELSE fence END, revision=revision+1, lease_ms={NOW_MS}+?2, updated=unixepoch() WHERE id=?3 AND revision=?4"),
+            params![owner, lease_ms, id, revision_now, from_interrupted],
+        )?;
+        Self::wrap(Self::job_event(&tx, session, id, State::AwaitingApproval))?;
+        tx.commit()?;
+        Ok(Lease {
+            job: id,
+            owner,
+            fence: fence + 1,
+            revision: revision_now + 1,
+        })
+    }
+    /// Read-only view for the reviewer. Never exposes the owner token.
+    pub fn snapshot(&self, id: i64) -> JobResult<Snapshot> {
+        let (state, fence, revision, owner, live): (String, i64, i64, Option<String>, bool) = self
+            .db
+            .query_row(
+                &format!("SELECT state,fence,revision,owner,coalesce(lease_ms > {NOW_MS}, 0) FROM job WHERE id=?1"),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => JobError::Missing,
+                other => other.into(),
+            })?;
+        Ok(Snapshot {
+            state: State::parse(&state).unwrap_or(State::Failed),
+            fence,
+            revision,
+            owner: owner.as_deref().map(owner_digest),
+            lease_live: live,
+        })
+    }
+    /// The only reviewed route into running. One immediate transaction revalidates state, owner
+    /// digest, fence, revision and a live lease, then moves the job and records both events.
+    /// Any mismatch is `Stale` and changes nothing. Returns the new revision.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))] // only the Linux reviewer calls this
+    pub(crate) fn approve_resume(
+        &mut self,
+        session: &str,
+        id: i64,
+        fence: i64,
+        revision: i64,
+        owner: [u8; 32],
+    ) -> JobResult<i64> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let row: Option<(String, i64, i64, Option<String>, bool)> = tx
+            .query_row(
+                &format!("SELECT state,fence,revision,owner,coalesce(lease_ms > {NOW_MS}, 0) FROM job WHERE id=?1"),
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .ok();
+        let Some((state, f, r, current, live)) = row else {
+            return Err(JobError::Missing);
+        };
+        let valid = state == State::AwaitingApproval.label()
+            && f == fence
+            && r == revision
+            && live
+            && current.as_deref().map(owner_digest) == Some(owner);
+        if !valid {
+            return Err(JobError::Stale);
+        }
+        tx.execute(
+            "UPDATE job SET state='running', revision=revision+1, updated=unixepoch() WHERE id=?1 AND revision=?2",
+            params![id, revision],
+        )?;
+        Self::wrap(append(&tx, session, Some(id), State::Running.event()))?;
+        Self::wrap(append(&tx, session, Some(id), "review.approved"))?;
+        tx.commit()?;
+        Ok(revision + 1)
+    }
+    /// Record one fixed, content-free event. Callers pass only constant labels.
+    pub(crate) fn note(
+        &mut self,
+        session: &str,
+        id: Option<i64>,
+        event: &'static str,
+    ) -> JobResult<()> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        Self::wrap(append(&tx, session, id, event))?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn heartbeat(&mut self, session: &str, lease: &Lease, lease_ms: i64) -> JobResult<Lease> {
         let state = self.job(lease.job)?.state;
         self.step(session, lease, state, Some(lease_ms))
@@ -557,8 +808,9 @@ impl Store {
     ) -> JobResult<Lease> {
         self.step(session, lease, State::AwaitingApproval, Some(lease_ms))
     }
-    /// Approvals live in memory only, so this cannot be called after a restart.
-    pub fn resume(
+    /// LEGACY simulation: resume with a fake in-process grant. The reviewed path uses
+    /// `approve_resume` through `crate::review` instead. Approvals are never stored.
+    pub fn legacy_resume(
         &mut self,
         session: &str,
         lease: &Lease,
@@ -574,7 +826,7 @@ impl Store {
         self.step(session, lease, to, None).map(|_| ())
     }
     /// Trusted local cancellation. Voids any worker lease by advancing the fence.
-    pub fn cancel(&mut self, session: &str, id: i64) -> JobResult<()> {
+    fn cancel_inner(&mut self, session: &str, id: i64) -> JobResult<()> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -611,6 +863,32 @@ impl Store {
                 [id],
             )?;
             Self::wrap(Self::job_event(&tx, session, *id, State::Interrupted))?;
+        }
+        tx.commit()?;
+        Ok(ids.len())
+    }
+    /// Delete final jobs not updated for at least `days` days. Queued, running, awaiting and
+    /// interrupted jobs are never touched, so nothing live or recoverable is lost. The database
+    /// trigger independently refuses anything younger than a day. Identifiers are never reused:
+    /// AUTOINCREMENT keeps the high-water mark. Audit rows are separate and follow their own
+    /// seven-day and row-count retention. Safe to repeat.
+    pub fn prune(&mut self, session: &str, days: i64) -> JobResult<usize> {
+        if !(1..=3650).contains(&days) {
+            return Err(JobError::Illegal);
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids: Vec<i64> = {
+            let mut q = tx.prepare(
+                "SELECT id FROM job WHERE state IN ('cancelled','failed','completed') AND updated <= unixepoch() - ?1 * 86400 ORDER BY id",
+            )?;
+            let rows = q.query_map([days], |r| r.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        for id in &ids {
+            tx.execute("DELETE FROM job WHERE id=?1", [id])?;
+            Self::wrap(append(&tx, session, Some(*id), "job.pruned"))?;
         }
         tx.commit()?;
         Ok(ids.len())
@@ -675,8 +953,12 @@ pub fn run_job(path: &Path, args: &[String]) -> Result<()> {
             println!("cancelled");
         }
         [cmd] if cmd == "reconcile" => println!("reconciled {}", store.reconcile(&session)?),
+        [cmd, days] if cmd == "prune" => {
+            println!("pruned {}", store.prune(&session, number(days, 1, 3650)?)?)
+        }
         [cmd] if cmd == "demo" => demo(&mut store, &session)?,
         [cmd, id, rest @ ..] if cmd == "run" => {
+            eprintln!("LEGACY SIMULATION: this worker needs no review. Use `ridge review` for review.");
             let (mut lease_s, mut hold) = (30, false);
             let mut it = rest.iter();
             while let Some(flag) = it.next() {
@@ -688,7 +970,7 @@ pub fn run_job(path: &Path, args: &[String]) -> Result<()> {
             }
             worker(store, &session, number(id, 1, i64::MAX)?, lease_s * 1000, hold)?
         }
-        _ => return Err("expected new, status [ID], cancel ID, reconcile, demo or run ID [--lease SECONDS] [--await-approval]".into()),
+        _ => return Err("expected new, status [ID], cancel ID, reconcile, prune DAYS, demo or run ID [--lease SECONDS] [--await-approval]".into()),
     }
     Ok(())
 }
@@ -746,7 +1028,9 @@ fn worker(mut store: Store, session: &str, id: i64, lease_ms: i64, hold: bool) -
 
 fn demo(store: &mut Store, session: &str) -> Result<()> {
     use crate::{Broker, Resource::PublicGuide, Role::Editor};
-    println!("Ridge job demo | synthetic, local, no network");
+    println!(
+        "LEGACY SIMULATION: no human review, no authenticated peer. Use `ridge review` for review."
+    );
     let id = store.create_job(session)?;
     let lease = store.claim(session, id, 30_000)?;
     let lease = store.await_approval(session, &lease, 30_000)?;
@@ -759,7 +1043,7 @@ fn demo(store: &mut Store, session: &str) -> Result<()> {
         .map_err(|_| "proposal refused")?;
     reviewer.decide(&op, true).map_err(|_| "decision refused")?;
     agent.execute(&op).map_err(|_| "execution refused")?;
-    let lease = store.resume(session, &lease, Grant::synthetic(), 30_000)?;
+    let lease = store.legacy_resume(session, &lease, Grant::synthetic(), 30_000)?;
     println!("job {id}: {}", store.job(id)?.state.label());
     store.finish(session, &lease, State::Completed)?;
     println!("job {id}: {}", store.job(id)?.state.label());
@@ -777,36 +1061,40 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     static N: AtomicUsize = AtomicUsize::new(0);
 
-    fn v1_file() -> std::path::PathBuf {
+    fn file(schema: &str, version: i64) -> std::path::PathBuf {
         let path = std::env::temp_dir().join(format!(
             "ridge-unit-{}-{}.db",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));
         let db = Connection::open(&path).unwrap();
-        db.execute_batch(V1).unwrap();
+        db.execute_batch(schema).unwrap();
         db.execute_batch(
             "INSERT INTO workspace(profile,label) VALUES ('testing','One');
              INSERT INTO audit(session,event) VALUES ('00000000000000000000000000000001','session.started');
-             INSERT INTO audit(session,event) VALUES ('00000000000000000000000000000001','session.closed');
-             PRAGMA user_version=1;",
+             INSERT INTO audit(session,event) VALUES ('00000000000000000000000000000001','session.closed');",
         )
         .unwrap();
+        if version >= 2 {
+            db.execute_batch("INSERT INTO job(kind,state) VALUES ('synthetic','queued');")
+                .unwrap();
+        }
+        db.pragma_update(None, "user_version", version).unwrap();
         db.pragma_update(None, "application_id", APP_ID).unwrap();
         path
     }
 
-    #[test]
-    fn injected_failure_at_every_step_rolls_back_and_leaves_v1_usable() {
-        for fault in 1..=4 {
-            let path = v1_file();
+    /// An injected failure after every step of the chain rolls back to the starting schema.
+    fn rollback_at_every_step(schema: &str, version: i64, steps: usize) {
+        for fault in 1..=steps {
+            let path = file(schema, version);
             let mut db = connect(&path).unwrap();
             let err = migrate_checked(&mut db, Some(fault)).unwrap_err();
             assert!(err.to_string().contains("injected"), "{err}");
             drop(db);
-            // A fresh connection sees the untouched v1 database.
+            // A fresh connection sees the untouched original database.
             let db = connect(&path).unwrap();
-            validate(&db, 1).unwrap();
+            validate(&db, version).unwrap();
             assert_eq!(count(&db, "workspace").unwrap(), 1);
             assert_eq!(count(&db, "audit").unwrap(), 2);
             db.execute(
@@ -818,9 +1106,20 @@ mod tests {
             // And a later clean migration succeeds.
             let mut db = connect(&path).unwrap();
             assert_eq!(migrate_checked(&mut db, None).unwrap(), (2, 2));
+            validate(&db, SCHEMA).unwrap();
             drop(db); // Windows cannot delete an open file.
             std::fs::remove_file(path).unwrap();
         }
+    }
+
+    #[test]
+    fn injected_failure_at_every_step_rolls_back_from_schema_one() {
+        rollback_at_every_step(V1, 1, 8);
+    }
+
+    #[test]
+    fn injected_failure_at_every_step_rolls_back_from_schema_two() {
+        rollback_at_every_step(V2, 2, 4);
     }
 
     #[test]

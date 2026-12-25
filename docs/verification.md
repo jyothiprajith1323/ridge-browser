@@ -55,3 +55,19 @@ Same platform as the baseline above (Linux 6.18 x86-64 on WSL2, Rust 1.100.1, Py
 | Graphical launch, extension new-tab, installed coding assistant | Not run. Blocked: no graphical session was set up here |
 
 Timing-based tests use leases of 100 ms to 5 s and bounded waits of 15 to 20 seconds. A heavily loaded runner could still produce a false expiry. Windows results come from CI, not from this run.
+
+# 0.5 local review verification
+
+Same machine as above (Linux 6.18 x86-64 on WSL2, Rust 1.100.1, Python 3.14.4, Node 24.24.0, two build jobs).
+
+| Check | Observed |
+|---|---|
+| Rust tests, debug and release | 76 in each mode: 11 library and unit, 17 jobs, 8 migration, 8 policy, 18 review, 4 stdio, 8 storage and 2 compile-fail. The Windows-only refusal test compiles to nothing on Linux. fmt, Clippy with warnings denied, release build and demo clean |
+| Review with real child processes | Approved run, denial, retry after denial, wrong pid, wrong secret, replay, six changed binding fields, injected-clock expiry, late decider, cancellation during review, lapsed lease and fence change, reviewer restart, eight malformed or oversized frames, accept and silence timeouts, worker death, reviewer death, no-terminal refusal |
+| Mutation check | Disabling the binding comparison, the pid check or the HMAC check each made at least one test fail. Code restored |
+| Redaction | The database holds neither the session secret, the payload text, the operation name, the endpoint name nor a path. Only fixed event names exist |
+| MCP | Exactly the same four tools. Review and job tool names are errors. scripts/check_mcp.py passes with mcp 1.29.0 and 2.4.0 |
+| Windows | Review disabled. CI runs the portable unit tests and the refusal test, and records the result |
+| Graphical launch, extension, installed assistant | Not run |
+
+Timing: review tests use bounded polling of at most 20 seconds, with leases of 1.5 to 120 seconds and decision windows of 2 to 60 seconds. Expiry logic is tested with an injected clock, not sleeps.

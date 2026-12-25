@@ -26,3 +26,7 @@ The [SQLite store](docs/storage.md) is for trusted local paths and synthetic lab
 ## 0.4 job state
 
 Job state and its events live in the local database, which is neither encrypted nor authenticated. Anyone who can write the file can alter jobs. Leases and fences protect against stale or duplicate cooperating workers, not against a hostile local user. Approvals are never stored and never survive a restart. Interrupted work is never retried automatically. Trusted job commands are local operator commands and are not exposed through MCP. No reviewer IPC exists yet.
+
+## 0.5 local review
+
+Review authenticates a launched worker by uid, pid and an HMAC over a per-session secret, binds each decision to the exact job, owner digest, fence, revision, operation, payload digest, policy and expiry, and keeps approvals in memory only. It runs only on Linux. It does not protect against another process of the same user: ptrace, memory reads, the shared terminal and direct database edits are all out of scope. The database is not authenticated. The reviewed path is isolated from the v0.4 legacy simulations, and the MCP tools cannot reach it. Do not treat this as a production approval system. See [review](docs/review.md).

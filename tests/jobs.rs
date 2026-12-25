@@ -244,7 +244,9 @@ fn stale_workers_are_fenced_out_and_retry_needs_fresh_review() {
         s.finish(SESSION, &b, State::Completed),
         Err(JobError::Illegal)
     );
-    let b = s.resume(SESSION, &b, Grant::synthetic(), 60_000).unwrap();
+    let b = s
+        .legacy_resume(SESSION, &b, Grant::synthetic(), 60_000)
+        .unwrap();
     s.finish(SESSION, &b, State::Completed).unwrap();
     // Duplicate and stale completions fail.
     assert_eq!(
@@ -265,7 +267,7 @@ fn revoked_and_expired_authority_cannot_resume() {
     // Revocation by cancellation voids the lease even before it expires.
     s.cancel(SESSION, id).unwrap();
     assert_eq!(
-        s.resume(SESSION, &a, Grant::synthetic(), 60_000)
+        s.legacy_resume(SESSION, &a, Grant::synthetic(), 60_000)
             .unwrap_err(),
         JobError::Stale
     );
@@ -275,7 +277,7 @@ fn revoked_and_expired_authority_cannot_resume() {
     let a = s.await_approval(SESSION, &a, 2000).unwrap();
     lapse(&s, id);
     assert_eq!(
-        s.resume(SESSION, &a, Grant::synthetic(), 60_000)
+        s.legacy_resume(SESSION, &a, Grant::synthetic(), 60_000)
             .unwrap_err(),
         JobError::Stale
     );
@@ -536,5 +538,144 @@ fn demo_runs_the_full_synthetic_lifecycle() {
         "Stale completion rejected",
     ] {
         assert!(out.contains(line), "{out}");
+    }
+}
+
+#[test]
+fn refused_and_stale_attempts_leave_content_free_events() {
+    let t = Temp::new();
+    let mut s = t.store();
+    let id = s.create_job(SESSION).unwrap();
+    let a = s.claim(SESSION, id, 2000).unwrap();
+    assert_eq!(s.claim(SESSION, id, 2000).unwrap_err(), JobError::Owned);
+    lapse(&s, id);
+    assert_eq!(
+        s.claim(SESSION, id, 2000).unwrap_err(),
+        JobError::NeedsReconcile
+    );
+    assert_eq!(
+        s.finish(SESSION, &a, State::Completed),
+        Err(JobError::Stale)
+    );
+    assert_eq!(s.reconcile(SESSION), Ok(1));
+    assert_eq!(
+        s.finish(SESSION, &a, State::Completed),
+        Err(JobError::Stale)
+    );
+    assert_eq!(s.cancel(SESSION, 999), Err(JobError::Missing));
+    s.cancel(SESSION, id).unwrap();
+    assert_eq!(s.cancel(SESSION, id), Err(JobError::Illegal));
+    let events: Vec<String> = t
+        .sql()
+        .prepare("SELECT event FROM audit WHERE job=?1 ORDER BY seq")
+        .unwrap()
+        .query_map([id], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        events,
+        [
+            "job.created",
+            "job.running",
+            "job.refused",
+            "job.refused",
+            "job.stale",
+            "job.interrupted",
+            "job.stale",
+            "job.cancelled",
+            "job.refused",
+        ]
+    );
+    // An unknown job id leaves no trace that could be forged into the log.
+    let unknown: i64 = t
+        .sql()
+        .query_row("SELECT count(*) FROM audit WHERE job=999", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(unknown, 0);
+    let owner = a.owner_digest();
+    let bytes = fs::read(t.db()).unwrap();
+    assert!(!bytes.windows(32).any(|w| w == owner));
+}
+
+#[test]
+fn retention_removes_only_old_final_jobs_and_never_reuses_ids() {
+    let t = Temp::new();
+    let db = t.sql();
+    // Synthetic rows with an old update time. Old final jobs are eligible, nothing else is.
+    for state in ["completed", "failed", "cancelled"] {
+        db.execute(
+            "INSERT INTO job(kind,state,updated) VALUES ('synthetic',?1,0)",
+            [state],
+        )
+        .unwrap();
+    }
+    db.execute(
+        "INSERT INTO job(kind,state,updated) VALUES ('synthetic','queued',0)",
+        [],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO job(kind,state,updated) VALUES ('synthetic','interrupted',0)",
+        [],
+    )
+    .unwrap();
+    let recent_final = t.new_job();
+    let mut s = t.store();
+    s.cancel(SESSION, recent_final).unwrap();
+    let live = t.new_job();
+    let lease = s.claim(SESSION, live, 60_000).unwrap();
+    // The database itself refuses early or non-final deletion.
+    assert!(db
+        .execute("DELETE FROM job WHERE id=?1", [recent_final])
+        .is_err());
+    assert!(db
+        .execute(
+            "DELETE FROM job WHERE state IN ('queued','interrupted')",
+            []
+        )
+        .is_err());
+    assert!(db.execute("DELETE FROM job WHERE id=?1", [live]).is_err());
+    assert_eq!(s.prune(SESSION, 0), Err(JobError::Illegal));
+    assert_eq!(s.prune(SESSION, 3651), Err(JobError::Illegal));
+    assert_eq!(s.prune(SESSION, 1), Ok(3));
+    assert_eq!(s.prune(SESSION, 1), Ok(0), "repeating is a no-op");
+    let left: Vec<i64> = s.jobs(None).unwrap().iter().map(|j| j.id).collect();
+    assert_eq!(left, [4, 5, recent_final, live]);
+    // Recoverable and live jobs keep working.
+    assert_eq!(s.job(5).unwrap().state, State::Interrupted);
+    s.finish(SESSION, &lease, State::Completed).unwrap();
+    assert_eq!(s.claim(SESSION, 5, 1000).map(|_| ()), Ok(()));
+    // Identifiers keep increasing even when the newest row is the one deleted.
+    db.execute(
+        "INSERT INTO job(kind,state,updated) VALUES ('synthetic','completed',0)",
+        [],
+    )
+    .unwrap();
+    let doomed: i64 = db
+        .query_row("SELECT max(id) FROM job", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(s.prune(SESSION, 1), Ok(1));
+    let next = t.new_job();
+    assert!(next > doomed, "{next} must be greater than {doomed}");
+    let pruned: Vec<i64> = db
+        .prepare("SELECT job FROM audit WHERE event='job.pruned' ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(pruned, [1, 2, 3, doomed]);
+}
+
+#[test]
+fn prune_command_validates_its_argument() {
+    let t = Temp::new();
+    assert_eq!(t.ok(&["job", "data.db", "prune", "30"]).trim(), "pruned 0");
+    for bad in ["0", "-1", "3651", "x", "1.5"] {
+        assert!(
+            !t.cmd(&["job", "data.db", "prune", bad]).status.success(),
+            "{bad}"
+        );
     }
 }
