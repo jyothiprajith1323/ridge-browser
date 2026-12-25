@@ -4,6 +4,8 @@ use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 use serde_json::json;
 use std::{fs::OpenOptions, path::Path};
 
+pub mod viewer;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const APP_ID: i64 = 0x52494447; // RIDG
 pub const SCHEMA: i64 = 3;

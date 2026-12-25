@@ -1,0 +1,15 @@
+[package]
+name = "ridge-desk"
+version = "0.7.0"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+description = "Ridge desktop windows: read-only activity viewer and deny-only review window"
+
+[dependencies]
+ridge-policy = { path = "../.." }
+eframe = { version = "0.36", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+
+[dev-dependencies]
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }

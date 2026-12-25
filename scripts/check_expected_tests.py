@@ -7,6 +7,7 @@ prints per-binary counts so a reviewer can see them in the CI log.
     python scripts/check_expected_tests.py linux [--release] [--features NAME]
     python scripts/check_expected_tests.py windows-review --features windows-review
     python scripts/check_expected_tests.py windows-default
+    python scripts/check_expected_tests.py linux-desk [--release] --package ridge-desk
     python scripts/check_expected_tests.py linux --record      # print the observed list
 
 Lists live in tests/expected/NAME.txt as `binary::test_name`, one per line.
@@ -32,8 +33,11 @@ def binary_name(match):
     return "main" if match.group("unit").endswith("main.rs") else crate
 
 
-def run_tests(release, features):
-    cmd = ["cargo", "test", "--workspace", "--locked", "--offline"]
+def run_tests(release, features, package):
+    # Without --package, Cargo's default members run: the core, not the desktop crate.
+    cmd = ["cargo", "test", "--locked", "--offline"]
+    if package:
+        cmd += ["--package", package]
     if release:
         cmd.append("--release")
     if features:
@@ -67,9 +71,10 @@ def main():
     ap.add_argument("expected")
     ap.add_argument("--release", action="store_true")
     ap.add_argument("--features", default="")
+    ap.add_argument("--package", default="")
     ap.add_argument("--record", action="store_true")
     args = ap.parse_args()
-    code, output = run_tests(args.release, args.features)
+    code, output = run_tests(args.release, args.features, args.package)
     seen = parse(output)
     if args.record:
         print("\n".join(sorted(seen)))

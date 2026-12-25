@@ -91,6 +91,9 @@ pub struct View {
     pub revision: u64,
     pub operation: String,
     pub payload: String,
+    /// The whole payload, escaped so that it is inert and unambiguous. For windows that can
+    /// scroll. The terminal shows the shortened `payload`.
+    pub payload_full: String,
     pub payload_digest: String,
     pub policy: u32,
     pub expires_in_s: u64,
@@ -368,6 +371,7 @@ impl Reviewer {
             revision: fields.revision,
             operation: fields.operation.clone(),
             payload: escape(&fields.payload),
+            payload_full: escape_full(&fields.payload),
             payload_digest: hex(&binding.payload),
             policy: POLICY_VERSION,
             expires_in_s: self.cfg.ttl.as_secs(),
@@ -481,6 +485,18 @@ impl Reviewer {
             Err(_) => stream.send(&json!({"t": "refused", "reason": "stale"})),
         }
     }
+}
+
+/// Everything outside printable ASCII, and the backslash itself, is written as an escape.
+fn escape_full(payload: &str) -> String {
+    let mut out = String::new();
+    for c in payload.chars() {
+        match c {
+            '\'' | '"' => out.push(c),
+            _ => out.extend(c.escape_default()),
+        }
+    }
+    out
 }
 
 fn escape(payload: &str) -> String {
@@ -739,5 +755,19 @@ pub fn run_review(db: &Path, job: i64, args: &[String]) -> Result<(), ReviewErro
             let _ = child.wait();
             Err(e)
         }
+    }
+}
+
+#[cfg(test)]
+mod escape_tests {
+    use super::*;
+
+    #[test]
+    fn the_full_payload_is_inert_complete_and_unambiguous() {
+        let hostile = "a\u{202e}b\nc\\u{202e}\u{1b}[31m\u{200b}\"q\"";
+        let shown = escape_full(hostile);
+        assert!(shown.chars().all(|c| c == ' ' || c.is_ascii_graphic()));
+        assert_eq!(shown, r#"a\u{202e}b\nc\\u{202e}\u{1b}[31m\u{200b}"q""#);
+        assert_eq!(escape_full(&"x".repeat(1024)).len(), 1024);
     }
 }

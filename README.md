@@ -59,6 +59,7 @@ In a graphical session, `python workers/desktop.py --profile development` launch
 - [Architecture, threat model, diagrams and 24 primary references](docs/architecture.md)
 - [Verification record and remaining gates](docs/verification.md)
 - [Development and test commands](docs/development.md)
+- [Desktop windows: read-only activity and deny-only review](docs/desktop.md)
 - [MCP client configuration](docs/mcp.md)
 - [Contributor handoff](CLAUDE.md)
 
