@@ -20,7 +20,7 @@ from playwright.sync_api import sync_playwright
 
 import check_companion
 import companion
-from check_companion import Browser, sandboxed, send, step, until
+from check_companion import Browser, front, sandboxed, send, step, until
 
 SEEN = []  # the request line of everything the browser tried to fetch
 
@@ -100,25 +100,9 @@ def run(playwright, chromium, root, proxy):
     # The sidebar tab was opened last, so the start page is behind it. Bring it forward and wait,
     # bounded, until it is visible, sized and has the button on screen before the first click.
     step("bringing the start page forward")
-    home.bring_to_front()
-    # page.evaluate, not wait_for_function: the latter evaluates with eval, which the extension's
-    # content policy refuses.
-    until("start page visible with its add button on screen", lambda: home.evaluate(
-        "() => { const b = document.querySelector('button.add'); if (!b) return false;"
-        " const r = b.getBoundingClientRect(); return document.visibilityState === 'visible'"
-        " && innerWidth > 0 && innerHeight > 0 && r.bottom > 0 && r.top < innerHeight; }"), seconds=10)
+    front(home, home.locator("button.add"), "start page visible with its add button on screen")
     step("first click")
-    try:
-        home.locator("button.add").click()
-    except Exception:
-        # Seen once on CI as "outside of the viewport". Numbers only.
-        print("click diagnostics:", home.evaluate(
-            "() => ({view: [innerWidth, innerHeight], scroll: [scrollX, scrollY], state: document.visibilityState,"
-            " size: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],"
-            " button: document.querySelector('button.add').getBoundingClientRect().toJSON()})"),
-            one.js("async () => (await chrome.windows.getAll()).map((w) => [w.state, w.width, w.height])"),
-            file=sys.stderr, flush=True)
-        raise
+    home.locator("button.add").click()
     home.fill("#link-url", "https://docs.example.org/guide?token=SECRETQUERY#SECRETPART")
     shown = home.locator("#link-preview").inner_text()
     assert "docs.example.org" in shown and "https://docs.example.org/guide" in shown, shown

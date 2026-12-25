@@ -110,6 +110,41 @@ def until(what, check, seconds=15):
         time.sleep(0.1)
 
 
+# Where a control is and what its page looks like, as numbers only: no text, address or path.
+GEOMETRY = (
+    "(el) => { const r = el.getBoundingClientRect(); return {state: document.visibilityState,"
+    " focused: document.hasFocus(), view: [innerWidth, innerHeight], scroll: [scrollX, scrollY],"
+    " page: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],"
+    " control: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]}; }"
+)
+
+
+def front(page, control, what, seconds=10):
+    """Bring a tab forward and wait, bounded, until a real user could click the control.
+
+    Tabs opened later sit in front of earlier ones. A background tab can keep a stale viewport,
+    so Playwright's own scrolling then reports the control "outside of the viewport" for good.
+    This waits until the tab is visible, has a usable size and shows the control on screen; it
+    does not click for the caller, and on timeout it prints the geometry before failing.
+    """
+    page.bring_to_front()
+    seen = {}
+
+    def ready():
+        control.scroll_into_view_if_needed(timeout=1000)
+        seen.update(control.evaluate(GEOMETRY))
+        (width, height), (left, top, w, h) = seen["view"], seen["control"]
+        return (seen["state"] == "visible" and width > 0 and height > 0
+                and w > 0 and h > 0 and left >= 0 and top >= 0
+                and left + w <= width and top + h <= height)
+
+    try:
+        until(what, ready, seconds=seconds)
+    except AssertionError:
+        print(f"front diagnostics ({what}):", seen, file=sys.stderr, flush=True)
+        raise
+
+
 def listed(panel):
     return panel.locator("#tabs button.item").all_inner_texts()
 
