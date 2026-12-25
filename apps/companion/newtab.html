@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Ridge</title>
+  <link rel="stylesheet" href="style.css" />
+  <body class="home">
+    <header><h1 id="mark"></h1>
+      <div class="actions"><span class="preview">SYNTHETIC PREVIEW · LOCAL ONLY</span><button id="sidebar">Open sidebar</button></div>
+    </header>
+    <main>
+      <input id="q" type="search" autocomplete="off" spellcheck="false" role="combobox"
+        aria-label="Search bundled pages, workspaces and notes" aria-controls="results"
+        aria-expanded="false" aria-autocomplete="list" placeholder="Search pages, workspaces and notes" />
+      <ul id="results" role="listbox" aria-label="Search results"></ul>
+      <div id="workspaces" class="switcher" role="group" aria-label="Workspace"></div>
+      <div class="columns">
+        <section aria-labelledby="pages-h">
+          <h2 id="pages-h">Shortcuts</h2>
+          <ul id="pages"></ul>
+        </section>
+        <section aria-labelledby="note-h">
+          <h2 id="note-h">Notes</h2>
+          <textarea id="note" maxlength="12000" aria-labelledby="note-h" placeholder="Synthetic notes only"></textarea>
+        </section>
+      </div>
+    </main>
+    <footer>/ search · ↑ ↓ choose · Enter open · Alt+1 Alt+2 workspaces</footer>
+    <script type="module" src="newtab.js"></script>
+  </body>
+</html>

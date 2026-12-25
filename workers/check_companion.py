@@ -1,0 +1,281 @@
+"""Drive the companion extension in a real, sandboxed Chromium with disposable profiles.
+
+    xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" \\
+        python workers/check_companion.py --chromium /path/to/chromium
+
+The browser is controlled by this test harness only (Playwright's private pipe). The network
+is blocked. The sidebar page is opened in a tab so that it can be clicked: the native side
+panel itself is checked by hand, see docs/companion.md.
+"""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import time
+
+from playwright.sync_api import sync_playwright
+
+EXTENSION = Path(__file__).resolve().parents[1] / "apps" / "companion"
+
+
+class Browser:
+    def __init__(self, playwright, chromium, profile):
+        self.profile = str(profile)
+        self.requests = []
+        self.context = playwright.chromium.launch_persistent_context(
+            self.profile,
+            executable_path=chromium,
+            headless=False,
+            chromium_sandbox=True,
+            no_viewport=True,
+            ignore_default_args=["--disable-extensions"],
+            args=[
+                f"--load-extension={EXTENSION}",
+                f"--disable-extensions-except={EXTENSION}",
+                "--proxy-server=127.0.0.1:9",
+            ],
+        )
+        self.context.set_default_timeout(15000)
+        self.context.on("request", lambda r: self.requests.append(r.url)
+                        if r.url.startswith(("http:", "https:", "ws")) else None)
+        workers = self.context.service_workers
+        self.worker = workers[0] if workers else self.context.wait_for_event("serviceworker")
+        self.base = self.worker.url.rsplit("/", 1)[0] + "/"
+
+    def js(self, expression, arg=None):
+        return self.worker.evaluate(expression, arg)
+
+    def tab_ids(self):
+        return sorted(self.js("async () => (await chrome.tabs.query({})).map(t => t.id)"))
+
+    def fixtures(self):
+        """Bundled pages currently showing, as sorted paths."""
+        urls = self.js("async () => (await chrome.runtime.getContexts({contextTypes:['TAB']}))"
+                       ".map(c => c.documentUrl)")
+        return sorted(u[len(self.base):] for u in urls if "/fixtures/" in u)
+
+    def page(self, name):
+        page = self.context.new_page()
+        page.goto(self.base + name)
+        return page
+
+    def close(self):
+        self.context.close()
+
+
+def until(what, check, seconds=15):
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            if check():
+                return
+        except Exception:  # the page may be re-rendering
+            pass
+        assert time.monotonic() < end, f"timed out: {what}"
+        time.sleep(0.1)
+
+
+def listed(panel):
+    return panel.locator("#tabs button.item").all_inner_texts()
+
+
+def send(panel, type_, **data):
+    return panel.evaluate(
+        "async ([type, data]) => chrome.runtime.sendMessage({type, "
+        "windowId: (await chrome.windows.getCurrent()).id, ...data})", [type_, data])
+
+
+def sandboxed(profile):
+    """No process of this browser was started with the sandbox off."""
+    if not Path("/proc").is_dir():
+        return
+    seen = 0
+    for entry in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            args = entry.read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if any(profile.encode() in a for a in args):
+            seen += 1
+            assert not any(a.startswith(b"--no-sandbox") for a in b"\0".join(args).split(b"\0"))
+    assert seen, "found no browser process to check"
+
+
+def run(playwright, chromium, root):
+    passed = []
+    ok = passed.append
+    one = Browser(playwright, chromium, root / "one")
+    sandboxed(str(root / "one"))
+    ok("sandbox on")
+
+    until("own start page", lambda: sum(p.url == one.base + "newtab.html" for p in one.context.pages) == 1
+          if one.js("1") else False)
+    assert any(p.url == "about:blank" for p in one.context.pages)
+    ok("opens its own start page and rewrites no tab")
+
+    panel = one.page("panel.html")
+    stranger = one.context.new_page()  # about:blank: not Ridge's
+    until("panel", lambda: panel.locator("#pages button").count() == 3)
+    assert listed(panel) == []
+
+    shortcut = lambda name: panel.locator("#pages button", has_text=name)
+    shortcut("Overview").click()
+    shortcut("Local setup").click()
+    until("two tabs", lambda: listed(panel) == ["Overview", "Local setup"])
+    shortcut("Overview").click()
+    time.sleep(0.5)
+    assert one.fixtures() == ["fixtures/build-overview.html", "fixtures/build-setup.html"]
+    ok("open once, a second open focuses")
+
+    panel.fill("#note", "build note alpha")
+    panel.locator("#workspaces button", has_text="Research").click()
+    until("research", lambda: panel.locator("#pages button", has_text="Glossary").count() == 1)
+    assert listed(panel) == [] and panel.input_value("#note") == ""
+    shortcut("Overview").click()  # same title as the Build page, a different page
+    until("research overview", lambda: listed(panel) == ["Overview"])
+    assert "fixtures/research-overview.html" in one.fixtures()
+    panel.fill("#note", "research note beta")
+    for i in range(12):  # rapid switching
+        panel.locator("#workspaces button", has_text=["Build", "Research"][i % 2]).click()
+    panel.locator("#workspaces button", has_text="Build").click()
+    until("settled on build", lambda: listed(panel) == ["Overview", "Local setup"]
+          and panel.input_value("#note") == "build note alpha")
+    ok("workspaces, duplicate titles, separate notes, rapid switching")
+
+    mine = {p.url: p for p in one.context.pages}
+    setup = mine[one.base + "fixtures/build-setup.html"]
+    setup.close()  # closed outside the sidebar
+    until("gone", lambda: listed(panel) == ["Overview"])
+    until("restorable", lambda: panel.locator("#restore").is_enabled())
+    panel.click("#restore")
+    until("restored", lambda: listed(panel) == ["Overview", "Local setup"])
+    panel.locator("#tabs button.close").nth(1).click()
+    until("closed", lambda: listed(panel) == ["Overview"])
+    panel.click("#restore")
+    until("restored again", lambda: listed(panel) == ["Overview", "Local setup"])
+    ok("close inside and outside the sidebar, restore")
+
+    before = one.tab_ids()
+    own = one.page("fixtures/build-testing.html")  # a bundled page Ridge did not create
+    time.sleep(0.5)
+    assert listed(panel) == ["Overview", "Local setup"]
+    hand_made = (set(one.tab_ids()) - set(before)).pop()
+    ids = one.tab_ids()
+    for target in [hand_made, 999999, -1]:
+        send(panel, "close", tabId=target)
+        send(panel, "select", tabId=target)
+    assert one.tab_ids() == ids and not own.is_closed() and not stranger.is_closed()
+    ok("unmanaged tabs and stale ids are left alone")
+
+    setup = next(p for p in one.context.pages if p.url.endswith("build-setup.html"))
+    setup_id = panel.evaluate(
+        "async () => (await chrome.runtime.sendMessage({type:'view', windowId:"
+        " (await chrome.windows.getCurrent()).id})).result.tabs.find(t => t.ref==='build/setup').id")
+    setup.goto("about:blank")
+    until("unmanaged page dropped", lambda: listed(panel) == ["Overview"])
+    send(panel, "close", tabId=setup_id)
+    time.sleep(0.3)
+    assert not setup.is_closed() and setup_id in one.tab_ids()
+    setup.go_back()
+    until("ours again", lambda: listed(panel) == ["Overview", "Local setup"])
+    ok("a tab that leaves for another page is not ours until it returns")
+
+    exposed = one.js("async () => (await chrome.tabs.query({})).filter(t => 'url' in t || 'title' in t)"
+                     ".map(t => t.url || '')")
+    assert all(u.startswith(one.base) for u in exposed), exposed
+    granted = one.js("() => chrome.runtime.getManifest().permissions")
+    assert granted == ["storage", "sidePanel"]
+    assert one.js("() => [typeof chrome.history, typeof chrome.cookies, typeof chrome.scripting]") \
+        == ["undefined"] * 3
+    assert panel.evaluate("fetch('https://example.org/').then(() => 'sent', () => 'blocked')") == "blocked"
+    ok("no access to other tabs' addresses, history, cookies or the network")
+
+    home = one.page("newtab.html")
+    until("focused search", lambda: home.evaluate("document.activeElement.id") == "q")
+    home.keyboard.type("gloss")
+    until("result", lambda: home.locator("#results li[role=option]").count() == 1)
+    home.keyboard.press("Enter")
+    until("opened in place", lambda: home.evaluate("location.href").endswith("research-glossary.html"))
+    until("adopted", lambda: send(panel, "view")["result"]["tabs"]
+          and any(t["ref"] == "research/glossary" for t in send(panel, "view")["result"]["tabs"]))
+    ok("keyboard search opens a bundled page in the same tab")
+
+    active = lambda: one.js("async () => (await chrome.tabs.query({active:true}))[0].id")
+    another = one.page("newtab.html")
+    until("on the page", lambda: another.locator("#workspaces button").count() == 2)
+    here = active()
+    for name in ("Research", "Build", "Research"):
+        another.locator("#workspaces button", has_text=name).click()
+        until(name, lambda: another.locator("#workspaces button[aria-pressed=true]").inner_text() == name)
+    time.sleep(0.5)
+    assert active() == here, "switching on a page moved to another tab"
+    another.locator("#workspaces button", has_text="Build").click()
+    until("build note", lambda: another.input_value("#note") == "build note alpha")
+    another.locator("#note").focus()
+    another.keyboard.press("Alt+2")
+    until("note follows", lambda: another.input_value("#note") == "research note beta")
+    another.keyboard.press("Alt+1")
+    until("note back", lambda: another.input_value("#note") == "build note alpha")
+    another.close()
+    ok("switching on a page stays there and notes never cross")
+
+    panel.bring_to_front()
+    panel.locator("#workspaces button", has_text="Research").click()
+    until("research selected", lambda: sorted(listed(panel)) == ["Glossary", "Overview"])
+    expected = ["fixtures/build-overview.html", "fixtures/build-setup.html",
+                "fixtures/research-glossary.html", "fixtures/research-overview.html"]
+    own.close()
+    until("four of ours", lambda: one.fixtures() == expected)
+    # An interrupted start: the reference was saved but its tab was never made.
+    one.js("async () => { const {state} = await chrome.storage.local.get('state');"
+           " state.open.push('research/reading'); await chrome.storage.local.set({state}); }")
+    expected = sorted(expected + ["fixtures/research-reading.html"])
+    assert not one.requests, one.requests
+    one.close()
+
+    for attempt in (1, 2):
+        again = Browser(playwright, chromium, root / "one")
+        until(f"restore {attempt}", lambda: again.fixtures() == expected)
+        time.sleep(1.5)
+        assert again.fixtures() == expected, again.fixtures()
+        side = again.page("panel.html")
+        until("state back", lambda: side.input_value("#note") == "research note beta")
+        assert side.locator("#workspaces button[aria-pressed=true]").inner_text() == "Research"
+        until("listed", lambda: sorted(listed(side)) == ["Glossary", "Overview", "Reading list"])
+        assert not again.requests, again.requests
+        again.close()
+    ok("relaunch restores selection, notes and tabs exactly once, twice over")
+
+    other = Browser(playwright, chromium, root / "two")
+    side = other.page("panel.html")
+    until("fresh", lambda: side.locator("#pages button").count() == 3)
+    time.sleep(1.0)
+    assert side.input_value("#note") == "" and listed(side) == [] and other.fixtures() == []
+    assert side.locator("#workspaces button[aria-pressed=true]").inner_text() == "Build"
+    other.close()
+    ok("a second profile shares nothing")
+    return passed
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--chromium", help="defaults to Playwright's Chromium")
+    args = ap.parse_args()
+    root = Path(tempfile.mkdtemp(prefix="ridge-companion-check-"))
+    try:
+        with sync_playwright() as p:
+            chromium = args.chromium or p.chromium.executable_path
+            version = os.popen(f'"{chromium}" --version').read().strip()
+            passed = run(p, chromium, root)
+        for name in passed:
+            print(f"PASS {name}")
+        print(f"PASS {len(passed)} companion checks ({version or 'Chromium'})")
+        return 0
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -80,3 +80,9 @@ Unsupported isolation fails closed on Linux: a required Landlock rule that canno
 ## 0.7 · Review window
 
 `ridge-desk review` runs this same reviewer behind a window that can only deny. The protocol, binding and isolation are unchanged. The reviewer's `View` gained `payload_full`, the whole payload with everything outside printable ASCII (and the backslash) escaped. See [desktop](desktop.md).
+
+## 0.8 · Approval decision, worker environment and terminal warning
+
+The decision on how a human could approve is in [approval-decision](approval-decision.md). Nothing approves graphically, no authenticator is used, and the terminal prompt now says it is for synthetic tests and is not secure.
+
+**Environment.** On Linux the worker is started with an empty environment, so `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY` and everything else are gone. A test fails if any variable reaches the worker. This is cleanup, **not** a sandbox: a compromised worker could still find a display without the variables, for example through the X server's abstract socket, which the worker's Landlock file rules do not cover. Landlock ABI 6 can scope abstract sockets; that is not applied yet. The Windows candidate is unchanged: it has no display variables, and clearing its environment can stop a process from starting.

@@ -20,6 +20,10 @@ fn main() {
         })
         .filter(|(_, target)| !target.ends_with("/fd"))
         .collect();
+    // Names only. Values could be private and are never reported.
+    let environment: Vec<String> = std::env::vars_os()
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect();
     harden_worker().expect("harden");
     let stat = fs::read_to_string("/proc/self/stat").unwrap();
     let tail: Vec<&str> = stat
@@ -38,6 +42,7 @@ fn main() {
     let report = serde_json::json!({
         "pid": std::process::id(),
         "fds": fds,
+        "environment": environment,
         "session": session,
         "tty_nr": tty_nr,
         "filesystem": isolation.as_ref().map(|i| i.filesystem).unwrap_or(false),
