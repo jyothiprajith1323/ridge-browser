@@ -48,6 +48,32 @@ class CompanionLauncherTests(unittest.TestCase):
         companion.cleanup(directory)
         self.assertFalse(directory.exists())
 
+    def test_cleanup_interrupted_part_way_can_be_finished(self):
+        # A browser's child processes can still be writing for a moment after it exits, so a
+        # removal may stop part way. The directory must still be recognised as ours afterwards.
+        # Here everything inside is removed, then removing the directory itself fails once, as
+        # it does when a file appears in it at the last moment.
+        directory = companion.create(self.base)
+        (directory / "profile" / "Default").mkdir(parents=True)
+        (directory / "profile" / "Default" / "state").write_text("x")
+        top = str(directory.resolve())
+        real, failures = os.rmdir, []
+        def rmdir(path, *args, **kwargs):
+            if not failures and os.path.abspath(os.fspath(path)) == top:
+                failures.append(path)
+                raise OSError(39, "Directory not empty")
+            return real(path, *args, **kwargs)
+        os.rmdir = rmdir
+        try:
+            with self.assertRaises(OSError):
+                companion.cleanup(directory)
+        finally:
+            os.rmdir = real
+        self.assertEqual(len(failures), 1)
+        self.assertTrue(directory.exists())
+        companion.cleanup(directory)  # must not refuse it as a stranger's directory
+        self.assertFalse(directory.exists())
+
     @unittest.skipIf(os.name == "nt", "POSIX lock is a symlink naming host and process")
     def test_cleanup_refuses_a_running_preview_but_not_a_crashed_one(self):
         directory = companion.create(self.base)

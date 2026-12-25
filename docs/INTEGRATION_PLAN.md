@@ -1,14 +1,14 @@
 # Integration plan for the open pull requests
 
-Nothing here has been done. Merging needs the owner's separate approval.
+**Done on 2026-12-25, with the owner's approval:** #1 to #8 were merged bottom-up with merge commits, after confirming each head's CI was green; each next PR was retargeted to `main` by hand (branch auto-delete is off, so GitHub does not retarget). `main` now matches `feature/ridge-core-v0.10` exactly. #9 is retargeted to `main` and stays a draft; #10 stays stacked on #9. Version branches were not deleted. The rest of this page is the plan as written before the merge.
 
 ## The stack, checked on 2026-12-24
 
 | PR | Head | Base | State |
 |---|---|---|---|
-| #1 | `feature/ridge-core-v0.3` | `main` | open |
-| #2 to #8 | `feature/ridge-core-v0.4` … `v0.10` | the previous version's branch | open |
-| #9 | `feature/ridge-core-v0.11` | `feature/ridge-core-v0.10` | draft, live checks blocked |
+| #1 | `feature/ridge-core-v0.3` | `main` | merged 2026-12-25 |
+| #2 to #8 | `feature/ridge-core-v0.4` … `v0.10` | the previous version's branch (retargeted to `main`) | merged 2026-12-25 |
+| #9 | `feature/ridge-core-v0.11` | `main` (retargeted) | draft, live checks blocked |
 | #10 | `feature/ridge-design-system` | `feature/ridge-core-v0.11` | draft |
 
 Each branch contains the one below it (`git merge-base --is-ancestor`, all nine pairs), and `v0.3` contains `main`. So the stack is one straight line of 72 commits above `main`, plus the design branch.
