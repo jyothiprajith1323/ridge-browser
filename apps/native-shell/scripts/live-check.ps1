@@ -13,8 +13,12 @@ event rows were not run.
 
 -BaselineExe path\to\Ridge.Shell.exe also measures another build of the prototype, interleaved with this
 one and Edge under the same milestones, for a before-and-after comparison.
+
+-BinDir folder runs prebuilt, self-contained builds instead of building, for a test desktop with no
+SDK (such as Windows Sandbox). The folder holds Preflight\, Shell\ and Live\, each a
+`dotnet publish -c Release -r win-x64 --self-contained` output; see docs/windows-sandbox.md.
 #>
-param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated, [string]$BaselineExe = "")
+param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated, [string]$BaselineExe = "", [string]$BinDir = "")
 
 $ErrorActionPreference = "Stop"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
@@ -32,12 +36,24 @@ function Record([string]$name, [bool]$ok, [string]$detail = "") {
 
 Push-Location $root
 try {
-    foreach ($project in "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live") {
-        dotnet restore $project --locked-mode | Out-Null
-        dotnet build $project -c Release --no-restore -m:2 --disable-build-servers | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "could not build $project" }
+    if ($BinDir) {
+        # Prebuilt, self-contained builds: nothing is built or restored here.
+        $BinDir = (Resolve-Path $BinDir).Path
+        $bin = @{
+            preflight = Join-Path $BinDir "Preflight\Ridge.Preflight.exe"
+            shell     = Join-Path $BinDir "Shell\Ridge.Shell.exe"
+            live      = Join-Path $BinDir "Live\Ridge.Shell.Live.exe"
+        }
+        foreach ($path in $bin.Values) { if (-not (Test-Path $path)) { throw "a prebuilt executable is missing from -BinDir" } }
     }
-    $preflight = dotnet src/Ridge.Preflight/bin/Release/net10.0-windows/Ridge.Preflight.dll
+    else {
+        foreach ($project in "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live") {
+            dotnet restore $project --locked-mode | Out-Null
+            dotnet build $project -c Release --no-restore -m:2 --disable-build-servers | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "could not build $project" }
+        }
+    }
+    $preflight = if ($BinDir) { & $bin.preflight } else { dotnet src/Ridge.Preflight/bin/Release/net10.0-windows/Ridge.Preflight.dll }
     $preflight | Tee-Object (Join-Path $Results "preflight.txt")
     if (-not ($preflight -contains "live-verification: eligible")) {
         Write-Host "BLOCKED: this session cannot run the live checks. Nothing live was run."
@@ -46,7 +62,8 @@ try {
 
     # Rows that could touch other things on the machine run only when this desktop is a disposable one.
     $harness = @(if ($Isolated) { "--isolated" })
-    dotnet live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.dll (Join-Path $Results "screenshots") @harness |
+    $shots = Join-Path $Results "screenshots"
+    $(if ($BinDir) { & $bin.live $shots @harness } else { dotnet live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.dll $shots @harness }) |
         Tee-Object (Join-Path $Results "events.txt")
     $harnessExit = $LASTEXITCODE
     $incomplete = $harnessExit -eq 3
@@ -56,7 +73,7 @@ try {
     }
     else { Record "event matrix harness" ($harnessExit -eq 0) }
 
-    $exe = Join-Path $root "src/Ridge.Shell/bin/Release/net10.0-windows/Ridge.Shell.exe"
+    $exe = if ($BinDir) { $bin.shell } else { Join-Path $root "src/Ridge.Shell/bin/Release/net10.0-windows/Ridge.Shell.exe" }
     $data = Join-Path ([IO.Path]::GetTempPath()) "ridge-native-shell"
 
     function Sessions { @(Get-ChildItem $data -Directory -Filter "session-*" -ErrorAction SilentlyContinue | ForEach-Object Name) }
@@ -153,7 +170,7 @@ public static class Shot {
     $edge = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | ForEach-Object { Join-Path $_ "Microsoft/Edge/Application/msedge.exe" } |
         Where-Object { Test-Path $_ } | Select-Object -First 1
     if (-not $edge) { throw "Edge is needed for the baseline" }
-    $fixture = ([Uri](Join-Path $root "src/Ridge.Shell/Fixtures/alpha/index.html")).AbsoluteUri
+    $fixture = ([Uri](Join-Path $(if ($BinDir) { Split-Path $bin.shell } else { Join-Path $root "src/Ridge.Shell" }) "Fixtures/alpha/index.html")).AbsoluteUri
 
     function Fixture-Shown($p) {
         $p.Refresh()
@@ -167,8 +184,10 @@ public static class Shot {
         # Free memory changes the result on a small machine, so every row records it.
         $free = [Math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
         $watch = [Diagnostics.Stopwatch]::StartNew()
-        if ($kind -eq "ridge") { $p = Start-Process $exe -PassThru }
-        elseif ($kind -eq "baseline") { $p = Start-Process $BaselineExe -PassThru }
+        # Ridge writes its startup milestones to standard error when it is redirected (0.11 and later).
+        $marks = Join-Path ([IO.Path]::GetTempPath()) "ridge-startup-$([guid]::NewGuid().ToString('N')).txt"
+        if ($kind -eq "ridge") { $p = Start-Process $exe -PassThru -RedirectStandardError $marks }
+        elseif ($kind -eq "baseline") { $p = Start-Process $BaselineExe -PassThru -RedirectStandardError $marks }
         else {
             # A new empty profile, InPrivate so that no operating-system account is signed in.
             $profile = Join-Path ([IO.Path]::GetTempPath()) "ridge-edge-baseline-$([guid]::NewGuid().ToString('N'))"
@@ -205,6 +224,10 @@ public static class Shot {
         $closing = [Diagnostics.Stopwatch]::StartNew()
         Close-Own $p
         $row | Add-Member close_s ([Math]::Round($closing.Elapsed.TotalSeconds, 2))
+        # Fixed names and integers only, so the line is safe to keep in the results.
+        $line = if (Test-Path $marks) { Get-Content $marks | Where-Object { $_ -match '^ridge-startup-ms( [a-z0-9]+=[0-9]+)+$' } | Select-Object -First 1 }
+        $row | Add-Member startup_marks $(if ($line) { $line.Substring(17) } else { "" })
+        Remove-Item $marks -ErrorAction SilentlyContinue
         if ($profile) { Start-Sleep 2; Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue }
         $row
     }

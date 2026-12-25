@@ -1,0 +1,140 @@
+<#
+NOT YET RUN (parse-checked only). LogonCommand for ridge-live.wsb. Runs inside Windows Sandbox only, in Windows
+PowerShell 5.1, as the sandbox's own account (WDAGUtilityAccount, documented as "should be an
+administrator account"). It refuses to run anywhere else.
+
+What it does:
+  1. Records the preflight as the sandbox account (expected BLOCKED: the negative control).
+  2. Records the WebView2 Runtime version; installs the mapped offline Evergreen installer only if
+     the runtime is missing or below 157. The install happens inside the disposable VM only.
+  3. Copies the read-only input to a local folder and expands portable PowerShell 7.
+  4. Creates a throwaway local STANDARD user (member of Users only) with a random in-memory password.
+  5. Runs live-check.ps1 -Isolated as that user (Secondary Logon, same interactive session, profile
+     loaded) against the prebuilt binaries.
+  6. Copies only that user's results folder to the mapped results folder.
+
+Expected input (C:\RidgeLive\input, mapped read-only):
+  sandbox-run.ps1
+  native-shell\          apps\native-shell from the commit under test (scripts, Fixtures)
+  bin\preflight\         self-contained win-x64 publish of src\Ridge.Preflight
+  bin\shell\             self-contained win-x64 publish of src\Ridge.Shell (Ridge.Shell.exe, Fixtures)
+  bin\live\              self-contained win-x64 publish of live\Ridge.Shell.Live
+  pwsh\PowerShell-*-win-x64.zip            portable PowerShell 7 (official release zip)
+  webview2\MicrosoftEdgeWebView2RuntimeInstallerX64.exe   optional, offline Evergreen installer
+
+UNVERIFIED (each needs a first real run to confirm):
+  U1 the sandbox account's token is elevated (step 1 records it either way);
+  U2 Start-Process -Credential gives the new user a usable window on the sandbox desktop (the API docs
+     say the caller must grant desktop access; in practice the Secondary Logon service does this),
+     and that the seclogon service is available in the sandbox image (its state is recorded);
+  U3 the inbox WebView2 Runtime version in the sandbox image, and whether the offline installer
+     succeeds with networking disabled. Linked to U1: the installer installs per-machine only when
+     its caller is elevated; otherwise it installs per-user for the sandbox account, the throwaway
+     user cannot see it, and the HKLM re-check below blocks the run;
+  U4 loopback (127.0.0.1) works with Networking=Disable;
+  U5 resolved: live-check.ps1 has -BinDir since 0.11.
+#>
+$ErrorActionPreference = "Stop"
+$In = "C:\RidgeLive\input"
+$Out = "C:\RidgeLive\results"
+$Work = "C:\RidgeRun"
+$UserName = "ridgelive"
+$stamp = (Get-Date).ToUniversalTime().ToString("yyyyMMddTHHmmssZ")
+$Run = Join-Path $Out "run-$stamp"
+New-Item -ItemType Directory -Force $Run | Out-Null
+
+function Note([string]$line) {
+    $text = "$((Get-Date).ToUniversalTime().ToString('HH:mm:ss')) $line"
+    Write-Host $text
+    Add-Content (Join-Path $Run "orchestration.txt") $text
+}
+function Finish([int]$code, [string]$why) {
+    Note "END exit=$code $why"
+    Set-Content (Join-Path $Run "exit-code.txt") $code
+    exit $code
+}
+# Any unexpected error ends the run as blocked, with the message recorded and no partial copy.
+trap { Finish 2 "BLOCKED: $($_.Exception.Message)" }
+
+# Refuse to run outside the sandbox. The sandbox account name is documented; nothing else is checked.
+if ($env:USERNAME -ne "WDAGUtilityAccount") { Finish 2 "BLOCKED: not inside Windows Sandbox" }
+
+# Step 1: preflight as the sandbox account. Its token facts answer whether this account is elevated.
+$adminPreflight = & (Join-Path $In "bin\preflight\Ridge.Preflight.exe")
+$adminPreflight | Set-Content (Join-Path $Run "preflight-sandbox-account.txt")
+Note "sandbox account: $(($adminPreflight | Select-String 'token-elevated|integrity-rid|live-verification') -join '; ')"
+
+# Step 2: WebView2 Runtime version, per the documented registry key.
+$key = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+function RuntimeMajor { $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv; if ($pv) { [int]($pv.Split('.')[0]) } else { 0 } }
+Note "webview2 before: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
+# The preflight's line comes from the same API the app calls; it is recorded beside the registry value.
+Note "webview2 per preflight: $(($adminPreflight | Select-String '^webview2-runtime:') -join '')"
+if ((RuntimeMajor) -lt 157) {
+    $installer = Join-Path $In "webview2\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+    if (-not (Test-Path $installer)) { Finish 2 "BLOCKED: WebView2 Runtime below 157 and no offline installer mapped" }
+    $p = Start-Process $installer -ArgumentList "/silent", "/install" -Wait -PassThru
+    Note "webview2 installer exit $($p.ExitCode); after: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
+    if ((RuntimeMajor) -lt 157) { Finish 2 "BLOCKED: WebView2 Runtime still below 157" }
+}
+$edge = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | ForEach-Object { Join-Path $_ "Microsoft\Edge\Application\msedge.exe" } |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+Note "edge baseline: $(if ($edge) { (Get-Item $edge).VersionInfo.ProductVersion } else { 'not found' })"
+
+# Step 3: local copies. The new user cannot be assumed to read the mapped folder.
+New-Item -ItemType Directory -Force $Work | Out-Null
+Copy-Item -Recurse -Force (Join-Path $In "native-shell"), (Join-Path $In "bin") $Work
+$zip = Get-ChildItem (Join-Path $In "pwsh") -Filter "PowerShell-*-win-x64.zip" | Select-Object -First 1
+if (-not $zip) { Finish 2 "BLOCKED: portable PowerShell 7 zip not mapped" }
+Expand-Archive $zip.FullName (Join-Path $Work "pwsh") -Force
+$pwsh = Join-Path $Work "pwsh\pwsh.exe"
+$script = Join-Path $Work "native-shell\scripts\live-check.ps1"
+
+# U5: live-check.ps1 must accept prebuilt binaries; otherwise it would try to build with dotnet.
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
+if (-not ($ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq "BinDir" })) {
+    Finish 2 "BLOCKED: live-check.ps1 has no -BinDir parameter (see feasibility.md, required change)"
+}
+
+# Step 4: throwaway standard user. Random password, held only in memory, never written or logged.
+$bytes = New-Object byte[] 24
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$plain = "Rl1!" + [Convert]::ToBase64String($bytes)
+$secure = ConvertTo-SecureString $plain -AsPlainText -Force
+Remove-Variable plain, bytes
+New-LocalUser -Name $UserName -Password $secure -AccountNeverExpires -PasswordNeverExpires `
+    -Description "Ridge live check, disposable" | Out-Null
+# New-LocalUser adds no group; the account must be in Users to sign in, and in nothing else.
+Add-LocalGroupMember -SID "S-1-5-32-545" -Member $UserName   # Users, by SID: names are localised
+$seclogon = Get-Service seclogon -ErrorAction SilentlyContinue
+Note "secondary logon service: $(if ($seclogon) { "$($seclogon.Status) $($seclogon.StartType)" } else { 'absent' })"
+$groups = Get-LocalGroup | Where-Object { Get-LocalGroupMember $_ -ErrorAction SilentlyContinue | Where-Object Name -like "*\$UserName" }
+Note "throwaway user groups: $(($groups | ForEach-Object Name) -join ',')"
+if ($groups | Where-Object { $_.SID.Value -eq "S-1-5-32-544" }) { Finish 2 "BLOCKED: throwaway user is an administrator" }
+
+$userResults = Join-Path $Work "results"
+New-Item -ItemType Directory -Force $userResults | Out-Null
+& icacls.exe $Work /grant "${UserName}:(OI)(CI)RX" /T /Q | Out-Null
+& icacls.exe $userResults /grant "${UserName}:(OI)(CI)M" /T /Q | Out-Null
+
+# Step 5: live-check as the standard user. -LoadUserProfile gives it its own profile and %TEMP%, so the
+# data-folder ownership checks test that user. A scheduled task is not used: an interactive task needs
+# the user signed in, and a non-interactive one gets no visible desktop (preflight would say BLOCKED).
+$credential = New-Object System.Management.Automation.PSCredential ($UserName, $secure)
+$arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"", "-Isolated",
+    "-Results", "`"$userResults\live-results`"", "-BinDir", "`"$Work\bin`"")
+# The startup comparison: a baseline build mapped as bin\Baseline is measured in the same rotation.
+$baseline = Join-Path $Work "bin\Baseline\Ridge.Shell.exe"
+if (Test-Path $baseline) { $arguments += @("-BaselineExe", "`"$baseline`"") }
+Note "baseline build: $(Test-Path $baseline)"
+Note "starting live-check.ps1 -Isolated as the throwaway user"
+$p = Start-Process $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $userResults `
+    -ArgumentList $arguments -RedirectStandardOutput (Join-Path $userResults "console.txt") `
+    -RedirectStandardError (Join-Path $userResults "console-error.txt") -Wait -PassThru
+$code = $p.ExitCode
+Note "live-check exit $code (0 complete, 1 failed, 2 blocked, 3 incomplete)"
+
+# Step 6: only the results folder leaves the sandbox.
+Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
+Remove-LocalUser -Name $UserName
+Finish $code "results copied; close the sandbox to discard everything else"

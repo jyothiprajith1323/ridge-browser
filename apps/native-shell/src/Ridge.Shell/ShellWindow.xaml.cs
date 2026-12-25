@@ -77,6 +77,7 @@ internal partial class ShellWindow : Window
         // The engine starts now, while the window is still being laid out. No view exists until
         // StartViews, and each view gets every rule before it loads anything.
         starting = StartEngine();
+        StartupMarks.Mark("window");
         Loaded += async (_, _) => await StartViews();
         Closing += async (_, e) =>
         {
@@ -116,6 +117,7 @@ internal partial class ShellWindow : Window
         try
         {
             environment = await starting!;
+            StartupMarks.Mark("engine");
             // The floor was checked against what was installed; check it again against what loaded,
             // since policy can choose another runtime.
             if (!RuntimeFloor.Accepts(environment.BrowserVersionString))
@@ -142,6 +144,7 @@ internal partial class ShellWindow : Window
                 ViewHost.Children.Add(view);
                 // The control is shown, still blank, while its engine starts, then hidden until validated.
                 await view.EnsureCoreWebView2Async(environment);
+                StartupMarks.Mark($"controller{i}");
                 view.Visibility = Visibility.Hidden;
                 if (closing) return;
                 BrowserRules.KeepOpenOnPageClose(view);
@@ -149,6 +152,7 @@ internal partial class ShellWindow : Window
                     kind => Deny(index, kind), Update, kind => Fail(index, kind));
                 ruled = i + 1;
                 view.CoreWebView2.Navigate(setup.Tabs[i].Page);
+                StartupMarks.Mark($"navigate{i}");
                 // The first tab is what the person sees. Later tabs wait, for a bounded time, so that
                 // starting their engines does not compete with drawing it.
                 if (i == 0 && gates.Count > 1)
@@ -158,6 +162,7 @@ internal partial class ShellWindow : Window
                 }
             }
             Update();
+            StartupMarks.Mark("ready");
             Ready?.Invoke();
         }
         catch (Exception error)
@@ -204,7 +209,7 @@ internal partial class ShellWindow : Window
         // after the engine stops it may be gone, and the view must still be hidden.
         for (var i = 0; i < Math.Min(ruled, views.Count); i++)
             views[i].Visibility = i == active && gates[i].Visible ? Visibility.Visible : Visibility.Hidden;
-        if (gates.Count > 0 && gates[0].Visible) firstShown.TrySetResult();
+        if (gates.Count > 0 && gates[0].Visible) { StartupMarks.Mark("shown0"); firstShown.TrySetResult(); }
         Origin.Text = gate?.Origin ?? TabGate.Blocked;
         Status.Text = message;
         Notice.Text = gate?.Visible == true ? "" : "No validated page to show.";
