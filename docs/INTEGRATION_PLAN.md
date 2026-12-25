@@ -1,6 +1,6 @@
 # Integration plan for the open pull requests
 
-**Done on 2026-12-25, with the owner's approval:** #1 to #8 were merged bottom-up with merge commits, after confirming each head's CI was green; each next PR was retargeted to `main` by hand (branch auto-delete is off, so GitHub does not retarget). `main` now matches `feature/ridge-core-v0.10` exactly. #9 is retargeted to `main` and stays a draft; #10 stays stacked on #9. Version branches were not deleted. The rest of this page is the plan as written before the merge.
+**Done on 2026-12-25, with the owner's approval:** #1 to #8 were merged bottom-up with merge commits, after confirming each head's CI was green; each next PR was retargeted to `main` by hand (branch auto-delete is off, so GitHub does not retarget). `main` then matched `feature/ridge-core-v0.10` exactly; #11 (the companion cleanup fix) was merged after it, so `main` is now 0.10 plus that fix. #9 is retargeted to `main` and stays a draft, and carries the same fix as separate commits. The companion and dashboard design work was split from #10 into #12 against `main`; #10 has merged #12 and keeps the native colours, stacked on #9. Version branches were not deleted. The rest of this page is the plan as written before the merge.
 
 ## The stack, checked on 2026-12-24
 

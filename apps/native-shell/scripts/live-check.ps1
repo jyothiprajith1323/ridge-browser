@@ -44,7 +44,7 @@ try {
             shell     = Join-Path $BinDir "Shell\Ridge.Shell.exe"
             live      = Join-Path $BinDir "Live\Ridge.Shell.Live.exe"
         }
-        foreach ($path in $bin.Values) { if (-not (Test-Path $path)) { throw "a prebuilt executable is missing from -BinDir" } }
+        foreach ($name in $bin.Keys) { if (-not (Test-Path $bin[$name])) { throw "-BinDir has no $name build" } }
     }
     else {
         foreach ($project in "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live") {
@@ -169,7 +169,12 @@ public static class Shot {
     # Measurements: the same fixture, five alternated runs after one uncounted warm-up each.
     $edge = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | ForEach-Object { Join-Path $_ "Microsoft/Edge/Application/msedge.exe" } |
         Where-Object { Test-Path $_ } | Select-Object -First 1
-    if (-not $edge) { throw "Edge is needed for the baseline" }
+    if (-not $edge) {
+        # Nothing failed: the comparison cannot run here. Rows already recorded stand.
+        Write-Host "BLOCKED: Edge, needed for the measurements, was not found"
+        Add-Content (Join-Path $Results "checks.txt") "BLOCKED measurements: Edge not found"
+        exit $(if ($script:failed) { 1 } else { 2 })
+    }
     $fixture = ([Uri](Join-Path $(if ($BinDir) { Split-Path $bin.shell } else { Join-Path $root "src/Ridge.Shell" }) "Fixtures/alpha/index.html")).AbsoluteUri
 
     function Fixture-Shown($p) {

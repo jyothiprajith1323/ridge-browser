@@ -115,7 +115,9 @@ if ($groups | Where-Object { $_.SID.Value -eq "S-1-5-32-544" }) { Finish 2 "BLOC
 $userResults = Join-Path $Work "results"
 New-Item -ItemType Directory -Force $userResults | Out-Null
 & icacls.exe $Work /grant "${UserName}:(OI)(CI)RX" /T /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { Finish 2 "BLOCKED: could not grant the throwaway user read access" }
 & icacls.exe $userResults /grant "${UserName}:(OI)(CI)M" /T /Q | Out-Null
+if ($LASTEXITCODE -ne 0) { Finish 2 "BLOCKED: could not grant the throwaway user its results folder" }
 
 # Step 5: live-check as the standard user. -LoadUserProfile gives it its own profile and %TEMP%, so the
 # data-folder ownership checks test that user. A scheduled task is not used: an interactive task needs

@@ -13,7 +13,7 @@ Ridge is a developer preview. Read [SECURITY.md](SECURITY.md), [architecture](do
 ## Workflow
 
 1. Work on a feature branch. Stage files by name.
-2. Run the checks in [development](docs/development.md): Rust format, Clippy, `check_expected_tests.py` (debug and release), the Node and Python unit tests, `node scripts/check_tokens.mjs` once the design system is merged, and the browser checks under Xvfb. For the native prototype, a locked restore, build and `Ridge.Shell.Tests`. On small machines use `CARGO_BUILD_JOBS=2` and `-m:2`.
+2. Run the checks in [development](docs/development.md): Rust format, Clippy, `check_expected_tests.py` (debug and release), the Node and Python unit tests, `node scripts/check_tokens.mjs` (on branches that have the design system), and the browser checks under Xvfb. For the native prototype, a locked restore, build and `Ridge.Shell.Tests`. On small machines use `CARGO_BUILD_JOBS=2` and `-m:2`.
 3. Open a pull request against the branch it builds on. Describe what was verified and what was not.
 4. Live Windows checks follow [the next task](docs/NEXT_TASK.md) and run only as a standard user on a disposable desktop.
 
