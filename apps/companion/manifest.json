@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Ridge Workspace Preview",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "Synthetic developer preview: two local workspaces over bundled pages.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "sidePanel"],

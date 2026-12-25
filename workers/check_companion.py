@@ -194,8 +194,11 @@ def run(playwright, chromium, root):
     ok("no access to other tabs' addresses, history, cookies or the network")
 
     home = one.page("newtab.html")
-    until("focused search", lambda: home.evaluate("document.activeElement.id") == "q")
+    # The box is not focused on load (a blinking caret costs idle CPU); typing moves there.
+    until("results drawn", lambda: home.locator("#pages button").count() > 0)
+    assert home.evaluate("document.activeElement === document.body")
     home.keyboard.type("gloss")
+    assert home.evaluate("[document.activeElement.id, document.activeElement.value]") == ["q", "gloss"]
     until("result", lambda: home.locator("#results li[role=option]").count() == 1)
     home.keyboard.press("Enter")
     until("opened in place", lambda: home.evaluate("location.href").endswith("research-glossary.html"))

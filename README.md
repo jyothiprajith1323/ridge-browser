@@ -1,6 +1,6 @@
 # Ridge Browser
 
-**0.9 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
+**0.10 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
 
 Start with the [workspace companion](docs/companion.md), the [dashboard](apps/dashboard) or the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
 
@@ -14,7 +14,7 @@ For an optional new-tab override, use a disposable Chromium test profile and loa
 
 ## Workspace companion
 
-An optional sidebar, two workspaces, a reading list of links you type and a local search page, in a new disposable profile. Synthetic data only. See [the companion guide](docs/companion.md).
+An optional sidebar, two workspaces, a reading list of links you type, with file export and import, and a local search page, in a new disposable profile. Synthetic data only. See [the companion guide](docs/companion.md).
 
 ```sh
 python3 workers/companion.py --offline --chromium /absolute/path/to/chrome
@@ -50,6 +50,10 @@ python workers/check.py
 ```
 
 In a graphical session, `python workers/desktop.py --profile development` launches a separate Chromium runtime pointed at the local dashboard. This preview does not require Edge. It requires a compatible Chromium binary. See [development](docs/development.md) for local runtime paths and test profiles.
+
+## Windows direction
+
+A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView2 [developer prototype](docs/native-prototype-v011.md) next, no Chromium fork, and no public distribution yet. No native application exists.
 
 ## Project map
 

@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 // The permission and packaging audit. Anything new must be argued for here first.
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -9,7 +10,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 // A Windows checkout may have CRLF line endings.
 const read = (name) => readFileSync(root + name, "utf8").replace(/\r\n/g, "\n");
 const manifest = JSON.parse(read("manifest.json"));
-const scripts = ["background.js", "core.js", "links.js", "reading.js", "ui.js", "panel.js", "newtab.js"];
+const scripts = ["background.js", "core.js", "links.js", "portable.js", "reading.js", "transfer.js", "ui.js", "panel.js", "newtab.js"];
 const htmlFiles = ["panel.html", "newtab.html", ...PAGES.map((p) => p.path)];
 
 test("exactly two permissions and no other capability", () => {
@@ -47,6 +48,17 @@ test("an outside address is opened in exactly one place, from storage, and never
   }
   assert.doesNotMatch(read("background.js"), /openSaved|reading\.js|navigator\./);
   for (const name of scripts) assert.doesNotMatch(read(name), /clipboard|execCommand/, name);
+});
+
+test("every script parses", () => {
+  for (const name of scripts) {
+    const file = fileURLToPath(new URL(`../${name}`, import.meta.url));
+    assert.equal(spawnSync(process.execPath, ["--check", file]).status, 0, name);
+  }
+});
+
+test("no property key handler, whose false return would swallow Tab and Enter", () => {
+  for (const name of scripts) assert.doesNotMatch(read(name), /\.onkey\w+\s*=/, name);
 });
 
 test("text colours and field borders are readable on their backgrounds", () => {

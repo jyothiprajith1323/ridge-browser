@@ -90,6 +90,10 @@ document.addEventListener("keydown", (e) => {
   } else if (e.key === "/" && !["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) {
     e.preventDefault();
     $("q").focus();
+  } else if (e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey
+    && document.activeElement === document.body) {
+    // Typing starts a search. The box is not focused until then: a blinking caret costs idle CPU.
+    $("q").focus();
   }
 });
 // Asked for in advance: opening the panel must follow the click without waiting for anything.
@@ -97,4 +101,3 @@ const here = await windowId();
 $("sidebar").addEventListener("click", () => chrome.sidePanel.open({ windowId: here }));
 onChange(render);
 await render();
-$("q").focus();

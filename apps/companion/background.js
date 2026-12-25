@@ -4,6 +4,7 @@ import {
   PAGES, managed, missing, pageFor, sanitize, withClosed, withOpen, MAX_NOTE, WORKSPACES,
 } from "./core.js";
 import { addLink, moveLink, readLinks, removeLink, renameLink, restoreLink, writeLinks } from "./links.js";
+import { mergeImport } from "./portable.js";
 
 const base = chrome.runtime.getURL("");
 
@@ -146,6 +147,11 @@ const actions = {
     only(await editLinks((links) => addLink(links, { url, label, workspace }, crypto.randomUUID()))),
   renameLink: async (message) => only(await editLinks((links) => renameLink(links, message))),
   moveLink: async (message) => only(await editLinks((links) => moveLink(links, message))),
+  importLinks: async ({ data, expected }) => {
+    // Checked and planned again here, against the list as it is now. One write, or none.
+    const result = await editLinks((links) => mergeImport(links, data, expected, () => crypto.randomUUID()));
+    return result.error ? only(result) : { added: result.added };
+  },
   removeLink: async (message) => {
     const result = await editLinks((links) => removeLink(links, message));
     // Undo lasts until the browser closes, so that removed addresses are not kept on disk.
