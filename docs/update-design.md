@@ -1,6 +1,6 @@
 # Updates for the native app: draft design
 
-Status: **design only. Nothing here is built, and nothing is published.** Owner's decisions, 2026-12-26: updates are automatic, and the repository owner publishes them through GitHub.
+Status: **on hold, design only. Nothing here is built, and nothing is published.** The owner decided on 2026-12-26 to spend no money for now and to work on the app itself, so there is no signing and no release. Owner's decisions, 2026-12-26: updates are automatic, and the repository owner publishes them through GitHub.
 
 ## Who updates what
 

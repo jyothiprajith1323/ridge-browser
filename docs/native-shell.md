@@ -13,7 +13,7 @@ dotnet build src\Ridge.Shell -c Release --no-restore -m:2
 .\src\Ridge.Shell\bin\Release\net10.0-windows\Ridge.Shell.exe
 ```
 
-It has no command-line options. Keys: Ctrl+1, Ctrl+2 and Ctrl+Tab switch tabs, Alt+F4 closes. Exit codes: 10 elevated or unusual integrity, 11 runtime missing or too old, 12 data folder refused, 13 engine failed to start.
+It has no command-line options. Keys: Ctrl+1, Ctrl+2, Ctrl+Tab and Ctrl+Shift+Tab switch tabs, Alt+F4 closes. Exit codes: 10 elevated or unusual integrity, 11 runtime missing or too old, 12 data folder refused, 13 engine failed to start.
 
 ## Verify it
 

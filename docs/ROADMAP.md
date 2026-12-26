@@ -14,7 +14,7 @@ Each step has an entry condition. Nothing below is promised by date. Security an
 - Native shell: an address field limited to a short allow list of fixture and documentation origins, with the origin line still drawn outside the content.
 - Replace the private-handler workaround with a self-hosted `CoreWebView2Controller` (see [technical debt](TECHNICAL_DEBT.md)).
 - Apply the [design system](design-system.md) to the native shell.
-- Updates are automatic, published by the repository owner through GitHub Releases (owner's decisions, 2026-12-26). The WebView2 Runtime already updates itself. Ridge's own updater is a [draft design](update-design.md), not built; it needs signing first.
+- Updates are automatic, published by the repository owner through GitHub Releases (owner's decisions, 2026-12-26). The WebView2 Runtime already updates itself. Ridge's own updater is a [draft design](update-design.md), not built, and on hold: it needs paid signing, and the owner is spending nothing for now.
 
 ## Later, each needing its own decision record
 

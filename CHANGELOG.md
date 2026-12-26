@@ -10,6 +10,7 @@ Developer previews only; nothing here is a release. Each version's details are i
 - CI runs the dashboard check (repaired) and the MCP Python SDK check.
 - Status, acceptance, debt, roadmap and integration documents.
 - Prepared, not run: a Windows Sandbox route for the live checks (`live-check.ps1 -BinDir`, an input builder, a logon script) and startup milestones written by the app.
+- Native window: refusals are named in plain words, shown in the alert colour and announced to screen readers, at most once every three seconds; it says when it is still loading; Ctrl+Shift+Tab goes back a tab.
 - Draft v0.12 requirements with a gate on live general browsing.
 - Draft, separate: design tokens and a contrast check for the companion and dashboard (PR #12, against `main`), and the native colours (PR #10).
 
