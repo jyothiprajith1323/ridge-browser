@@ -1,0 +1,19 @@
+06:24:16 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+06:24:17 webview2 before: 
+06:24:17 webview2 per preflight: webview2-runtime: not found
+06:29:30 webview2 installer exit 0; after: 159.0.4402.78
+06:29:31 edge baseline: 159.0.4402.78
+06:34:25 secondary logon service: Stopped Manual
+06:34:25 throwaway user groups: Users
+06:34:38 baseline build: True
+06:34:38 starting live-check.ps1 -Isolated as the throwaway user
+06:47:36 live-check exit 3 (0 complete, 1 failed, 2 blocked, 3 incomplete)
+06:47:38 left running after live-check: msedge.exe
+06:47:39 left running after live-check: msedge.exe
+06:47:39 left running after live-check: msedge.exe
+06:47:39 left running after live-check: msedge.exe
+06:47:39 left running after live-check: msedge.exe
+06:47:39 left running after live-check: msedge.exe
+06:47:40 left running after live-check: msedge.exe
+06:47:40 Ridge left open as the standard user for manual checks
+06:47:40 END exit=3 results copied; close the sandbox to discard everything else
