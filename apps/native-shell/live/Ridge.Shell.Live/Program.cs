@@ -82,9 +82,17 @@ internal static partial class LiveProgram
         };
         // A start that fails leaves a window saying so. Report it and leave normally: a killed run
         // cannot dispose its certificates, and their keys would stay in the user's key folder.
+        // The watchdog catches a start that hangs; startup speed is measured by live-check, not here.
+        // 30 s was too short for the engine's first launch in a fresh Sandbox (20.9, 10.4, then over
+        // 30 s on 2026-12-26), so the time to ready is printed and the bound is 120 s.
         var started = false;
-        window.Ready += () => started = true;
-        var watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        window.Ready += () =>
+        {
+            started = true;
+            Console.WriteLine($"NOTE the shell was ready after {clock.Elapsed.TotalSeconds:F1} s");
+        };
+        var watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(120) };
         watchdog.Tick += (_, _) =>
         {
             watchdog.Stop();
