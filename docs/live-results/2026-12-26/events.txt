@@ -1,0 +1,36 @@
+PASS both fixtures load and are shown
+PASS settings are as specified
+PASS origin comes from the source
+PASS rapid switching keeps the origin line with the shown tab
+PASS at minimum size the page stays below the origin line
+PASS top-level navigation (Navigation+Resource)
+PASS other tab's page (Navigation+Resource)
+PASS frame navigation (FrameNavigation)
+PASS popup (Resource+Popup)
+PASS permission prompt (Permission)
+PASS external protocol (Navigation)
+PASS download (Download)
+PASS unrelated resource (Resource)
+PASS screen capture (ScreenCapture)
+PASS a fetch opens no connection (0 connection(s))
+PASS a websocket opens no connection (0 connection(s))
+PASS save as
+PASS a host object cannot be reached
+PASS script dialog (ScriptDialog)
+PASS window close (WindowClose)
+NOT TESTED fullscreen handler (the engine rejected: not granted)
+PASS window unchanged by fullscreen
+PASS no message reaches the host
+PASS a title cannot change the origin line
+PASS certificate failure is cancelled and hidden
+PASS basic authentication is cancelled
+FAIL client certificate request is cancelled (Certificate)
+NOT TESTED external protocol handler (saw: no event)
+NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader
+PASS renderers run below the host's integrity (0x0000,0x0000,0x0000,0x0000,0x0000,0x0000)
+PASS a changed address hides the page
+PASS a failed renderer hides its tab
+PASS window closes
+PASS temporary data removed
+PASS no engine process remains
+31 passed, 1 failed, 2 event rows not run, runtime 159.0.4402.78

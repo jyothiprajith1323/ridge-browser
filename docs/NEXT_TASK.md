@@ -1,6 +1,6 @@
 # Next task
 
-**No disposable Windows desktop exists yet.** The prepared route is Windows Sandbox on the development laptop: see [windows sandbox](windows-sandbox.md) for the owner's approval step, the input builder (`scripts/sandbox/prepare-input.sh`, no SDK needed in the Sandbox) and the exact run. It also measures a build of `a5401cc` in the same rotation when one is supplied. The steps below are the same run on any other disposable desktop.
+**The first isolated run is done** (Windows Sandbox, 2026-12-26, results in `docs/live-results/2026-12-26/`; route in [windows sandbox](windows-sandbox.md)). Left from it: a server certificate the engine accepts so the client-certificate row can run, a page that makes the engine raise the external-protocol event, the black band in the first Alpha screenshot, the 20.9 s cold start, and a screen-reader and DPI pass by hand. Windows Sandbox stays enabled on the laptop; to rerun, build a new input with `prepare-input.sh` and open `ridge-live.wsb`.
 
 On a disposable Windows 11 desktop with no real accounts, as a standard user, with the .NET 10 SDK and the WebView2 Runtime 157 or later already installed:
 
