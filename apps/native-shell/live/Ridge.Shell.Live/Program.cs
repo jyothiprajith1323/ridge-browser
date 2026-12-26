@@ -210,10 +210,18 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         var (width, height) = (window.ActualWidth, window.ActualHeight);
         window.WindowState = WindowState.Maximized;
         await Task.Delay(1000);
+        var corner = window.PointToScreen(new Point(0, 0));
+        var end = window.PointToScreen(new Point(window.ActualWidth, window.ActualHeight));
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(window).DpiScaleY;
         Record("maximised, the status line stays on the screen", OnScreen(area), Placed(area));
+        Record("maximised, the window fills exactly the free area",
+            Math.Abs(corner.X / scale - area.Left) < 1 && Math.Abs(corner.Y / scale - area.Top) < 1
+            && Math.Abs(end.X / scale - area.Right) < 1 && Math.Abs(end.Y / scale - area.Bottom) < 1,
+            $"{corner.X:F0},{corner.Y:F0} to {end.X:F0},{end.Y:F0}");
         Shot("harness-maximised");
         window.WindowState = WindowState.Normal;
         await Task.Delay(500);
+        Record("restoring returns to the earlier size", Math.Abs(window.ActualWidth - width) < 1 && Math.Abs(window.ActualHeight - height) < 1);
         window.Width = window.MinWidth;
         window.Height = window.MinHeight;
         await Task.Delay(500);

@@ -82,8 +82,8 @@ internal partial class ShellWindow : Window
         Maximise.Click += (_, _) =>
             WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
         CloseWindow.Click += (_, _) => Close();
-        // A window without a system frame overhangs the screen edges when maximised.
-        StateChanged += (_, _) => Frame.Margin = new Thickness(WindowState == WindowState.Maximized ? 7 : 0);
+        SourceInitialized += (_, _) => System.Windows.Interop.HwndSource
+            .FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle)!.AddHook(WorkArea.Hook);
         PreviewKeyDown += Shortcuts;
         // The engine starts now, while the window is still being laid out. No view exists until
         // StartViews, and each view gets every rule before it loads anything.
