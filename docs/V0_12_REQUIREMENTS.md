@@ -22,7 +22,7 @@ An isolated run means `live-check.ps1 -Isolated` completed end to end, as a stan
 | `live-check.ps1` completes | BLOCKED, never completed | Exit 0 on a disposable desktop |
 | DPI change, screen reader | BLOCKED | Both tried and recorded |
 | Startup, memory, idle CPU against Edge | PARTIAL, measured before 0.11's startup changes | Remeasured with equal milestones, five runs each |
-| Host updates | BLOCKED: automatic updates decided on 2026-12-26, no updater designed | A named person who publishes them, recorded in ROADMAP, and an updater design with signing, rollback and downgrade refusal |
+| Host updates | Owner named: the repository owner, through GitHub Releases. Updater designed, not built | Signing chosen, and the updater built and tested as in the [draft design](update-design.md), before any distribution |
 | Written go/no-go for 0.12 | PASS, **as a no-go** | A new written GO that cites the isolated results |
 
 These are also unverified and need their own isolated row before any live browsing: browser-process failure (only renderer failure has been tried); SmartScreen blocking (today only the setting is read back); the `window.close()` listener check added on 2026-12-24.

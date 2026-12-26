@@ -14,7 +14,7 @@ Each step has an entry condition. Nothing below is promised by date. Security an
 - Native shell: an address field limited to a short allow list of fixture and documentation origins, with the origin line still drawn outside the content.
 - Replace the private-handler workaround with a self-hosted `CoreWebView2Controller` (see [technical debt](TECHNICAL_DEBT.md)).
 - Apply the [design system](design-system.md) to the native shell.
-- Updates are automatic (owner's decision, 2026-12-26). The WebView2 Runtime already updates itself through Microsoft and Ridge asks for a restart. Ridge's own updater does not exist: it needs a design, signing, rollback and downgrade refusal, and someone to publish the updates, before any distribution.
+- Updates are automatic, published by the repository owner through GitHub Releases (owner's decisions, 2026-12-26). The WebView2 Runtime already updates itself. Ridge's own updater is a [draft design](update-design.md), not built; it needs signing first.
 
 ## Later, each needing its own decision record
 
@@ -24,4 +24,4 @@ Each step has an entry condition. Nothing below is promised by date. Security an
 - Migration from Edge, excluding bookmarks, favourites and extensions, as a separate authorisation.
 - Windows worker isolation, then Windows review.
 - MCP: workspace-scoped permissions, revocation and audit history, tested in an isolated assistant session. No approval through MCP, no script execution, no access to sessions or credentials.
-- Installer, signing and updates. Not before an owner for updates exists.
+- Installer, signing and updates, following the [draft design](update-design.md).
