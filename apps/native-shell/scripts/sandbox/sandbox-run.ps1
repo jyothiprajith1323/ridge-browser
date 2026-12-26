@@ -1,5 +1,5 @@
 <#
-NOT YET RUN (parse-checked only). LogonCommand for ridge-live.wsb. Runs inside Windows Sandbox only, in Windows
+LogonCommand for ridge-live.wsb, and with -Accessibility for ridge-accessibility.wsb. Runs inside Windows Sandbox only, in Windows
 PowerShell 5.1, as the sandbox's own account (WDAGUtilityAccount, documented as "should be an
 administrator account"). It refuses to run anywhere else.
 
@@ -34,6 +34,7 @@ UNVERIFIED (each needs a first real run to confirm):
   U4 loopback (127.0.0.1) works with Networking=Disable;
   U5 resolved: live-check.ps1 has -BinDir since 0.11.
 #>
+param([switch]$Accessibility)
 $ErrorActionPreference = "Stop"
 $In = "C:\RidgeLive\input"
 $Out = "C:\RidgeLive\results"
@@ -123,6 +124,31 @@ if ($LASTEXITCODE -ne 0) { Finish 2 "BLOCKED: could not grant the throwaway user
 # data-folder ownership checks test that user. A scheduled task is not used: an interactive task needs
 # the user signed in, and a non-interactive one gets no visible desktop (preflight would say BLOCKED).
 $credential = New-Object System.Management.Automation.PSCredential ($UserName, $secure)
+if ($Accessibility) {
+    # Only the accessibility trace, with Narrator off and then on. Narrator is started by the Sandbox's
+    # own account, as the owner did by hand.
+    $trace = Join-Path $Work "native-shell\scripts\sandbox\accessibility-trace.ps1"
+    $worst = 0
+    foreach ($label in "narrator-off", "narrator-on") {
+        if ($label -eq "narrator-on") {
+            Start-Process (Join-Path $env:SystemRoot "System32\Narrator.exe")
+            Start-Sleep 15
+            $running = [bool](Get-Process Narrator -ErrorAction SilentlyContinue)
+            Note "Narrator running: $running"
+            if (-not $running) { $worst = 2; break }
+        }
+        $p = Start-Process $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $userResults -PassThru `
+            -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$trace`"", "-Results", "`"$userResults`"", "-BinDir", "`"$Work\bin`"", "-Label", $label `
+            -RedirectStandardOutput (Join-Path $userResults "console-$label.txt") -RedirectStandardError (Join-Path $userResults "console-error-$label.txt")
+        $null = $p.Handle
+        if (-not $p.WaitForExit(420000)) { Note "$label trace stopped after 7 minutes"; Stop-Process -Id $p.Id -Force; $worst = 2; continue }
+        Note "$label trace exit $($p.ExitCode) (0 quiet, 1 events kept arriving, 2 could not run)"
+        $worst = [Math]::Max($worst, [int]$p.ExitCode)
+    }
+    Get-Process Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
+    Finish $worst "accessibility trace copied; close the sandbox to discard everything else"
+}
 $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"", "-Isolated",
     "-Results", "`"$userResults\live-results`"", "-BinDir", "`"$Work\bin`"")
 # The startup comparison: a baseline build mapped as bin\Baseline is measured in the same rotation.
