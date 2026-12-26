@@ -2,6 +2,16 @@
 
 A running log, newest first. Each entry: what was done, on which branch and commit, what was verified, what is blocked, and what to do next. Summaries live in [project status](PROJECT_STATUS.md) and the [acceptance matrix](ACCEPTANCE_MATRIX.md).
 
+## 2026-12-26: first isolated live run
+
+Windows Sandbox, enabled by the owner, networking off, as a throwaway standard user; commit `16040c9` with `a5401cc` as the baseline. Results in `docs/live-results/2026-12-26/`.
+
+- Event rows: 31 passed, 1 failed, 2 not run. The failure is the client-certificate row: the engine refused the test server's own certificate before asking for ours, so the handler never ran. The harness now records that case as not tested.
+- Lifecycle rows (killed host, two instances, cleanup) and accessibility reachability passed.
+- Startup, medians of five warm runs: Ridge 2.46 s, baseline 2.53 s, Edge InPrivate 2.06 s, under the 3 s target. The reordering in `feaff61` is neutral in this setting (inside the spread). The first cold start in a fresh Sandbox took 20.9 s to ready.
+- `sandbox-run.ps1` (`00e2f1b`) now waits on live-check itself; its commit message says the run hung, which was wrong: it was still measuring. The change is kept because it is still the right wait.
+- Not done: DPI, screen reader, SmartScreen; owner for host updates. 0.11 is still not accepted.
+
 ## 2026-12-25: integration, CI fixes, Windows Sandbox preparation
 
 **Integration.** With the owner's approval, #1 to #8 were merged into `main` bottom-up with merge commits, then #11 (the cleanup fix). `main` is 0.10 plus that fix, CI green. #9 (0.11) is retargeted to `main`, still a draft. The companion and dashboard design work was split from #10 into #12 against `main`; #10 merges #12 and keeps the native colours.

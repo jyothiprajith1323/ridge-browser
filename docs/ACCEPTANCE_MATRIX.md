@@ -2,9 +2,9 @@
 
 One row per gate. PASS needs a test or an observed result you can repeat; BLOCKED says what is missing; PLANNED has no code. The native prototype's security rows, with the event behind each, are in [native shell](native-shell.md#security-matrix) and are summarised here, not copied.
 
-Updated 2026-12-25 at the head of `feature/ridge-core-v0.11`. CI at that head: run 51736044773, all jobs green.
+Updated 2026-12-26 with the first isolated live run (Windows Sandbox, `16040c9`).
 
-**"PASS (owner's desktop)"** means one non-isolated run on the owner's Windows 11 laptop on 2026-12-20, of the build before the 0.11 stabilization commits (`feaff61` and later). Those rows do not cover the current code, and no row passes in an isolated run yet. The raw log from that run was not kept; the screenshots were.
+**"PASS (isolated)"** means observed in Windows Sandbox as a throwaway standard user with networking off, on 2026-12-26, at `16040c9`, with the raw results in `docs/live-results/2026-12-26/`. Windows Sandbox shares the host's kernel; it is disposable, not a separate machine.
 
 ## 0.11 gates (from the [specification](native-prototype-v011.md))
 
@@ -13,20 +13,21 @@ Updated 2026-12-25 at the head of `feature/ridge-core-v0.11`. CI at that head: r
 | Builds with a locked restore, no warnings | PASS | CI `native-build`, Linux and Windows; also built locally on Linux with SDK 10.0.405 |
 | Unit tests: origin rule, content gate, serving, cleanup | PASS | 15 of 15 expected cases |
 | Refuses to start elevated, before writing anything | PASS | CI `native-refusal` on the elevated hosted runner |
-| Event rows run against a hostile page | PARTIAL | Owner's desktop, not isolated: 27 passed, 0 failed, 6 not run |
-| External protocol, download, Save As, screen capture, client certificate | BLOCKED | Each could reach something outside the test on a desktop in use |
-| External protocol handler itself | BLOCKED | Harness case added (a tab whose page is a `mailto:` address, isolated runs only); not yet run |
-| Content cannot change or cover the origin line | PASS (owner's desktop) | Harness rows: origin from source, rapid switching, minimum size |
-| Renderers below the host's integrity | PASS (owner's desktop) | Harness row |
-| Temporary folder removed: close, killed host, two instances | PASS (owner's desktop) | `live-check.ps1` rows, run separately |
-| `live-check.ps1` completes end to end | BLOCKED | Never completed. No disposable Windows desktop exists; Windows Sandbox is prepared ([windows sandbox](windows-sandbox.md)) and needs the owner to enable it |
-| DPI change, screen reader | BLOCKED | Not tried |
-| Screenshots of both tabs and a refusal | PASS (owner's desktop) | `docs/screenshots/native-*.png`; not isolated |
-| Startup, memory, idle CPU against Edge, five runs each | PARTIAL | Recorded before 0.11's startup changes. The app now records its own startup milestones and `live-check.ps1 -BaselineExe` compares builds; neither has run on Windows |
+| Event rows run against a hostile page | PARTIAL | Windows Sandbox, standard user, 2026-12-26 at `16040c9`: 31 passed, 1 failed, 2 not run ([live run](live-results/2026-12-26/)). The failure is the client certificate row below |
+| External protocol, download, Save As, screen capture | PASS (isolated) | [live run](live-results/2026-12-26/): each refused, with its event |
+| External protocol handler itself | NOT TESTED | Ran in isolation; the engine raised no event for the `mailto:` page, so the handler was not exercised |
+| Client certificate request is cancelled | NOT TESTED | Ran in isolation and was recorded FAIL: the engine rejected the test server's own certificate first (a `Certificate` refusal), so no client certificate was ever requested. Still refused; the row's handler did not run. The harness now records this case as not tested |
+| Content cannot change or cover the origin line | PASS (isolated) | Harness rows: origin from source, rapid switching, minimum size |
+| Renderers below the host's integrity | PASS (isolated) | Renderers at untrusted (0x0000), host at medium (0x2000); a failed lookup counts as failing ([live run](live-results/2026-12-26/)) |
+| Temporary folder removed: close, killed host, two instances | PASS (isolated) | `live-check.ps1` rows ([live run](live-results/2026-12-26/)) |
+| `live-check.ps1` completes end to end | PASS (isolated) | Completed in Windows Sandbox as a throwaway standard user, networking off, 32 minutes ([live run](live-results/2026-12-26/)); exit 1 because of the client certificate row |
+| DPI change, screen reader | BLOCKED | Not tried; the harness does not cover them. The two accessibility-reachability rows passed |
+| Screenshots of both tabs and a refusal | PASS (isolated) | `docs/live-results/2026-12-26/screenshots`. The first Alpha shot shows a black band where the status line belongs; not yet explained |
+| Startup, memory, idle CPU against Edge, five runs each | PASS (isolated) | Medians of five warm runs: launch Ridge 2.46 s, baseline `a5401cc` 2.53 s, Edge InPrivate 2.06 s; under the 3 s target. Memory and idle CPU level with the baseline. The first, cold start in a fresh sandbox took 20.9 s to ready (18.2 s before the first controller) ([live run](live-results/2026-12-26/)) |
 | Owner named for host updates before distribution | BLOCKED | No one named; distribution has not started |
 | Written go/no-go for 0.12 | PASS | No-go, in [native shell](native-shell.md#recommendation-for-012-no-go) |
 
-**0.11 is not accepted.** Live verification on a disposable desktop is required for GO.
+**0.11 is not accepted.** The first isolated run is recorded above; still open are the client-certificate and external-protocol handlers, DPI and screen reader, and an owner for host updates.
 
 ## Standing gates (all milestones)
 

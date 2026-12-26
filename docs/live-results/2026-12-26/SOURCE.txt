@@ -1,0 +1,17 @@
+commit 16040c94226e01a1ca301fc748dcb1c24b7b47f018db536d0daa639872c0bb29
+sdk 10.0.405
+publish: Release, win-x64, self-contained, restore without lock file
+81b1a0223f24be0145350fc5c08037274f64f8ce6a6459882036bcde4b38e409  Live/Ridge.Shell.Live.dll
+a967c7610cffac0040c93ebf0f03dc5eb66dc16a1b2dcfc240b0c0054ba99fc9  Live/Ridge.Shell.Policy.dll
+9748cae531e22febf31ee5572e22aca69ece7c39476a507675fb20f0761590bd  Live/Ridge.Shell.dll
+bc1f395b8890b8d41198e667a907972535ed31ef2372e1c065e1e159c82c93e4  Preflight/Ridge.Preflight.dll
+a967c7610cffac0040c93ebf0f03dc5eb66dc16a1b2dcfc240b0c0054ba99fc9  Preflight/Ridge.Shell.Policy.dll
+a967c7610cffac0040c93ebf0f03dc5eb66dc16a1b2dcfc240b0c0054ba99fc9  Shell/Ridge.Shell.Policy.dll
+9748cae531e22febf31ee5572e22aca69ece7c39476a507675fb20f0761590bd  Shell/Ridge.Shell.dll
+
+baseline (bin/Baseline, Ridge.Shell only):
+commit a5401cc9c013a1d733a815bed8a0cff6e21c336ac4d2faf90b11d4251b32ed67
+98205d264e386c1e0acfeb241d9ec7f25dc462b2df2c066326a5c0fce33b8ac1  Baseline/Ridge.Shell.Policy.dll
+b6aae3db7bbfb3ad78ba17cf3b7a9450b1f03adfad1ece395982cdbf5cdf2b55  Baseline/Ridge.Shell.dll
+pwsh PowerShell-7.7.1-win-x64.zip sha256 8f4c3878c8da9a5a599c23294fd585ab3c4269a4ec140cf18b7904cdca132a48 (GitHub release digest)
+webview2 MicrosoftEdgeWebView2RuntimeInstallerX64.exe Authenticode Valid, Microsoft Corporation

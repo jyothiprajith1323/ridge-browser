@@ -42,12 +42,14 @@ Sources: Microsoft's Windows Sandbox [overview](https://learn.microsoft.com/en-u
 
 When `input\bin\Baseline` exists, `sandbox-run.ps1` passes it as `-BaselineExe`, so the old build, the current build and Edge are measured in one rotation.
 
-## Unverified until the first run
+## Answered by the first run (2026-12-26)
 
-1. Whether the Sandbox account's token is elevated (the preflight records it).
-2. Whether a process started with `-Credential` gets a usable window on the Sandbox desktop.
-3. The Sandbox image's WebView2 Runtime version, and whether the offline installer works with networking off. The app removes `WEBVIEW2_*` variables, so a fixed-version runtime cannot be used.
-4. Whether loopback (`127.0.0.1`, used by the harness) works with networking off.
-5. Host memory: a 4 GB Sandbox with Ridge and Edge on a host with about 4 GB free may page.
+1. The Sandbox account's token is elevated (integrity 0x3000), so live-check runs as the throwaway user, whose token was not elevated (0x2000, `live-verification: eligible`).
+2. A process started with `-Credential` gets a usable window on the Sandbox desktop (session 1, `WinSta0\Default`); the Secondary Logon service was stopped and starts on demand.
+3. The Sandbox image has no WebView2 Runtime. The mapped offline Evergreen installer installed 159.0.4402.78 with networking off, in about six minutes.
+4. Loopback works with networking off: the fetch and websocket rows ran and saw no connection from the page.
+5. About 2.75 GB stayed free on the host during the measurements.
+
+The whole run took about 45 minutes: six for WebView2, seven for unpacking and copying, and 32 for live-check, most of it the measurement rotation. While it measures, the Sandbox can look idle for minutes at a time (an earlier note that it had hung was wrong).
 
 Sandbox timings (software rendering, the image's own Edge) are comparable only with each other in the same session, through the `-BaselineExe` rotation, not with the 2026-12-20 laptop numbers.

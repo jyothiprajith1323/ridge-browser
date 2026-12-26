@@ -1,0 +1,11 @@
+03:35:28 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+03:35:28 webview2 before: 
+03:35:28 webview2 per preflight: webview2-runtime: not found
+03:41:37 webview2 installer exit 0; after: 159.0.4402.78
+03:41:37 edge baseline: 159.0.4402.78
+03:48:28 secondary logon service: Stopped Manual
+03:48:28 throwaway user groups: Users
+03:48:32 baseline build: True
+03:48:32 starting live-check.ps1 -Isolated as the throwaway user
+04:20:36 live-check exit 1 (0 complete, 1 failed, 2 blocked, 3 incomplete)
+04:20:36 END exit=1 results copied; close the sandbox to discard everything else

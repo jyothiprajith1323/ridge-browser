@@ -132,9 +132,15 @@ Note "baseline build: $(Test-Path $baseline)"
 Note "starting live-check.ps1 -Isolated as the throwaway user"
 $p = Start-Process $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $userResults `
     -ArgumentList $arguments -RedirectStandardOutput (Join-Path $userResults "console.txt") `
-    -RedirectStandardError (Join-Path $userResults "console-error.txt") -Wait -PassThru
+    -RedirectStandardError (Join-Path $userResults "console-error.txt") -PassThru
+# Not Start-Process -Wait: in Windows PowerShell that waits for every descendant too, so one browser
+# helper left running kept the first sandbox run waiting after live-check had finished.
+$p.WaitForExit()
 $code = $p.ExitCode
 Note "live-check exit $code (0 complete, 1 failed, 2 blocked, 3 incomplete)"
+# Name, then stop, anything the throwaway user still runs, so the account can be removed.
+$left = Get-CimInstance Win32_Process | Where-Object { (Invoke-CimMethod -InputObject $_ -MethodName GetOwner -ErrorAction SilentlyContinue).User -eq $UserName }
+foreach ($q in $left) { Note "left running after live-check: $($q.Name)"; Stop-Process -Id $q.ProcessId -Force -ErrorAction SilentlyContinue }
 
 # Step 6: only the results folder leaves the sandbox.
 Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
