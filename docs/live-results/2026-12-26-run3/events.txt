@@ -1,0 +1,2 @@
+FAIL the shell started (WebView2 Runtime 159.0.4402.78. Temporary data is removed on close.)
+0 passed, 1 failed, 0 event rows not run, runtime 159.0.4402.78

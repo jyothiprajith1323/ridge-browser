@@ -84,7 +84,7 @@ Notes are stored unencrypted in the preview profile. Do not type anything real.
 ## Tests
 
 ```sh
-node --test apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
+node --test apps/companion/tests/background.test.js apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
 python3 -m unittest discover -s workers
 xvfb-run -a python workers/check_companion.py
 xvfb-run -a python workers/check_reading.py

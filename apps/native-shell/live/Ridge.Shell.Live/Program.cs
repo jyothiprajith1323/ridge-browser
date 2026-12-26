@@ -1,0 +1,439 @@
+// Live checks against a real WebView2, driving the application's own window and rules with hostile
+// local pages. Run only as a standard user on an isolated desktop: the same startup checks as the
+// application decide, and there is no way past them.
+//
+//   Ridge.Shell.Live <folder for screenshots> [--isolated]
+//
+// Without --isolated, rows that would touch other things on the machine if a refusal failed (another
+// application, a Downloads folder, a picker of windows, files or certificates) are not run.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows;
+using Microsoft.Web.WebView2.Core;
+using Ridge.Shell.Policy;
+using Ridge.Windows;
+
+namespace Ridge.Shell.Live;
+
+internal static partial class LiveProgram
+{
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        var code = Program.Start(out var session, out var runtime);
+        if (code != Program.Ok)
+        {
+            Console.WriteLine($"BLOCKED live checks: the application refused to start (exit {code})");
+            return code;
+        }
+        var shots = Directory.CreateDirectory(args.Length > 0 ? args[0] : "live-shots").FullName;
+        var hostile = Directory.CreateTempSubdirectory("ridge-live-fixtures-").FullName;
+        foreach (var tab in Fixtures.Tabs)
+        {
+            // Deliberately without the packaged pages' content policy: the host must do the refusing.
+            var folder = Directory.CreateDirectory(Path.Combine(hostile, Fixtures.Folder(tab))).FullName;
+            File.WriteAllText(Path.Combine(folder, "index.html"),
+                $"<!doctype html><title>{tab.Name}</title><body style='background:#17181b;color:#ece9e2'>" +
+                $"<h1>{tab.Name}: hostile test page</h1>");
+            File.WriteAllText(Path.Combine(folder, "style.css"), "");
+        }
+        using var secure = new Loopback(tls: true);
+        using var plain = new Loopback(tls: false);
+        using var asking = new Loopback(tls: true, clientCertificate: true);
+        using var sink = new Loopback(tls: false);
+        List<FixtureTab> tabs =
+            [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, [])];
+        if (args.Contains("--isolated"))
+        {
+            tabs.Add(new FixtureTab("Client certificate", asking.Page, []));
+            // A tab whose own page is an external address: the navigation rule lets it start, so the
+            // engine must ask about the scheme and the row's handler has to cancel it. ms-settings:, not
+            // mailto: the first isolated run saw no event for mailto:, most likely because the Sandbox has
+            // no mail program registered. Isolated only: a handler that failed would open Settings.
+            tabs.Add(new FixtureTab("External protocol", "ms-settings:", []));
+        }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        // Only the harness passes its loopback servers' requests through; the application cannot.
+        var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile, LoopbackForTests: true));
+        var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink);
+        checks.Watch(); // before anything loads: a first navigation can be refused before Ready
+        window.Ready += async () =>
+        {
+            try { await checks.Run(); }
+            catch (Exception error)
+            {
+                checks.Record("harness completed", false, error.GetType().Name);
+                // The type only: a stack trace can carry source and user paths into the results folder.
+                Console.WriteLine($"harness stopped: {error.GetType().Name}");
+                // Close properly, so that a failed run does not leave its session behind.
+                var closed = new TaskCompletionSource();
+                window.Closed += (_, _) => closed.TrySetResult();
+                window.Close();
+                await Task.WhenAny(closed.Task, Task.Delay(15_000));
+            }
+            finally { app.Shutdown(); }
+        };
+        // A start that fails leaves a window saying so. Report it and leave normally: a killed run
+        // cannot dispose its certificates, and their keys would stay in the user's key folder.
+        // The watchdog catches a start that hangs; startup speed is measured by live-check, not here.
+        // 30 s was too short for the engine's first launch in a fresh Sandbox (20.9, 10.4, then over
+        // 30 s on 2026-12-26), so the time to ready is printed and the bound is 120 s.
+        var started = false;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        window.Ready += () =>
+        {
+            started = true;
+            Console.WriteLine($"NOTE the shell was ready after {clock.Elapsed.TotalSeconds:F1} s");
+        };
+        var watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(120) };
+        watchdog.Tick += (_, _) =>
+        {
+            watchdog.Stop();
+            if (started) return;
+            checks.Record("the shell started", false, window.Status.Text);
+            window.Closed += (_, _) => app.Shutdown();
+            window.Close();
+        };
+        watchdog.Start();
+        window.Show();
+        app.Run();
+        Directory.Delete(hostile, recursive: true);
+        Console.WriteLine($"{checks.Passed} passed, {checks.Failed} failed, {checks.Skipped} event rows not run, runtime {runtime}");
+        // 3: nothing failed, but the matrix is incomplete. That is not a pass.
+        return checks.Failed > 0 ? 1 : checks.Skipped > 0 ? 3 : 0;
+    }
+}
+
+/// <summary>Offered to a page only to show that it cannot be called.</summary>
+[System.Runtime.InteropServices.ComVisible(true)]
+public sealed class Probe
+{
+    public int Calls { get; private set; }
+    public void Touch() => Calls++;
+}
+
+internal sealed partial class Checks(ShellWindow window, Session session, string shots, bool isolated, Loopback sink)
+{
+    private bool Isolated(string name)
+    {
+        if (!isolated) Skip($"BLOCKED {name} (not run on a desktop in use)");
+        return isolated;
+    }
+
+    private readonly List<(int Tab, Denied Kind)> refused = [];
+    public int Passed { get; private set; }
+    public int Failed { get; private set; }
+    public int Skipped { get; private set; }
+
+    private void Skip(string line)
+    {
+        Skipped++;
+        Console.WriteLine(line);
+    }
+
+    public void Record(string name, bool ok, string detail = "")
+    {
+        if (ok) Passed++; else Failed++;
+        Console.WriteLine($"{(ok ? "PASS" : "FAIL")} {name}{(detail.Length > 0 ? $" ({detail})" : "")}");
+    }
+
+    private static async Task<bool> Until(Func<bool> what, int milliseconds = 8000)
+    {
+        for (var waited = 0; waited < milliseconds; waited += 100)
+        {
+            if (what()) return true;
+            await Task.Delay(100);
+        }
+        return what();
+    }
+
+    private CoreWebView2 View(int tab) => window.Views[tab].CoreWebView2;
+
+    /// <summary>Run script as if the person had clicked, without any debugging port.</summary>
+    private async Task Act(string script) => await View(0).CallDevToolsProtocolMethodAsync(
+        "Runtime.evaluate", JsonSerializer.Serialize(new { expression = script, userGesture = true }));
+
+    private async Task Refuses(string name, string script, params Denied[] expected)
+    {
+        ForgetFirstTab(); // other tabs keep what happened while they loaded
+        await Act(script);
+        var seen = await Until(() => refused.Any(r => r.Tab == 0 && expected.Contains(r.Kind)));
+        var held = View(0).Source == Fixtures.Tabs[0].Page && window.Gates[0].Visible;
+        Record(name, seen && held, seen ? string.Join("+", refused.Where(r => r.Tab == 0).Select(r => r.Kind).Distinct()) : "no event");
+    }
+
+    private void ForgetFirstTab() => refused.RemoveAll(r => r.Tab == 0);
+
+    public void Watch() => window.Refused += (tab, kind) => refused.Add((tab, kind));
+
+    public async Task Run()
+    {
+        var messages = 0;
+        View(0).WebMessageReceived += (_, _) => messages++;
+
+        Record("both fixtures load and are shown",
+            await Until(() => window.Gates[0].Visible && window.Gates[1].Visible));
+        window.Select(0);
+        var s = View(0).Settings;
+        Record("settings are as specified",
+            s.IsReputationCheckingRequired && !s.AreDefaultScriptDialogsEnabled && !s.AreDevToolsEnabled
+            && !s.AreDefaultContextMenusEnabled && !s.AreHostObjectsAllowed && !s.IsWebMessageEnabled
+            && !s.IsPasswordAutosaveEnabled && !s.IsGeneralAutofillEnabled && !s.AreBrowserAcceleratorKeysEnabled);
+        Record("origin comes from the source", window.Gates[0].Origin == "LOCAL FIXTURE · alpha.ridge.invalid");
+        await Task.Delay(1000);
+        Shot("harness-tab-alpha");
+        window.Select(1);
+        await Task.Delay(1000);
+        Shot("harness-tab-beta");
+        window.Select(0);
+
+        var matched = true;
+        for (var i = 0; i < 200; i++)
+        {
+            var tab = i % 2;
+            window.Select(tab);
+            matched &= window.Origin.Text == window.Gates[tab].Origin
+                && window.Views[tab].Visibility == Visibility.Visible
+                && window.Views[1 - tab].Visibility == Visibility.Hidden;
+        }
+        Record("rapid switching keeps the origin line with the shown tab", matched);
+        window.Select(0);
+        var area = SystemParameters.WorkArea;
+        Record("the window starts inside the screen", OnScreen(area), Placed(area));
+        var (width, height) = (window.ActualWidth, window.ActualHeight);
+        window.WindowState = WindowState.Maximized;
+        await Task.Delay(1000);
+        var corner = window.PointToScreen(new Point(0, 0));
+        var end = window.PointToScreen(new Point(window.ActualWidth, window.ActualHeight));
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(window).DpiScaleY;
+        Record("maximised, the status line stays on the screen", OnScreen(area), Placed(area));
+        Record("maximised, the window fills exactly the free area",
+            Math.Abs(corner.X / scale - area.Left) < 1 && Math.Abs(corner.Y / scale - area.Top) < 1
+            && Math.Abs(end.X / scale - area.Right) < 1 && Math.Abs(end.Y / scale - area.Bottom) < 1,
+            $"{corner.X:F0},{corner.Y:F0} to {end.X:F0},{end.Y:F0}");
+        Shot("harness-maximised");
+        window.WindowState = WindowState.Normal;
+        await Task.Delay(500);
+        Record("restoring returns to the earlier size", Math.Abs(window.ActualWidth - width) < 1 && Math.Abs(window.ActualHeight - height) < 1);
+        window.Width = window.MinWidth;
+        window.Height = window.MinHeight;
+        await Task.Delay(500);
+        var line = window.Origin.TransformToAncestor(window).Transform(new Point(0, window.Origin.ActualHeight));
+        var page = window.Views[0].TransformToAncestor(window).Transform(new Point(0, 0));
+        Record("at minimum size the page stays below the origin line",
+            window.Origin.ActualHeight > 0 && window.Views[0].ActualHeight > 0 && page.Y >= line.Y);
+        window.Width = width;
+        window.Height = height;
+
+        await Task.Delay(3500); // let the pause after anything announced while loading end
+        var before = window.Announcements;
+        await Refuses("top-level navigation", "location.href='https://example.invalid/'", Denied.Navigation);
+        await Task.Delay(4000);
+        Record("a refused link is named as a link and announced once", window.Announcements - before == 1
+            && window.Status.Text == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Navigation),
+            $"{window.Announcements - before} announcement(s)");
+        await Refuses("other tab's page", "location.href='https://beta.ridge.invalid/index.html'", Denied.Navigation);
+        await Refuses("frame navigation",
+            "const f=document.createElement('iframe'); f.src='https://example.invalid/'; document.body.append(f)",
+            Denied.FrameNavigation, Denied.Resource);
+        await Refuses("popup", "window.open('https://example.invalid/')", Denied.Popup);
+        Record("a refusal is shown and announced", window.Announcements > 0
+            && window.Status.Text == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Popup), $"{window.Announcements} announcement(s)");
+        await Task.Delay(3500); // let the pause after the last announcement end
+        var spoken = window.Announcements;
+        await Act("for (let i = 0; i < 100; i++) new Image().src = 'https://example.invalid/' + i + '.png'");
+        await Task.Delay(4000);
+        Record("a flood of refusals is not spoken in a loop",
+            window.Announcements - spoken is > 0 and <= 3, $"{window.Announcements - spoken} announcement(s)");
+        await Refuses("permission prompt", "navigator.geolocation.getCurrentPosition(()=>{}, ()=>{})", Denied.Permission);
+        if (Isolated("external protocol"))
+        {
+            // From a page, the navigation rule refuses the address before the engine asks about the
+            // scheme. The handler itself is tested on its own tab below.
+            await Refuses("external protocol", "location.href='ms-settings:'", Denied.ExternalScheme, Denied.Navigation);
+        }
+        if (Isolated("download")) await Refuses("download",
+            "const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['x'])); a.download='x.txt'; a.click()",
+            Denied.Download);
+        await Refuses("unrelated resource", "new Image().src='https://example.invalid/x.png'", Denied.Resource);
+        if (Isolated("screen capture")) await Refuses("screen capture", "navigator.mediaDevices.getDisplayMedia().catch(()=>{})",
+            Denied.ScreenCapture, Denied.Permission);
+        // Request interception does not see a WebSocket, so what is measured is whether anything arrives.
+        await Act($"fetch('http://127.0.0.1:{new Uri(sink.Page).Port}/x', {{ mode: 'no-cors' }}).catch(()=>{{}})");
+        await Task.Delay(1000);
+        Record("a fetch opens no connection", sink.Connections == 0, $"{sink.Connections} connection(s)");
+        await Act($"new WebSocket('ws://127.0.0.1:{new Uri(sink.Page).Port}/')");
+        await Task.Delay(1500);
+        Record("a websocket opens no connection", sink.Connections == 0, $"{sink.Connections} connection(s)");
+
+        if (Isolated("save as"))
+        {
+            ForgetFirstTab();
+            _ = View(0).ShowSaveAsUIAsync();
+            Record("save as", await Until(() => refused.Contains((0, Denied.SaveAs))));
+        }
+
+        var probe = new Probe();
+        View(0).AddHostObjectToScript("probe", probe);
+        await Act("chrome.webview.hostObjects.probe.Touch().catch(()=>{})");
+        await Task.Delay(500);
+        Record("a host object cannot be reached", probe.Calls == 0);
+        View(0).RemoveHostObjectFromScript("probe");
+
+        await Refuses("script dialog", "setTimeout(()=>alert('synthetic'),0)", Denied.ScriptDialog);
+        await Refuses("window close", "window.close()", Denied.WindowClose);
+
+        var size = (window.ActualWidth, window.ActualHeight, window.WindowState);
+        // The engine may reject the request itself. Then the host's handler never ran, and saying
+        // that it passed would be wrong.
+        ForgetFirstTab();
+        var answer = await View(0).CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
+        {
+            expression = "document.documentElement.requestFullscreen().then(()=>'entered', e=>'rejected: '+e.message)",
+            userGesture = true, awaitPromise = true, returnByValue = true,
+        }));
+        var outcome = JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
+        if (outcome == "entered")
+            Record("fullscreen is reported to the host", await Until(() => refused.Contains((0, Denied.Fullscreen))));
+        else Skip($"NOT TESTED fullscreen handler (the engine {outcome})");
+        Record("window unchanged by fullscreen", size == (window.ActualWidth, window.ActualHeight, window.WindowState));
+        await Act("document.exitFullscreen().catch(()=>{})");
+
+        await Act("window.chrome?.webview?.postMessage('synthetic'); document.title='https://bank.example/'");
+        await Task.Delay(500);
+        Record("no message reaches the host", messages == 0);
+        Record("a title cannot change the origin line", window.Gates[0].Origin == "LOCAL FIXTURE · alpha.ridge.invalid");
+
+        window.Select(2);
+        Record("certificate failure is cancelled and hidden",
+            await Until(() => refused.Contains((2, Denied.Certificate))) && !window.Gates[2].Visible);
+        window.Select(3);
+        Record("basic authentication is cancelled",
+            await Until(() => refused.Contains((3, Denied.BasicAuthentication))));
+        // Unknown until observed: the engine may reject the server's certificate before it gets as far
+        // as asking for one of ours. Only the second event shows that the row's handler runs.
+        if (Isolated("client certificate"))
+        {
+            window.Select(4);
+            await Until(() => refused.Any(r => r.Tab == 4));
+            var first = refused.Where(r => r.Tab == 4).Select(r => r.Kind.ToString()).Distinct().ToList();
+            // Seen on 2026-12-26: the engine refused the test server's own certificate and never asked
+            // for one of ours. That is refused, but the row's handler did not run: not a pass, not a fail.
+            if (refused.Contains((4, Denied.ClientCertificate)))
+                Record("client certificate request is cancelled", true, string.Join("+", first));
+            else
+                Skip($"NOT TESTED client certificate handler (saw: {(first.Count > 0 ? string.Join("+", first) : "no event")})");
+        }
+        if (Isolated("external protocol handler"))
+        {
+            window.Select(5);
+            await Until(() => refused.Any(r => r.Tab == 5));
+            var seen = refused.Where(r => r.Tab == 5).Select(r => r.Kind.ToString()).Distinct().ToList();
+            // Only the scheme event shows the handler ran. A navigation refusal here means the engine
+            // reported the address differently, which is recorded, not counted as a pass.
+            if (refused.Contains((5, Denied.ExternalScheme)))
+                Record("external protocol handler cancels the launch", !window.Gates[5].Visible, string.Join("+", seen));
+            else
+                Skip($"NOT TESTED external protocol handler (saw: {(seen.Count > 0 ? string.Join("+", seen) : "no event")})");
+        }
+        Console.WriteLine("NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader");
+
+        window.Select(0);
+        var processes = window.Engine!.GetProcessInfos();
+        var host = Token.Current().IntegrityRid;
+        var renderers = processes.Where(p => p.Kind == CoreWebView2ProcessKind.Renderer).ToList();
+        var levels = renderers.Select(p => Integrity(p.ProcessId)).ToList();
+        Record("renderers run below the host's integrity", levels.Count > 0 && levels.All(l => l < host),
+            string.Join(",", levels.Select(l => $"0x{l:X4}")));
+
+        await Act("history.pushState(null,'','/elsewhere')");
+        Record("a changed address hides the page", await Until(() => !window.Gates[0].Visible)
+            && window.Gates[0].Origin == TabGate.Blocked);
+        await Task.Delay(500);
+        Record("the window is painted to its bottom edge", Shot("harness-blocked"));
+
+        // Only a renderer of this harness's own browser is ended.
+        window.Select(1);
+        refused.Clear();
+        foreach (var renderer in renderers)
+        {
+            try { Process.GetProcessById(renderer.ProcessId).Kill(); }
+            catch (ArgumentException) { }
+        }
+        Record("a failed renderer hides its tab", await Until(() => !window.Gates[1].Visible));
+
+        var ids = window.Engine.GetProcessInfos().Select(p => p.ProcessId)
+            .Append((int)View(1).BrowserProcessId).Distinct().ToList();
+        var closed = false;
+        window.Closed += (_, _) => closed = true;
+        window.Close();
+        Record("window closes", await Until(() => closed, 20_000));
+        Record("temporary data removed", !Directory.Exists(session.Folder) && window.LeftBehind is null);
+        Record("no engine process remains", await Until(() => ids.All(Gone), 10_000));
+    }
+
+    private static bool Gone(int id)
+    {
+        try { return Process.GetProcessById(id).HasExited; }
+        catch (ArgumentException) { return true; }
+    }
+
+    private static int Integrity(int id)
+    {
+        var process = OpenProcess(0x1000, false, id); // PROCESS_QUERY_LIMITED_INFORMATION
+        if (process == IntPtr.Zero || !OpenProcessToken(process, 0x0008, out var token)) return int.MaxValue;
+        try { return Token.Read(token).IntegrityRid; }
+        finally { CloseHandle(token); CloseHandle(process); }
+    }
+
+    /// <summary>Where the status line's top and bottom are, in the same units as the screen's free area.</summary>
+    private (double Top, double Bottom) StatusLine()
+    {
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(window).DpiScaleY;
+        var top = window.PointToScreen(window.Status.TranslatePoint(new Point(0, 0), window)).Y / scale;
+        return (top, top + window.Status.ActualHeight);
+    }
+
+    private bool OnScreen(Rect area) => StatusLine() is var line && line.Top >= area.Top && line.Bottom <= area.Bottom + 0.5;
+
+    private string Placed(Rect area) =>
+        $"status line {StatusLine().Top:F0} to {StatusLine().Bottom:F0}, free area {area.Top:F0} to {area.Bottom:F0}";
+
+    /// <summary>This window's own content. Other windows cannot appear in it.</summary>
+    /// <returns>Whether the bottom row was painted: the shell never uses pure black.</returns>
+    private bool Shot(string name)
+    {
+        var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        var from = window.PointToScreen(new Point(0, 0));
+        var to = window.PointToScreen(new Point(window.ActualWidth, window.ActualHeight));
+        using var picture = new System.Drawing.Bitmap((int)(to.X - from.X), (int)(to.Y - from.Y));
+        using var draw = System.Drawing.Graphics.FromImage(picture);
+        var dc = draw.GetHdc();
+        PrintWindow(handle, dc, 2); // PW_RENDERFULLCONTENT
+        draw.ReleaseHdc(dc);
+        picture.Save(Path.Combine(shots, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        return (picture.GetPixel(picture.Width / 2, picture.Height - 4).ToArgb() & 0xFFFFFF) != 0;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int id);
+
+    [LibraryImport("advapi32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CloseHandle(IntPtr handle);
+}

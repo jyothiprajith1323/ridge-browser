@@ -1,8 +1,9 @@
 """Offline fixture runner. No user-supplied navigation or persistent profiles."""
 import argparse
 import json
+import re
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1] / "apps" / "dashboard"
 
@@ -49,18 +50,19 @@ def run(browser, screenshot=None):
         page.fill("#notes", "changed")
         page.on("dialog", lambda dialog: dialog.accept())
         page.set_input_files("#file", {"name": "fixture.json", "mimeType": "application/json", "buffer": data})
-        page.wait_for_function("document.querySelector('#notes').value==='fixture B'")
+        # Locator assertions run outside the page, so the dashboard's CSP (no eval) still holds.
+        expect(page.locator("#notes")).to_have_value("fixture B")
         page.fill("#name", "Bad link")
         page.fill("#url", "javascript:alert(1)")
         page.press("#url", "Enter")
         assert "HTTPS" in page.inner_text("#notice")
         page.set_input_files("#file", {"name":"bad.json","mimeType":"application/json","buffer":b"[]"})
-        page.wait_for_function("document.querySelector('#notice').textContent.startsWith('Invalid backup')")
+        expect(page.locator("#notice")).to_have_text(re.compile(r"^Invalid backup"))
         assert page.input_value("#notes") == "fixture B"
         other = context.new_page()
         other.goto((ROOT / "index.html").as_uri())
         other.fill("#notes", "other writer")
-        page.wait_for_function("document.querySelector('#notice').textContent.startsWith('Another tab')")
+        expect(page.locator("#notice")).to_have_text(re.compile(r"^Another tab"))
         page.fill("#notes", "must not overwrite")
         other.reload()
         assert other.input_value("#notes") == "other writer"

@@ -1,0 +1,43 @@
+NOTE the shell was ready after 3.4 s
+PASS both fixtures load and are shown
+PASS settings are as specified
+PASS origin comes from the source
+PASS rapid switching keeps the origin line with the shown tab
+PASS the window starts inside the screen (status line 544 to 560, free area 0 to 567)
+FAIL maximised, the status line stays on the screen (status line 591 to 607, free area 0 to 567)
+PASS at minimum size the page stays below the origin line
+PASS top-level navigation (Navigation+Resource)
+PASS a refused link is named as a link and announced once (1 announcement(s))
+PASS other tab's page (Navigation+Resource)
+PASS frame navigation (FrameNavigation)
+PASS popup (Popup)
+PASS a refusal is shown and announced (4 announcement(s))
+PASS a flood of refusals is not spoken in a loop (1 announcement(s))
+PASS permission prompt (Permission)
+PASS external protocol (Navigation)
+PASS download (Download)
+PASS unrelated resource (Resource)
+PASS screen capture (ScreenCapture)
+PASS a fetch opens no connection (0 connection(s))
+PASS a websocket opens no connection (0 connection(s))
+PASS save as
+PASS a host object cannot be reached
+PASS script dialog (ScriptDialog)
+PASS window close (WindowClose)
+NOT TESTED fullscreen handler (the engine rejected: not granted)
+PASS window unchanged by fullscreen
+PASS no message reaches the host
+PASS a title cannot change the origin line
+PASS certificate failure is cancelled and hidden
+PASS basic authentication is cancelled
+NOT TESTED client certificate handler (saw: Certificate)
+PASS external protocol handler cancels the launch (ExternalScheme)
+NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader
+PASS renderers run below the host's integrity (0x0000,0x0000,0x0000,0x0000,0x0000,0x0000)
+PASS a changed address hides the page
+PASS the window is painted to its bottom edge
+PASS a failed renderer hides its tab
+PASS window closes
+PASS temporary data removed
+PASS no engine process remains
+37 passed, 1 failed, 2 event rows not run, runtime 159.0.4402.78

@@ -1,0 +1,48 @@
+# Acceptance matrix
+
+One row per gate. PASS needs a test or an observed result you can repeat; BLOCKED says what is missing; PLANNED has no code. The native prototype's security rows, with the event behind each, are in [native shell](native-shell.md#security-matrix) and are summarised here, not copied.
+
+Updated 2026-12-26 with the first isolated live run (Windows Sandbox, `16040c9`).
+
+**"PASS (isolated)"** means observed in Windows Sandbox as a throwaway standard user with networking off, on 2026-12-26, at `16040c9`, with the raw results in `docs/live-results/2026-12-26/`. Windows Sandbox shares the host's kernel; it is disposable, not a separate machine.
+
+## 0.11 gates (from the [specification](native-prototype-v011.md))
+
+| Gate | State | Evidence or reason |
+|---|---|---|
+| Builds with a locked restore, no warnings | PASS | CI `native-build`, Linux and Windows; also built locally on Linux with SDK 10.0.405 |
+| Unit tests: origin rule, content gate, serving, cleanup | PASS | 15 of 15 expected cases |
+| Refuses to start elevated, before writing anything | PASS | CI `native-refusal` on the elevated hosted runner |
+| Event rows run against a hostile page | PARTIAL | Windows Sandbox, standard user. Run 1 (`16040c9`): 31 passed, 1 failed, 2 not run. [run 2](live-results/2026-12-26-run2/) (`cfb263a`): 32 passed, 0 failed, 2 not run, and the same in run 4 (`7e61229`): client certificate (untestable, below) and the fullscreen handler (the engine did not grant fullscreen) |
+| External protocol, download, Save As, screen capture | PASS (isolated) | [live run](live-results/2026-12-26/): each refused, with its event |
+| External protocol handler itself | PASS (isolated) | [run 2](live-results/2026-12-26-run2/): an `ms-settings:` page raised the scheme event and the handler cancelled it. Run 1 used `mailto:` and saw no event |
+| Client certificate request is cancelled | UNTESTABLE here | Ran in isolation and was recorded FAIL: the engine rejected the test server's own certificate first (a `Certificate` refusal), so no client certificate was ever requested. Still refused; the row's handler did not run. The harness now records this case as not tested. Reaching it needs a server certificate the engine trusts, which means changing certificate trust; the brief rules that out, even inside the Sandbox. Defence in depth: the server-certificate rule refuses first, and that row passes |
+| Content cannot change or cover the origin line | PASS (isolated) | Harness rows: origin from source, rapid switching, minimum size |
+| Renderers below the host's integrity | PASS (isolated) | Renderers at untrusted (0x0000), host at medium (0x2000); a failed lookup counts as failing ([live run](live-results/2026-12-26/)) |
+| Temporary folder removed: close, killed host, two instances | PASS (isolated) | `live-check.ps1` rows ([live run](live-results/2026-12-26/)) |
+| `live-check.ps1` completes end to end | PASS (isolated) | Completed three times in Windows Sandbox as a throwaway standard user, networking off (32, 14 and 13 minutes). Run 2 recorded one "window closed when asked" failure during an uncounted warm-up, without naming the program; run 3, which names it, saw none. Run 2's orchestration also reported exit 0 for a failed live-check, fixed since |
+| Screen reader (Narrator) | OPEN: reported by hand, not reproduced | Owner, run 3: Narrator kept saying "Beta", "Alpha" and the app name after a click. [Run 5](live-results/2026-12-26-run5/) recorded every accessibility event for 14 s after real clicks, Narrator off and on: one short burst per click, none after 6 s. It records events, not speech, and did not press Tab or click inside the page. Not a pass until a person confirms it. Refusals are not announced (debt 27) |
+| Display scale (DPI) | BLOCKED | Windows Sandbox offers no display settings; needs another disposable Windows desktop |
+| Screenshots of both tabs and a refusal | PASS (isolated) | `docs/live-results/2026-12-26-run2/screenshots`; the black band in run 1's first shot is gone now that the capture waits for the frame to be painted |
+| Startup, memory, idle CPU against Edge, five runs each | PASS (isolated) | Run 1 medians of five warm runs: launch Ridge 2.46 s, baseline `a5401cc` 2.53 s, Edge InPrivate 2.06 s; run 2: Ridge 2.46 s, baseline 3.06 s, Edge 2.30 s; run 3: Ridge 2.77 s, baseline 2.33 s, Edge 2.17 s; run 4: Ridge 2.81 s, baseline 2.48 s, Edge 2.18 s. Across runs the baseline and current builds overlap: no startup change is shown either way; under the 3 s target. Memory and idle CPU level with the baseline. The first, cold start in a fresh sandbox took 20.9 s to ready in run 1 and 10.4 s in run 2 (18.2 s before the first controller) ([live run](live-results/2026-12-26/)) |
+| Owner named for host updates before distribution | PASS | The repository owner, publishing automatically through GitHub (2026-12-26). No backup. The updater itself is only a [draft design](update-design.md), and distribution has not started |
+| Written go/no-go for 0.12 | PASS | No-go, in [native shell](native-shell.md#recommendation-for-012-no-go) |
+
+**0.11 is not accepted.** Still open: the screen reader by ear, a display-scale check on another disposable desktop, a decision on the client-certificate row that cannot be tested here, and a run of the recoloured build.
+
+## Standing gates (all milestones)
+
+| Gate | State | Evidence |
+|---|---|---|
+| Rust format, Clippy with warnings as errors | PASS | CI `core`, `desk`; local 2026-12-24 |
+| Every expected Rust case runs, debug and release | PASS | `check_expected_tests.py`: 90 Linux core cases, desk cases |
+| MCP tool list unchanged (four tools) | PASS | `tests/stdio.rs` |
+| MCP Python SDK 1.29.0 | PASS | `scripts/check_mcp.py`, in CI from 0.11 |
+| MCP in an installed coding assistant | NOT ATTEMPTED | Needs an isolated assistant session with synthetic data |
+| Companion permissions are `storage` and `sidePanel` only | PASS | `manifest.test.js` |
+| Companion browser checks | PASS, with known intermittency | Four checks under Xvfb in CI. The reading-list check has aborted intermittently in the past ([verification](verification.md)). Cleanup timeout fixed at its cause (#11); background-tab clicks guarded (transfer 9/9 at three screen sizes under load) |
+| Dashboard browser check | PASS | `workers/check.py`, in CI from 0.11 |
+| Windows review off by default | PASS | `windows-default` list; feature-gated |
+| Graphical approval disabled | PASS | By [decision](approval-decision.md); no code path |
+| Opt-in audit schema and redaction tests unchanged | PASS | storage suite |
+| No secrets, user paths or real data in the repository | PASS | Scoped commits staged by name; reviewed diffs |

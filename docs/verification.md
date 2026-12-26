@@ -165,3 +165,38 @@ Local: same WSL2 machine. CI results are on the pull request.
 | Screenshots, private Xvfb: narrow window, sidebar and 200% zoom | Manual |
 
 Defects found and fixed during testing: the file panel's key handler cancelled Enter, Space and Tab; a follow-up edit left a syntax error that no unit test would have caught; and confirming an import twice quickly raised an error. Each now has a test. Not verified: a screen reader, the sidebar's own file picker, Windows or Wayland use, physical input, a real upgrade from 0.9 by hand, and the 0.11 prototype, which does not exist.
+
+# 0.11 verification
+
+| Check | Where | Result |
+|---|---|---|
+| Existing Rust, MCP, launcher, Node and browser checks | Local WSL2 | Pass, same counts as 0.10 |
+| Native locked restore and build, warnings as errors | CI Ubuntu and Windows; local Linux | Pass. Compiling is not running |
+| Native unit cases | CI Ubuntu and Windows | 14 of 14 each; junction on Windows, symbolic link on Linux |
+| Preflight on hosted Windows | CI | Elevated, integrity 0x3000, interactive desktop, runtime 158.0.4370.61 |
+| Refusal while elevated, data folder unchanged | CI Windows | Pass |
+| Window, event matrix, renderer integrity, live cleanup, screenshots, performance | | **Blocked: no standard-user Windows desktop** |
+
+The first version of the refusal check also compared timestamps and reported a difference it did not print. The check now asserts only names and file contents, which is narrower, and prints metadata differences without failing on them. The next run showed one: the session folder's own timestamp, 2.7 ms later than first read. The programs under test started tens of seconds after the folder was set up, so this is read as the setup writes being reflected late. That is an inference.
+
+**Open: `check_reading.py` is intermittent.** On CI run 50575721547 (commit 20de27b, first attempt) the first click on the start page stayed "outside of the viewport" until it timed out; the 12 companion checks before it passed. It was not rerun. Locally with the same default virtual screen, one batch of 10 had one saved-state mismatch and one run that reached the 90 s limit without output; 12 further runs on this branch and 12 on the 0.10 branch all passed. The extension is unchanged in 0.11; the shared startup helper is not. Cause unknown. The check now prints the window and button geometry, or the differing state, when it fails.
+
+## Live run on the owner's desktop, 2026-12-20
+
+The owner authorised testing on their own Windows 11 laptop as a standard user. This is **not** isolated-environment evidence. The application was cross-built in WSL as self-contained win-x64 and copied to a new temporary folder; nothing was installed and no policy or certificate store was changed. Real app: both pages, tab switching, Ctrl+1/2/Tab, refused outside link, minimum and large window sizes at 125%, close and cleanup, killed host, two instances: all passed. Harness: 27 passed, 0 failed, 6 event rows not run, after two product and three harness fixes. CI run 50609977386 on `61bf8db`, first attempt: all nine jobs passed. Rows, measurements and what stayed blocked are in [native-shell](native-shell.md). Edge was run only with throwaway `--user-data-dir` folders, removed afterwards.
+
+After the fixes, on Linux: `cargo fmt`, both clippy runs, the guard suites (90 and 18, debug and release), demo, release build, `check_mcp.py` (mcp 1.29.0 and 2.4.0), worker and Node tests, dashboard check, and the companion, reading, transfer and cleanup browser checks all passed. CI now aborts a browser check before the job limit so that a hang prints its stack; nothing is retried.
+
+A possible cause of the earlier reading-list state mismatch, **not confirmed**: the extension's `reconcile()` reads the saved state and writes it back on tab events, so it could overwrite the state the test seeds just after the start page appears. It does not explain the "outside of the viewport" failure.
+
+
+## Audit and stabilization, 2026-12-24
+
+On WSL2 (Linux 6.18, 2 vCPU, 6 GB) with Rust 1.100.1, Node 24, Python 3.14, Chrome for Testing 159.0.8154.6 and .NET SDK 10.0.405 installed from Microsoft's archive after checking its published SHA-512. No Windows program was run.
+
+- `cargo fmt`, Clippy with warnings as errors, and every expected case for `linux` (90) and `linux-desk`, debug and release, passed. Inside this session's command sandbox the six `isolation` tests fail on SQLite's "read-only filesystem" in the sandbox's temporary folder; outside it all six pass. Results here come from runs outside it.
+- `check_mcp.py` passed on mcp 1.29.0 against the release binary. 2.4.0 was not run this time.
+- **`workers/check.py` was broken and outside CI.** Its string waits use eval, which the dashboard's policy refuses. Replaced with locator assertions; it passes and now runs in CI.
+- All four native projects build on Linux without warnings; 15 of 15 unit cases pass, including a new one for request serving.
+- Companion checks under Xvfb: companion 12, reading 16, transfer 8 and cleanup 2 passed on most runs, slowly (up to 198 s of the 240 s budget). **Intermittent:** two of the first five `check_reading.py` runs stopped at 240 s before any result. Its results were printed only at the end, so an abort could not say how far it got, or whether the run had hung or was only slow; each check now prints as it passes, and the harness names its start-up steps. With the window and screen sized and the start page brought forward before the first click, six of six runs passed. That narrows the cause; it does not prove it. One `check_cleanup.py` run in five timed out waiting for the profile lock to clear; three repeats passed, and a failure now prints whether the lock remains and whether its process is alive.
+- `live-check.ps1` printed an incomplete event matrix but still exited 0; it now exits 3, as its header said.

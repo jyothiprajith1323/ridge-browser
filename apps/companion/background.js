@@ -36,6 +36,7 @@ async function live(windowId) {
 /** Forget tabs that are gone. Note which of ours left the bundled pages. */
 async function reconcile() {
   let state = await loadState();
+  const before = JSON.stringify(state);
   const created = await createdTabs();
   const shown = managed(created, await contexts(), base);
   const showing = new Map(shown.map((t) => [t.id, t.ref]));
@@ -56,7 +57,8 @@ async function reconcile() {
     }
   }
   await saveCreated(created);
-  await saveState(state);
+  // Every tab load comes through here. Writing back an unchanged state could only undo a newer one.
+  if (JSON.stringify(state) !== before) await saveState(state);
 }
 
 /** Show `ref`: focus its tab if it has one in this window, otherwise make exactly one. */

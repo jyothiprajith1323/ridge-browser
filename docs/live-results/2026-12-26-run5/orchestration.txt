@@ -1,0 +1,11 @@
+11:35:07 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+11:35:07 webview2 before: 
+11:35:07 webview2 per preflight: webview2-runtime: not found
+11:39:13 webview2 installer exit 0; after: 159.0.4402.78
+11:39:14 edge baseline: 159.0.4402.78
+11:41:30 secondary logon service: Stopped Manual
+11:41:30 throwaway user groups: Users
+11:43:21 narrator-off trace exit 0 (0 quiet, 1 events kept arriving, 2 could not run)
+11:43:37 Narrator running: True
+11:45:11 narrator-on trace exit 0 (0 quiet, 1 events kept arriving, 2 could not run)
+11:45:11 END exit=0 accessibility trace copied; close the sandbox to discard everything else

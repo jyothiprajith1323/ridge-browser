@@ -1,0 +1,81 @@
+PASS no input: 0 events, 0 after 6 s
+  in order:
+PASS click Beta: 11 events, 0 after 6 s
+    1 x AutomationElementIdentifiers.IsEnabledProperty Text 'Alpha'
+    1 x AutomationElementIdentifiers.IsEnabledProperty Text 'Beta'
+    1 x AutomationElementIdentifiers.IsOffscreenProperty Pane 'Beta page'
+    1 x AutomationElementIdentifiers.IsOffscreenProperty Window 'Ridge · local prototype'
+    1 x AutomationElementIdentifiers.ItemStatusProperty Text 'Alpha'
+    1 x AutomationElementIdentifiers.ItemStatusProperty Text 'Beta'
+    1 x AutomationElementIdentifiers.NameProperty Text 'LOCAL FIXTURE · beta.ridge.invalid'
+    1 x focus RadioButton 'Beta'
+    1 x SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Alpha'
+    1 x SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Beta'
+    1 x structure Pane '' ChildAdded
+  in order:
+    +775 ms AutomationElementIdentifiers.ItemStatusProperty Text 'Beta'
+    +777 ms AutomationElementIdentifiers.IsEnabledProperty Text 'Beta'
+    +780 ms focus RadioButton 'Beta'
+    +782 ms SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Beta'
+    +785 ms SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Alpha'
+    +787 ms AutomationElementIdentifiers.ItemStatusProperty Text 'Alpha'
+    +790 ms AutomationElementIdentifiers.IsEnabledProperty Text 'Alpha'
+    +792 ms AutomationElementIdentifiers.NameProperty Text 'LOCAL FIXTURE · beta.ridge.invalid'
+    +795 ms AutomationElementIdentifiers.IsOffscreenProperty Window 'Ridge · local prototype'
+    +798 ms AutomationElementIdentifiers.IsOffscreenProperty Pane 'Beta page'
+    +801 ms structure Pane '' ChildAdded
+PASS click Alpha: 7 events, 0 after 6 s
+    1 x AutomationElementIdentifiers.IsOffscreenProperty Pane 'Alpha page'
+    1 x AutomationElementIdentifiers.IsOffscreenProperty Window 'Ridge · local prototype'
+    1 x AutomationElementIdentifiers.NameProperty Text 'LOCAL FIXTURE · alpha.ridge.invalid'
+    1 x focus RadioButton 'Alpha'
+    1 x SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Alpha'
+    1 x SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Beta'
+    1 x structure Pane '' ChildAdded
+  in order:
+    +644 ms focus RadioButton 'Alpha'
+    +647 ms SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Alpha'
+    +649 ms SelectionItemPatternIdentifiers.IsSelectedProperty RadioButton 'Beta'
+    +652 ms AutomationElementIdentifiers.NameProperty Text 'LOCAL FIXTURE · alpha.ridge.invalid'
+    +655 ms AutomationElementIdentifiers.IsOffscreenProperty Pane 'Alpha page'
+    +657 ms AutomationElementIdentifiers.IsOffscreenProperty Window 'Ridge · local prototype'
+    +659 ms structure Pane '' ChildAdded
+PASS click Maximise: 10 events, 0 after 6 s
+    3 x InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+    1 x AutomationElementIdentifiers.IsEnabledProperty Text '—'
+    1 x AutomationElementIdentifiers.IsEnabledProperty Text '□'
+    1 x AutomationElementIdentifiers.IsEnabledProperty Text '✕'
+    1 x AutomationElementIdentifiers.ItemStatusProperty Text '—'
+    1 x AutomationElementIdentifiers.ItemStatusProperty Text '□'
+    1 x AutomationElementIdentifiers.ItemStatusProperty Text '✕'
+    1 x focus Button 'Maximise or restore'
+  in order:
+    +206 ms AutomationElementIdentifiers.ItemStatusProperty Text '□'
+    +219 ms AutomationElementIdentifiers.IsEnabledProperty Text '□'
+    +225 ms focus Button 'Maximise or restore'
+    +237 ms InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+    +239 ms AutomationElementIdentifiers.ItemStatusProperty Text '—'
+    +243 ms AutomationElementIdentifiers.IsEnabledProperty Text '—'
+    +247 ms AutomationElementIdentifiers.ItemStatusProperty Text '✕'
+    +249 ms AutomationElementIdentifiers.IsEnabledProperty Text '✕'
+    +253 ms InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+    +258 ms InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+PASS click Restore: 3 events, 0 after 6 s
+    3 x InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+  in order:
+    +184 ms InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+    +189 ms InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+    +192 ms InvokePatternIdentifiers.InvokedEvent Button 'Maximise or restore'
+PASS click the outside link: 5 events, 0 after 6 s, 2 announced, 0 repeated
+    2 x AutomationElementIdentifiers.LiveRegionChangedEvent Text 'Blocked in Alpha: a link or page outside this tab.'
+    1 x AutomationElementIdentifiers.NameProperty Text 'Blocked in Alpha: a link or page outside this tab.'
+    1 x focus Document 'Alpha fixture'
+    1 x focus Hyperlink 'This outside link is refused.'
+  in order:
+    +220 ms focus Document 'Alpha fixture'
+    +223 ms focus Hyperlink 'This outside link is refused.'
+    +227 ms AutomationElementIdentifiers.LiveRegionChangedEvent Text 'Blocked in Alpha: a link or page outside this tab.'
+    +230 ms AutomationElementIdentifiers.NameProperty Text 'Blocked in Alpha: a link or page outside this tab.'
+    +236 ms AutomationElementIdentifiers.LiveRegionChangedEvent Text 'Blocked in Alpha: a link or page outside this tab.'
+PASS no input again: 0 events, 0 after 6 s
+  in order:

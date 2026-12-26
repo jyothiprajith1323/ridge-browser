@@ -1,6 +1,6 @@
 # Ridge Browser
 
-**0.10 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
+**0.11 · Developer preview** — a local browser workspace and an experimental Rust permission broker for AI workflows.
 
 Start with the [workspace companion](docs/companion.md), the [dashboard](apps/dashboard) or the [MCP adapter](docs/mcp.md). They are deliberately separate. The agent cannot read the dashboard or control signed-in tabs.
 
@@ -53,7 +53,7 @@ In a graphical session, `python workers/desktop.py --profile development` launch
 
 ## Windows direction
 
-A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView2 [developer prototype](docs/native-prototype-v011.md) next, no Chromium fork, and no public distribution yet. No native application exists.
+A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView2 [developer prototype](docs/native-prototype-v011.md) next, no Chromium fork, and no public distribution yet. An unreleased [Windows prototype](docs/native-shell.md) has been run once on the owner's desktop; several security rows are still unverified.
 
 ## Project map
 
@@ -70,6 +70,7 @@ A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView
 ## Documentation
 
 - [Architecture, threat model, diagrams and 24 primary references](docs/architecture.md)
+- [Project status](docs/PROJECT_STATUS.md), [acceptance matrix](docs/ACCEPTANCE_MATRIX.md), [roadmap](docs/ROADMAP.md) and [technical debt](docs/TECHNICAL_DEBT.md)
 - [Verification record and remaining gates](docs/verification.md)
 - [Development and test commands](docs/development.md)
 - [Workspace companion](docs/companion.md)
@@ -78,6 +79,7 @@ A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView
 - [Standalone Chromium feasibility](docs/standalone-feasibility.md)
 - [Desktop windows: read-only activity and deny-only review](docs/desktop.md)
 - [MCP client configuration](docs/mcp.md)
+- [Contributing](CONTRIBUTING.md), [changelog](CHANGELOG.md) and the [pull-request integration plan](docs/INTEGRATION_PLAN.md)
 - [Contributor handoff](CLAUDE.md)
 
 Working name. License and redistribution terms are pending. Do not submit third-party source or confidential information.

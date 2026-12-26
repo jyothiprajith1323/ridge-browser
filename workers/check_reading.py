@@ -20,7 +20,7 @@ from playwright.sync_api import sync_playwright
 
 import check_companion
 import companion
-from check_companion import Browser, sandboxed, send, until
+from check_companion import Browser, front, sandboxed, send, step, until
 
 SEEN = []  # the request line of everything the browser tried to fetch
 
@@ -81,19 +81,27 @@ def unnamed_controls(page):
 
 def run(playwright, chromium, root, proxy):
     passed = []
-    ok = passed.append
+    ok = lambda name: (passed.append(name), print(f"PASS {name}", flush=True))  # as it happens, so an abort shows how far it got
     launch = lambda name: Browser(playwright, chromium, root / name, proxy)
     one = launch("one")
     sandboxed(str(root / "one"))
+    step("waiting for the start page")
     until("start page", lambda: one.js("1") and any(p.url.endswith("newtab.html") for p in one.context.pages))
     # What 0.8 left behind must come through unchanged.
     old = {"selected": "build", "open": ["build/setup"], "recent": ["build/testing"],
            "notes": {"build": "old build note", "research": "old research note"}}
+    step("seeding 0.8 data")
     one.js("async (state) => chrome.storage.local.set({state})", old)
+    step("opening the start page and the sidebar")
     home, panel = one.page("newtab.html"), one.page("panel.html")
     for page in (home, panel):
         until("empty", lambda: page.locator(".links li.empty").count() == 1)
 
+    # The sidebar tab was opened last, so the start page is behind it. Bring it forward and wait,
+    # bounded, until it is visible, sized and has the button on screen before the first click.
+    step("bringing the start page forward")
+    front(home, home.locator("button.add"), "start page visible with its add button on screen")
+    step("first click")
     home.locator("button.add").click()
     home.fill("#link-url", "https://docs.example.org/guide?token=SECRETQUERY#SECRETPART")
     shown = home.locator("#link-preview").inner_text()
@@ -105,7 +113,8 @@ def run(playwright, chromium, root, proxy):
     until("saved", lambda: names(home) == ["Guide"] and names(panel) == ["Guide"])
     assert one.tab_ids() == pages_before and home.url.endswith("newtab.html")
     assert "SECRET" not in json.dumps(one.js("async () => chrome.storage.local.get()"))
-    assert one.js("async () => (await chrome.storage.local.get('state')).state") == old
+    kept = one.js("async () => (await chrome.storage.local.get('state')).state")
+    assert kept == old, kept  # synthetic page references and notes only
     ok("paste, preview and save: query and fragment dropped, nothing opened, 0.8 data kept")
 
     for url, text in (("http://example.org/", "Only links that start with https://"),
@@ -373,8 +382,6 @@ def main():
             chromium = args.chromium or p.chromium.executable_path
             version = os.popen(f'"{chromium}" --version').read().strip()
             passed = run(p, chromium, root, f"127.0.0.1:{server.server_address[1]}")
-        for name in passed:
-            print(f"PASS {name}")
         print(f"PASS {len(passed)} reading-list checks ({version or 'Chromium'})")
         return 0
     finally:

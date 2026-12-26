@@ -1,0 +1,17 @@
+os: 10.0.22621.0
+process-architecture: X64
+dotnet-runtime: 10.0.16
+webview2-sdk: 1.0.4402.50
+token-elevated: False
+integrity-rid: 0x2000
+standard-user-session: yes
+user-interactive: True
+session-id: 1
+window-station: WinSta0
+thread-desktop: Default
+input-desktop-readable: True
+webview2-runtime: 159.0.4402.78
+webview2-environment-overrides: none
+webview2-machine-policies: none
+webview2-user-policies: none
+live-verification: eligible

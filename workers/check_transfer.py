@@ -17,7 +17,7 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from check_companion import Browser, sandboxed, send, until
+from check_companion import Browser, front, sandboxed, send, until
 from check_reading import SEEN, Sink, about_ours, stored, unnamed_controls
 
 STATE = {"selected": "build", "open": ["build/setup"], "recent": [],
@@ -25,7 +25,9 @@ STATE = {"selected": "build", "open": ["build/setup"], "recent": [],
 
 
 def export(page, path):
-    page.locator("button", has_text="Export…").click()
+    button = page.locator("button", has_text="Export…")
+    front(page, button, "export button on screen")
+    button.click()
     with page.expect_download() as download:
         page.locator(".transfer-panel button", has_text="Save file").click()
     assert download.value.suggested_filename == "ridge-reading-list.json"
@@ -34,8 +36,10 @@ def export(page, path):
 
 
 def choose(page, path):
+    button = page.locator("button", has_text="Import…")
+    front(page, button, "import button on screen")
     with page.expect_file_chooser() as chooser:
-        page.locator("button", has_text="Import…").click()
+        button.click()
     chooser.value.set_files(path)
 
 
@@ -63,7 +67,7 @@ def untouched(browser):
 
 def run(playwright, chromium, root, proxy):
     passed, logged = [], []
-    ok = passed.append
+    ok = lambda name: (passed.append(name), print(f"PASS {name}", flush=True))  # as it happens, so an abort shows how far it got
 
     def start(name):
         browser = Browser(playwright, chromium, root / name, proxy)
@@ -96,6 +100,7 @@ def run(playwright, chromium, root, proxy):
                            [("Paper", "https://papers.example.org/p")]), data
     for private in (b"private note", b"selected", b"build/setup", b'"id"', str(root).encode()):
         assert private not in first, private
+    front(home, home.locator("button", has_text="Export…"), "export button on screen")
     home.locator("button", has_text="Export…").click()
     assert "plain text" in panel_text(home)
     home.keyboard.press("Escape")
@@ -221,8 +226,6 @@ def main():
             chromium = args.chromium or p.chromium.executable_path
             version = os.popen(f'"{chromium}" --version').read().strip()
             passed = run(p, chromium, root, f"127.0.0.1:{server.server_address[1]}")
-        for name in passed:
-            print(f"PASS {name}")
         print(f"PASS {len(passed)} export and import checks ({version or 'Chromium'})")
         return 0
     finally:

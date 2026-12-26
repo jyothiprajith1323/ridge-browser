@@ -22,6 +22,26 @@ def wait(what, check, seconds=60):
         time.sleep(0.5)
 
 
+def lock_state(lock):
+    if not os.path.lexists(lock):
+        return {"lock": False}
+    if os.name == "nt":
+        return {"lock": True}
+    try:
+        host, pid = os.readlink(lock).rsplit("-", 1)
+    except (OSError, ValueError):
+        return {"lock": True, "readable": False}
+    state = {"lock": True, "same_host": host == companion.socket.gethostname()}
+    try:
+        os.kill(int(pid), 0)
+        state["process_alive"] = True
+    except ProcessLookupError:
+        state["process_alive"] = False
+    except (OSError, ValueError) as error:
+        state["process_check"] = type(error).__name__
+    return state
+
+
 def refused(directory):
     try:
         companion.cleanup(directory)
@@ -60,7 +80,12 @@ def main():
             return False
         return True
 
-    wait("cleanup after exit", removed)
+    try:
+        wait("cleanup after exit", removed)
+    except AssertionError:
+        # Why the preview still looked alive. Booleans only: no host name, process name or path.
+        print("cleanup diagnostics:", lock_state(lock), file=sys.stderr, flush=True)
+        raise
     assert not directory.exists()
     print("PASS cleanup removes it once the browser has stopped")
     return 0

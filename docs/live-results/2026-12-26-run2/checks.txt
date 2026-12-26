@@ -1,0 +1,9 @@
+INCOMPLETE event matrix harness
+PASS engine exits after its host is killed
+PASS the Beta tab is reachable by accessibility
+PASS the refused link is reachable by accessibility
+PASS next start removes a killed host's folder
+PASS simultaneous launches are separate
+PASS no session folder remains
+FAIL window closed when asked
+PASS every measured run showed the fixture

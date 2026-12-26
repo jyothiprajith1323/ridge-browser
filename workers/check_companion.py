@@ -15,15 +15,24 @@ import sys
 import tempfile
 import time
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, sync_playwright
 
 EXTENSION = Path(__file__).resolve().parents[1] / "apps" / "companion"
+BEGAN = time.monotonic()
+
+
+def step(name):
+    """Where a run is, with the time since start. Step names only: no address, title or stored data.
+    A hang aborted by `timeout -s ABRT` then shows the last step reached, which faulthandler alone
+    cannot, because Playwright's calls run inside a greenlet."""
+    print(f"step {time.monotonic() - BEGAN:7.1f}s {name}", file=sys.stderr, flush=True)
 
 
 class Browser:
     def __init__(self, playwright, chromium, profile, proxy="127.0.0.1:9"):
         self.profile = str(profile)
         self.requests = []
+        step(f"launch {Path(profile).name}")
         self.context = playwright.chromium.launch_persistent_context(
             self.profile,
             executable_path=chromium,
@@ -35,14 +44,37 @@ class Browser:
                 f"--load-extension={EXTENSION}",
                 f"--disable-extensions-except={EXTENSION}",
                 f"--proxy-server={proxy}",
+                # A fixed window, so that layout does not depend on the virtual screen's default.
+                "--window-size=1366,768",
             ],
         )
         self.context.set_default_timeout(15000)
         self.context.on("request", lambda r: self.requests.append(r.url)
                         if r.url.startswith(("http:", "https:", "ws")) else None)
+        step("launched; waiting for the service worker")
         workers = self.context.service_workers
-        self.worker = workers[0] if workers else self.context.wait_for_event("serviceworker")
+        self.worker = workers[0] if workers else self._started_worker()
         self.base = self.worker.url.rsplit("/", 1)[0] + "/"
+        step("service worker found")
+
+    def _started_worker(self):
+        began = time.monotonic()
+        try:
+            # It may have registered between the first look and this wait.
+            while time.monotonic() - began < 15:
+                if self.context.service_workers:
+                    return self.context.service_workers[0]
+                try:
+                    return self.context.wait_for_event("serviceworker", timeout=500)
+                except PlaywrightTimeout:
+                    pass
+            # Bounded, and only addresses that cannot name a site or a path.
+            pages = [p.url for p in self.context.pages if p.url.startswith(("chrome-extension:", "about:"))][:5]
+            raise PlaywrightTimeout(f"no service worker after {time.monotonic() - began:.0f}s; "
+                               f"{len(self.context.pages)} pages, extension or blank: {pages}")
+        except PlaywrightTimeout:
+            self.context.close()
+            raise
 
     def js(self, expression, arg=None):
         return self.worker.evaluate(expression, arg)
@@ -78,6 +110,41 @@ def until(what, check, seconds=15):
         time.sleep(0.1)
 
 
+# Where a control is and what its page looks like, as numbers only: no text, address or path.
+GEOMETRY = (
+    "(el) => { const r = el.getBoundingClientRect(); return {state: document.visibilityState,"
+    " focused: document.hasFocus(), view: [innerWidth, innerHeight], scroll: [scrollX, scrollY],"
+    " page: [document.documentElement.scrollWidth, document.documentElement.scrollHeight],"
+    " control: [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]}; }"
+)
+
+
+def front(page, control, what, seconds=10):
+    """Bring a tab forward and wait, bounded, until a real user could click the control.
+
+    Tabs opened later sit in front of earlier ones. A background tab can keep a stale viewport,
+    so Playwright's own scrolling then reports the control "outside of the viewport" for good.
+    This waits until the tab is visible, has a usable size and shows the control on screen; it
+    does not click for the caller, and on timeout it prints the geometry before failing.
+    """
+    page.bring_to_front()
+    seen = {}
+
+    def ready():
+        control.scroll_into_view_if_needed(timeout=1000)
+        seen.update(control.evaluate(GEOMETRY))
+        (width, height), (left, top, w, h) = seen["view"], seen["control"]
+        return (seen["state"] == "visible" and width > 0 and height > 0
+                and w > 0 and h > 0 and left >= 0 and top >= 0
+                and left + w <= width and top + h <= height)
+
+    try:
+        until(what, ready, seconds=seconds)
+    except AssertionError:
+        print(f"front diagnostics ({what}):", seen, file=sys.stderr, flush=True)
+        raise
+
+
 def listed(panel):
     return panel.locator("#tabs button.item").all_inner_texts()
 
@@ -106,7 +173,7 @@ def sandboxed(profile):
 
 def run(playwright, chromium, root):
     passed = []
-    ok = passed.append
+    ok = lambda name: (passed.append(name), print(f"PASS {name}", flush=True))  # as it happens, so an abort shows how far it got
     one = Browser(playwright, chromium, root / "one")
     sandboxed(str(root / "one"))
     ok("sandbox on")
@@ -122,6 +189,10 @@ def run(playwright, chromium, root):
     assert listed(panel) == []
 
     shortcut = lambda name: panel.locator("#pages button", has_text=name)
+    # The blank tab just opened sits in front of the panel; CI once found the button "outside of the
+    # viewport" there for 15 s. Only this click needs it: bringing the panel forward before every
+    # click changes which tab is active, which the extension tracks, and made the check fail.
+    front(panel, shortcut("Overview"), "Overview")
     shortcut("Overview").click()
     shortcut("Local setup").click()
     until("two tabs", lambda: listed(panel) == ["Overview", "Local setup"])
@@ -273,8 +344,6 @@ def main():
             chromium = args.chromium or p.chromium.executable_path
             version = os.popen(f'"{chromium}" --version').read().strip()
             passed = run(p, chromium, root)
-        for name in passed:
-            print(f"PASS {name}")
         print(f"PASS {len(passed)} companion checks ({version or 'Chromium'})")
         return 0
     finally:

@@ -17,3 +17,7 @@ __pycache__/
 
 *.db-*
 *.sqlite3*
+
+# .NET build output
+apps/native-shell/**/bin/
+apps/native-shell/**/obj/

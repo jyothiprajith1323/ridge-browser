@@ -2,7 +2,7 @@
 
 Read README.md, SECURITY.md, docs/architecture.md, docs/development.md and docs/mcp.md. Inspect Git status first. Preserve unrelated edits and use a local feature branch. Never open personal browser profiles, extract credentials, modify WSL settings, weaken browser isolation or send external messages.
 
-## Next task: read docs/NEXT_TASK.md and follow the storage handoff
+## Next task: read docs/NEXT_TASK.md, then docs/ENGINEERING_STATUS.md for where work stopped
 
 ## Additional desktop verification
 

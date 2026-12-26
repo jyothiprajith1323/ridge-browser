@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Both UI kits are referenced only for the screen capture; plain names mean WPF. -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <ApplicationManifest>../../src/Ridge.Shell/app.manifest</ApplicationManifest>
+    <NoWarn>WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ridge.Shell/Ridge.Shell.csproj" />
+    <ProjectReference Include="../../src/Ridge.Shell.Policy/Ridge.Shell.Policy.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="[1.0.4402.50]" />
+    <Using Include="System" />
+  </ItemGroup>
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,10 @@
+commit f1363fd7b99ad9bda53e9f223da9d9cdad70d2444b073dac52b553aac17d843e
+sdk 10.0.405
+publish: Release, win-x64, self-contained, restore without lock file
+a0066e9b6ca06f37766a6997732d71ac8a82c8fa2bd59c52da7e9f815024371a  Live/Ridge.Shell.Live.dll
+b2e9b22bcf38cc7d4ca2596e1c17557500b04c09a79d0cc662394b7b7050b7c3  Live/Ridge.Shell.Policy.dll
+5ba28797bf3479fedb4deae17e17d13bef090dd1435a3709e315cd7b8a3e8fdd  Live/Ridge.Shell.dll
+6f01bf4ce27f912111ef50c9cde6f1166907f010a6ebc1ffb587d2c72f954369  Preflight/Ridge.Preflight.dll
+b2e9b22bcf38cc7d4ca2596e1c17557500b04c09a79d0cc662394b7b7050b7c3  Preflight/Ridge.Shell.Policy.dll
+b2e9b22bcf38cc7d4ca2596e1c17557500b04c09a79d0cc662394b7b7050b7c3  Shell/Ridge.Shell.Policy.dll
+5ba28797bf3479fedb4deae17e17d13bef090dd1435a3709e315cd7b8a3e8fdd  Shell/Ridge.Shell.dll

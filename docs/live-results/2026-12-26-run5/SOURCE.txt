@@ -1,0 +1,16 @@
+commit 7e61229016c9d32c3e5d4a575d519a381ce4a7ddbcaa62e45ca9a8301df1ba5e
+sdk 10.0.405
+publish: Release, win-x64, self-contained, restore without lock file
+b9e229fa70392aa154d2b3e10cd2b91d3c65998ffe3b4b8c0c10a0faffd977ca  Live/Ridge.Shell.Live.dll
+c9b59846c912e8ce4ac3e2f4fed80e97225fb5c2b88a67199208339323bd1843  Live/Ridge.Shell.Policy.dll
+4ff51183974e97921aa46445c4f884ca4099725c89e556b64c6a4c3fffa3e75c  Live/Ridge.Shell.dll
+dfba42dc4f2ad2e9ee686331bc8ddca3cbc970c22b896748ac2d538ba837e2fe  Preflight/Ridge.Preflight.dll
+c9b59846c912e8ce4ac3e2f4fed80e97225fb5c2b88a67199208339323bd1843  Preflight/Ridge.Shell.Policy.dll
+c9b59846c912e8ce4ac3e2f4fed80e97225fb5c2b88a67199208339323bd1843  Shell/Ridge.Shell.Policy.dll
+4ff51183974e97921aa46445c4f884ca4099725c89e556b64c6a4c3fffa3e75c  Shell/Ridge.Shell.dll
+
+baseline (bin/Baseline, a5401cc, from run 1):
+98205d264e386c1e0acfeb241d9ec7f25dc462b2df2c066326a5c0fce33b8ac1  Baseline/Ridge.Shell.Policy.dll
+b6aae3db7bbfb3ad78ba17cf3b7a9450b1f03adfad1ece395982cdbf5cdf2b55  Baseline/Ridge.Shell.dll
+pwsh and webview2 copied from run 1 (verified then)
+run 5: accessibility scripts added; binaries unchanged since 7e61229
