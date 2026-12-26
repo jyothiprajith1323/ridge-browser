@@ -98,10 +98,10 @@ try {
         Start-Sleep 4
         $p
     }
-    function Close-Own($p) {
+    function Close-Own($p, [string]$what = "Ridge") {
         $ids = Tree $p.Id
         $p.CloseMainWindow() | Out-Null
-        if (-not $p.WaitForExit(20000)) { Record "window closed when asked" $false; Stop-Process -Id $ids -ErrorAction SilentlyContinue }
+        if (-not $p.WaitForExit(20000)) { Record "window closed when asked: $what" $false; Stop-Process -Id $ids -ErrorAction SilentlyContinue }
     }
 
     # A killed host leaves a folder; the next start removes it.
@@ -237,7 +237,7 @@ public static class Shot {
             free_mib_at_start = $free
         }
         $closing = [Diagnostics.Stopwatch]::StartNew()
-        Close-Own $p
+        Close-Own $p "$kind measurement"
         $row | Add-Member close_s ([Math]::Round($closing.Elapsed.TotalSeconds, 2))
         # Fixed names and integers only, so the line is safe to keep in the results.
         $line = if (Test-Path $marks) { Get-Content $marks | Where-Object { $_ -match '^ridge-startup-ms( [a-z0-9]+=[0-9]+)+$' } | Select-Object -First 1 }
