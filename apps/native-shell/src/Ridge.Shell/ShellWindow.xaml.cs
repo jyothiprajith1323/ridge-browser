@@ -136,7 +136,7 @@ internal partial class ShellWindow : Window
                 var index = i;
                 var view = new WebView2
                 {
-                    DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x12, 0x14),
+                    DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x11, 0x13),
                     AllowExternalDrop = false,
                 };
                 System.Windows.Automation.AutomationProperties.SetName(view, $"{setup.Tabs[i].Name} page");
