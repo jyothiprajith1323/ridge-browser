@@ -32,6 +32,27 @@ public static class Refusals
 }
 
 /// <summary>
+/// The engine also asks for the file of a navigation that was just refused. That request is refused
+/// too, but it is the same event to a person, so it is not shown or spoken a second time.
+/// </summary>
+public sealed class RefusedNavigation
+{
+    private string? address;
+
+    public void Refused(string uri) => address = WithoutFragment(uri);
+
+    /// <returns>Whether this is the refused navigation's own request. True once for each refusal.</returns>
+    public bool IsOwnRequest(string uri)
+    {
+        if (address is null || address != WithoutFragment(uri)) return false;
+        address = null;
+        return true;
+    }
+
+    private static string WithoutFragment(string uri) => uri.Split('#', 2)[0];
+}
+
+/// <summary>
 /// Limits how often refusals are spoken, so that a page refused in a loop cannot keep a screen reader
 /// talking. The first is spoken at once; during the pause that follows, only the latest is kept, and
 /// it is spoken when the pause ends. The status line itself always shows the latest.

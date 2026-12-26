@@ -81,9 +81,12 @@ function Step([string]$what, [string]$click, [switch]$Announced) {
     # Six seconds is ample for a click to settle. What arrives after that, nobody asked for.
     $late = @($events | Where-Object { $_.at -gt 6000 })
     # A refusal must reach a screen reader: the status line reports itself as a changed live region.
-    $spoken = @($events | Where-Object { $_.what -like "*LiveRegionChanged* Text 'Blocked in *" }).Count
-    $verdict = if ($late.Count -gt 3) { $script:noisy++; "FAIL" } elseif ($Announced -and $spoken -eq 0) { $script:silent++; "FAIL" } else { "PASS" }
-    $line = "$verdict $($what): $($events.Count) events, $($late.Count) after 6 s$(if ($Announced) { ", $spoken announced" })"
+    $said = @($events | Where-Object { $_.what -like "*LiveRegionChanged* Text 'Blocked in *" })
+    $spoken = @($said | Where-Object { $_.what -like "*a link or page outside this tab.'" }).Count
+    # Said once: with Narrator on, each event can arrive twice within milliseconds; a repeat comes 3 s later.
+    $again = @($said | Where-Object { $_.at -gt $said[0].at + 1000 }).Count
+    $verdict = if ($late.Count -gt 3) { $script:noisy++; "FAIL" } elseif ($Announced -and ($spoken -eq 0 -or $spoken -ne $said.Count -or $again)) { $script:silent++; "FAIL" } else { "PASS" }
+    $line = "$verdict $($what): $($events.Count) events, $($late.Count) after 6 s$(if ($Announced) { ", $spoken announced, $again repeated" })"
     Write-Host $line
     Add-Content $file $line
     $events | Group-Object what | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object { Add-Content $file "    $($_.Count) x $($_.Name)" }

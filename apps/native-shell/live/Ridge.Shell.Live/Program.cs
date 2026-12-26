@@ -205,6 +205,15 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         }
         Record("rapid switching keeps the origin line with the shown tab", matched);
         window.Select(0);
+        var area = SystemParameters.WorkArea;
+        Record("the window starts inside the screen", OnScreen(area), Placed(area));
+        var (width, height) = (window.ActualWidth, window.ActualHeight);
+        window.WindowState = WindowState.Maximized;
+        await Task.Delay(1000);
+        Record("maximised, the status line stays on the screen", OnScreen(area), Placed(area));
+        Shot("harness-maximised");
+        window.WindowState = WindowState.Normal;
+        await Task.Delay(500);
         window.Width = window.MinWidth;
         window.Height = window.MinHeight;
         await Task.Delay(500);
@@ -212,10 +221,16 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         var page = window.Views[0].TransformToAncestor(window).Transform(new Point(0, 0));
         Record("at minimum size the page stays below the origin line",
             window.Origin.ActualHeight > 0 && window.Views[0].ActualHeight > 0 && page.Y >= line.Y);
-        window.Width = 1100;
-        window.Height = 720;
+        window.Width = width;
+        window.Height = height;
 
+        await Task.Delay(3500); // let the pause after anything announced while loading end
+        var before = window.Announcements;
         await Refuses("top-level navigation", "location.href='https://example.invalid/'", Denied.Navigation);
+        await Task.Delay(4000);
+        Record("a refused link is named as a link and announced once", window.Announcements - before == 1
+            && window.Status.Text == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Navigation),
+            $"{window.Announcements - before} announcement(s)");
         await Refuses("other tab's page", "location.href='https://beta.ridge.invalid/index.html'", Denied.Navigation);
         await Refuses("frame navigation",
             "const f=document.createElement('iframe'); f.src='https://example.invalid/'; document.body.append(f)",
@@ -334,7 +349,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         Record("a changed address hides the page", await Until(() => !window.Gates[0].Visible)
             && window.Gates[0].Origin == TabGate.Blocked);
         await Task.Delay(500);
-        Shot("harness-blocked");
+        Record("the window is painted to its bottom edge", Shot("harness-blocked"));
 
         // Only a renderer of this harness's own browser is ended.
         window.Select(1);
@@ -370,8 +385,22 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         finally { CloseHandle(token); CloseHandle(process); }
     }
 
+    /// <summary>Where the status line's top and bottom are, in the same units as the screen's free area.</summary>
+    private (double Top, double Bottom) StatusLine()
+    {
+        var scale = System.Windows.Media.VisualTreeHelper.GetDpi(window).DpiScaleY;
+        var top = window.PointToScreen(window.Status.TranslatePoint(new Point(0, 0), window)).Y / scale;
+        return (top, top + window.Status.ActualHeight);
+    }
+
+    private bool OnScreen(Rect area) => StatusLine() is var line && line.Top >= area.Top && line.Bottom <= area.Bottom + 0.5;
+
+    private string Placed(Rect area) =>
+        $"status line {StatusLine().Top:F0} to {StatusLine().Bottom:F0}, free area {area.Top:F0} to {area.Bottom:F0}";
+
     /// <summary>This window's own content. Other windows cannot appear in it.</summary>
-    private void Shot(string name)
+    /// <returns>Whether the bottom row was painted: the shell never uses pure black.</returns>
+    private bool Shot(string name)
     {
         var handle = new System.Windows.Interop.WindowInteropHelper(window).Handle;
         var from = window.PointToScreen(new Point(0, 0));
@@ -382,6 +411,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         PrintWindow(handle, dc, 2); // PW_RENDERFULLCONTENT
         draw.ReleaseHdc(dc);
         picture.Save(Path.Combine(shots, name + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+        return (picture.GetPixel(picture.Width / 2, picture.Height - 4).ToArgb() & 0xFFFFFF) != 0;
     }
 
     [LibraryImport("user32.dll")]

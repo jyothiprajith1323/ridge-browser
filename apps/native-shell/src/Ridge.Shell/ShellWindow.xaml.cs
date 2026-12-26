@@ -61,6 +61,7 @@ internal partial class ShellWindow : Window
         this.setup = setup;
         message = $"WebView2 Runtime {setup.Runtime}. Temporary data is removed on close.";
         InitializeComponent();
+        FitScreen();
         DrawWordmark();
         pause.Tick += (_, _) => { if (pace.PauseEnded()) Announce(); else pause.Stop(); };
 
@@ -103,6 +104,20 @@ internal partial class ShellWindow : Window
         };
         buttons[0].IsChecked = true;
         Update();
+    }
+
+    /// <summary>
+    /// Start inside the screen's free area. On a small or scaled screen the preferred size would put the
+    /// status line, which says what was blocked, below the edge.
+    /// </summary>
+    private void FitScreen()
+    {
+        var area = SystemParameters.WorkArea;
+        MinWidth = Math.Min(MinWidth, area.Width);
+        MinHeight = Math.Min(MinHeight, area.Height);
+        Width = Math.Min(Width, area.Width);
+        Height = Math.Min(Height, area.Height);
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
     }
 
     internal void Select(int index)
@@ -160,7 +175,7 @@ internal partial class ShellWindow : Window
                 if (closing) return;
                 BrowserRules.KeepOpenOnPageClose(view);
                 BrowserRules.Apply(view.CoreWebView2, gates[i], setup.FixtureRoot, setup.LoopbackForTests,
-                    kind => Deny(index, kind), Update, kind => Fail(index, kind));
+                    kind => Deny(index, kind), kind => Refused?.Invoke(index, kind), Update, kind => Fail(index, kind));
                 ruled = i + 1;
                 view.CoreWebView2.Navigate(setup.Tabs[i].Page);
                 StartupMarks.Mark($"navigate{i}");

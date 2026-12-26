@@ -10,7 +10,7 @@ internal static class Cases
         "standard users only", "exact destinations only", "every request is answered by the host",
         "content hidden until validated",
         "stale and cancelled completions are ignored", "a failed process stays hidden",
-        "a hidden page says why", "every refusal is described", "repeated refusals are not spoken in a loop", "runtime floor",
+        "a hidden page says why", "every refusal is described", "a refused link is reported once", "repeated refusals are not spoken in a loop", "runtime floor",
         "a session is created, held and removed", "two sessions do not disturb each other",
         "a stale session is swept", "unrelated folders are left alone",
         "a redirected root is refused", "someone else's folder is refused", "a live browser lockfile is refused",
@@ -159,6 +159,16 @@ internal static class Cases
             var texts = kinds.Select(kind => Refusals.Describe("Alpha", kind)).ToList();
             Same(kinds.Length, texts.Distinct().Count());
             foreach (var text in texts) True(text.StartsWith("Blocked in Alpha: ") && text.EndsWith('.'), text);
+        });
+
+        yield return ("a refused link is reported once", () =>
+        {
+            var link = new RefusedNavigation();
+            True(!link.IsOwnRequest("https://example.org/"), "nothing was refused yet");
+            link.Refused("https://example.org/#part");
+            True(!link.IsOwnRequest("https://example.org/x.png"), "another file is its own refusal");
+            True(link.IsOwnRequest("https://example.org/"), "the link's own request");
+            True(!link.IsOwnRequest("https://example.org/"), "only once");
         });
 
         yield return ("repeated refusals are not spoken in a loop", () =>

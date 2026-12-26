@@ -57,7 +57,7 @@ internal static class BrowserRules
 
     public static void Apply(
         CoreWebView2 view, TabGate gate, string fixtureRoot, bool loopbackForTests, Action<Denied> denied,
-        Action changed, Action<CoreWebView2ProcessFailedKind> failed)
+        Action<Denied> repeated, Action changed, Action<CoreWebView2ProcessFailedKind> failed)
     {
         var settings = view.Settings;
         settings.AreDefaultScriptDialogsEnabled = false;
@@ -73,9 +73,15 @@ internal static class BrowserRules
         settings.IsBuiltInErrorPageEnabled = false;
         // SmartScreen (IsReputationCheckingRequired) stays at its default, which is on.
 
+        var refusedNavigation = new RefusedNavigation();
         view.NavigationStarting += (_, e) =>
         {
-            if (!gate.Starting(e.NavigationId, e.Uri)) { e.Cancel = true; denied(Denied.Navigation); }
+            if (!gate.Starting(e.NavigationId, e.Uri))
+            {
+                e.Cancel = true;
+                refusedNavigation.Refused(e.Uri);
+                denied(Denied.Navigation);
+            }
             changed();
         };
         view.NavigationCompleted += (_, e) =>
@@ -139,7 +145,8 @@ internal static class BrowserRules
                     break; // the live harness's own loopback servers only
                 default:
                     e.Response = view.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
-                    denied(Denied.Resource);
+                    if (refusedNavigation.IsOwnRequest(uri)) repeated(Denied.Resource);
+                    else denied(Denied.Resource);
                     break;
             }
         };
