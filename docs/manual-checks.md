@@ -1,14 +1,8 @@
 # Manual checks: screen reader and display scale
 
-For the owner, in Windows Sandbox only, after an automated run has finished (the `ridgelive` user is gone by then; these run as the Sandbox's own account, which is fine for looking, not for the security rows). About 15 minutes. Synthetic pages only; nothing to sign in to.
+For the owner, in Windows Sandbox only, after an automated run has finished. About 15 minutes. Synthetic pages only; nothing to sign in to.
 
-Start Ridge without administrator rights (it refuses to start elevated, and the Sandbox's account is an administrator). In the Sandbox, open Command Prompt and run:
-
-```
-runas /trustlevel:0x20000 "C:\RidgeLive\input\bin\Shell\Ridge.Shell.exe"
-```
-
-If Ridge still refuses, write that down; it is a finding about the refusal, not a failed check.
+When the automated run ends, `sandbox-run.ps1` opens Ridge as the standard test user and leaves it open: use that window. The Sandbox's own account cannot start Ridge, because it is an administrator and Ridge refuses to start elevated (that refusal is itself one of the checked rules). If you close the window, close the Sandbox and start a new run.
 
 ## Narrator
 

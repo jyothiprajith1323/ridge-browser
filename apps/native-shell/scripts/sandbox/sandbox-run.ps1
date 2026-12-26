@@ -147,5 +147,9 @@ foreach ($q in $left) { Note "left running after live-check: $($q.Name)"; Stop-P
 
 # Step 6: only the results folder leaves the sandbox.
 Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
-Remove-LocalUser -Name $UserName
+# Leave Ridge open as the standard user for the owner's manual checks (docs/manual-checks.md): the
+# Sandbox's own account is an administrator, and Ridge refuses to start elevated. The account is kept,
+# since its window is open; closing the Sandbox discards both.
+Start-Process (Join-Path $Work "bin\Shell\Ridge.Shell.exe") -Credential $credential -LoadUserProfile -WorkingDirectory $userResults
+Note "Ridge left open as the standard user for manual checks"
 Finish $code "results copied; close the sandbox to discard everything else"
