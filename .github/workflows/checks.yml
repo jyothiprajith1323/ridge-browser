@@ -50,6 +50,7 @@ jobs:
       - run: python -m unittest discover -s workers
       - run: node --check apps/dashboard/app.js
       - run: node --test apps/companion/tests/background.test.js apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
+      - run: node scripts/check_tokens.mjs
   # The desktop windows are optional and built separately. These tests are headless: they need no
   # display, and their input is simulated.
   desk:
