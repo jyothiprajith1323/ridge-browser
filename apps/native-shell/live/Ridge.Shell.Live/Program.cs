@@ -53,9 +53,10 @@ internal static partial class LiveProgram
         {
             tabs.Add(new FixtureTab("Client certificate", asking.Page, []));
             // A tab whose own page is an external address: the navigation rule lets it start, so the
-            // engine must ask about the scheme and the row's handler has to cancel it. Isolated only,
-            // since a handler that failed would open the mail program.
-            tabs.Add(new FixtureTab("External protocol", "mailto:ridge-test@example.invalid", []));
+            // engine must ask about the scheme and the row's handler has to cancel it. ms-settings:, not
+            // mailto: the first isolated run saw no event for mailto:, most likely because the Sandbox has
+            // no mail program registered. Isolated only: a handler that failed would open Settings.
+            tabs.Add(new FixtureTab("External protocol", "ms-settings:", []));
         }
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };

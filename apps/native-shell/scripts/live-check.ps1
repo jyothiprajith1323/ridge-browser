@@ -136,8 +136,18 @@ public static class Shot {
         $bitmap
     }
     function Picture($p, [string]$name) {
+        # The first isolated run caught the window before WPF repainted at its final size: a pure black
+        # band where the frame belongs. Wait, bounded, until the bottom-left corner of the frame is
+        # painted; if it never is, keep the picture and say so, since that would be a real gap.
         Start-Sleep 1
-        $bitmap = Snapshot $p
+        $end = (Get-Date).AddSeconds(5)
+        while ($true) {
+            $bitmap = Snapshot $p
+            $c = $bitmap.GetPixel(4, [Math]::Max(0, $bitmap.Height - 4))
+            if ($c.R + $c.G + $c.B -gt 0 -or (Get-Date) -gt $end) { break }
+            $bitmap.Dispose(); Start-Sleep -Milliseconds 250
+        }
+        if ($c.R + $c.G + $c.B -eq 0) { Add-Content (Join-Path $Results "checks.txt") "NOTE ${name}: the frame's bottom corner was still unpainted after 5 s" }
         $bitmap.Save((Join-Path $pictures "$name.png")); $bitmap.Dispose()
     }
     function Element($p, $property, $value) {
