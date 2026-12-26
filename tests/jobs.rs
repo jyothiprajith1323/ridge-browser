@@ -331,11 +331,17 @@ fn heartbeat_protects_a_live_job_and_process_death_is_found_by_lease_expiry() {
     assert_eq!(w.line().unwrap(), format!("ready {id} running"));
     // Another process reconciling repeatedly, across more than one lease period, changes nothing.
     // The lease is 4 s, not 2 s, because a loaded Windows release runner stalled a heartbeat once.
-    for _ in 0..10 {
-        assert_eq!(
-            t.ok(&["job", "data.db", "reconcile"]).trim(),
-            "reconciled 0"
-        );
+    for round in 0..10 {
+        let said = t.ok(&["job", "data.db", "reconcile"]);
+        if said.trim() != "reconciled 0" {
+            // The worker finds out at its next renewal and prints how late it was; wait for that.
+            let code = w.exit_code();
+            panic!(
+                "round {round}: {}; worker exit {code:?} said: {}",
+                said.trim(),
+                w.errors()
+            );
+        }
         nap(500);
     }
     assert_eq!(t.state(id), "running");

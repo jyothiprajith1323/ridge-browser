@@ -74,7 +74,10 @@ Note "webview2 per preflight: $(($adminPreflight | Select-String '^webview2-runt
 if ((RuntimeMajor) -lt 157) {
     $installer = Join-Path $In "webview2\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
     if (-not (Test-Path $installer)) { Finish 2 "BLOCKED: WebView2 Runtime below 157 and no offline installer mapped" }
-    $p = Start-Process $installer -ArgumentList "/silent", "/install" -Wait -PassThru
+    # It takes 4 to 8 minutes here. On 2026-12-26 (run 8) it hung for 37 and then failed, so it is bounded.
+    $p = Start-Process $installer -ArgumentList "/silent", "/install" -PassThru
+    $null = $p.Handle
+    if (-not $p.WaitForExit(720000)) { Finish 2 "BLOCKED: the WebView2 installer did not finish in 12 minutes" }
     Note "webview2 installer exit $($p.ExitCode); after: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
     if ((RuntimeMajor) -lt 157) { Finish 2 "BLOCKED: WebView2 Runtime still below 157" }
 }
