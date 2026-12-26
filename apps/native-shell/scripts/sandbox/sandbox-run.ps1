@@ -68,6 +68,15 @@ Note "sandbox account: $(($adminPreflight | Select-String 'token-elevated|integr
 # Step 2: WebView2 Runtime version, per the documented registry key.
 $key = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 function RuntimeMajor { $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv; if ($pv) { [int]($pv.Split('.')[0]) } else { 0 } }
+# What the installer was doing, kept because closing the Sandbox deletes it. The logs are the VM's own.
+function Save-InstallerState {
+    Get-Process | Where-Object { $_.Name -match "Edge|WebView2|setup|msiexec|TiWorker|TrustedInstaller" } |
+        ForEach-Object { Note "still running: $($_.Name), cpu $([int]$_.CPU) s" }
+    foreach ($log in "$env:ProgramData\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log", "$env:TEMP\msedge_installer.log", "$env:SystemRoot\Temp\msedge_installer.log") {
+        if (Test-Path $log) { Get-Content $log -Tail 400 | Set-Content (Join-Path $Run "installer-$((Split-Path (Split-Path $log) -Leaf))-$(Split-Path $log -Leaf)") }
+        else { Note "no installer log at $(Split-Path $log -Leaf)" }
+    }
+}
 Note "webview2 before: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
 # The preflight's line comes from the same API the app calls; it is recorded beside the registry value.
 Note "webview2 per preflight: $(($adminPreflight | Select-String '^webview2-runtime:') -join '')"
@@ -77,9 +86,9 @@ if ((RuntimeMajor) -lt 157) {
     # It takes 4 to 8 minutes here. On 2026-12-26 (run 8) it hung for 37 and then failed, so it is bounded.
     $p = Start-Process $installer -ArgumentList "/silent", "/install" -PassThru
     $null = $p.Handle
-    if (-not $p.WaitForExit(720000)) { Finish 2 "BLOCKED: the WebView2 installer did not finish in 12 minutes" }
+    if (-not $p.WaitForExit(720000)) { Save-InstallerState; Finish 2 "BLOCKED: the WebView2 installer did not finish in 12 minutes" }
     Note "webview2 installer exit $($p.ExitCode); after: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
-    if ((RuntimeMajor) -lt 157) { Finish 2 "BLOCKED: WebView2 Runtime still below 157" }
+    if ((RuntimeMajor) -lt 157) { Save-InstallerState; Finish 2 "BLOCKED: WebView2 Runtime still below 157" }
 }
 $edge = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | ForEach-Object { Join-Path $_ "Microsoft\Edge\Application\msedge.exe" } |
     Where-Object { Test-Path $_ } | Select-Object -First 1
