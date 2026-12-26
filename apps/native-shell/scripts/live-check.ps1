@@ -120,6 +120,8 @@ public static class Shot {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
 }
 "@
     [Shot]::SetProcessDPIAware() | Out-Null
@@ -156,12 +158,36 @@ public static class Shot {
             (New-Object System.Windows.Automation.PropertyCondition $property, $value))
     }
     $name = [System.Windows.Automation.AutomationElement]::NameProperty
+    # The owner heard Narrator repeat the tab names and the app name on its own after clicking a tab
+    # (2026-12-26). Record where keyboard focus goes for six seconds after a selection: focus that keeps
+    # moving with no input is what a screen reader keeps announcing. Names of fixture controls only.
+    function Focus-Trace([string]$after) {
+        $seen = New-Object System.Collections.Generic.List[string]; $last = $null
+        $end = (Get-Date).AddSeconds(6)
+        while ((Get-Date) -lt $end) {
+            try { $f = [System.Windows.Automation.AutomationElement]::FocusedElement; $now = "$($f.Current.ControlType.ProgrammaticName -replace '^ControlType\.', '') '$($f.Current.Name)'" } catch { $now = "(none)" }
+            if ($now -ne $last) { $seen.Add($now); $last = $now }
+            Start-Sleep -Milliseconds 100
+        }
+        Add-Content (Join-Path $Results "focus.txt") "$($after): $($seen -join ' > ')"
+        # A click can move focus a couple of times while things settle; more than four is focus moving on its own.
+        Record "focus settles after $after ($($seen.Count) focus changes)" ($seen.Count -le 4)
+    }
     Picture $second "app-tab-alpha"
     $beta = Element $second $name "Beta"
     Record "the Beta tab is reachable by accessibility" ($null -ne $beta)
     if ($beta) {
         $beta.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        Focus-Trace "selecting Beta by accessibility"
         Picture $second "app-tab-beta"
+        # A real mouse click, as the owner did. Isolated only: it moves the pointer on the whole desktop.
+        $alpha = Element $second $name "Alpha"
+        if ($Isolated -and $alpha) {
+            $r = $alpha.Current.BoundingRectangle
+            [Shot]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null
+            [Shot]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); [Shot]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+            Focus-Trace "clicking Alpha with the mouse"
+        }
     }
     $link = Element $second ([System.Windows.Automation.AutomationElement]::ControlTypeProperty) ([System.Windows.Automation.ControlType]::Hyperlink)
     Record "the refused link is reachable by accessibility" ($null -ne $link)
