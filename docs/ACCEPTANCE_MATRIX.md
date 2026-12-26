@@ -25,7 +25,7 @@ Updated 2026-12-26 with the first isolated live run (Windows Sandbox, `16040c9`)
 | Display scale (DPI) | BLOCKED | Windows Sandbox offers no display settings; needs another disposable Windows desktop |
 | Screenshots of both tabs and a refusal | PASS (isolated) | `docs/live-results/2026-12-26-run2/screenshots`; the black band in run 1's first shot is gone now that the capture waits for the frame to be painted |
 | Startup, memory, idle CPU against Edge, five runs each | PASS (isolated) | Run 1 medians of five warm runs: launch Ridge 2.46 s, baseline `a5401cc` 2.53 s, Edge InPrivate 2.06 s; run 2: Ridge 2.46 s, baseline 3.06 s, Edge 2.30 s; run 3: Ridge 2.77 s, baseline 2.33 s, Edge 2.17 s; run 4: Ridge 2.81 s, baseline 2.48 s, Edge 2.18 s. Across runs the baseline and current builds overlap: no startup change is shown either way; under the 3 s target. Memory and idle CPU level with the baseline. The first, cold start in a fresh sandbox took 20.9 s to ready in run 1 and 10.4 s in run 2 (18.2 s before the first controller) ([live run](live-results/2026-12-26/)) |
-| Owner named for host updates before distribution | BLOCKED | No one named; distribution has not started |
+| Owner named for host updates before distribution | BLOCKED | The owner decided on 2026-12-26 that updates must be automatic. The WebView2 Runtime's already are; Ridge has no updater of its own and no one named to publish one. Distribution has not started |
 | Written go/no-go for 0.12 | PASS | No-go, in [native shell](native-shell.md#recommendation-for-012-no-go) |
 
 **0.11 is not accepted.** The first isolated run is recorded above; still open are the client-certificate and external-protocol handlers, DPI and screen reader, and an owner for host updates.

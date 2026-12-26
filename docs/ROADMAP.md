@@ -14,7 +14,7 @@ Each step has an entry condition. Nothing below is promised by date. Security an
 - Native shell: an address field limited to a short allow list of fixture and documentation origins, with the origin line still drawn outside the content.
 - Replace the private-handler workaround with a self-hosted `CoreWebView2Controller` (see [technical debt](TECHNICAL_DEBT.md)).
 - Apply the [design system](design-system.md) to the native shell.
-- Name an owner for host updates.
+- Updates are automatic (owner's decision, 2026-12-26). The WebView2 Runtime already updates itself through Microsoft and Ridge asks for a restart. Ridge's own updater does not exist: it needs a design, signing, rollback and downgrade refusal, and someone to publish the updates, before any distribution.
 
 ## Later, each needing its own decision record
 
