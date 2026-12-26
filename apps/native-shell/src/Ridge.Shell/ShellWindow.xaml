@@ -15,6 +15,7 @@
     <SolidColorBrush x:Key="Ink" Color="#F5F5F5"/>
     <SolidColorBrush x:Key="Muted" Color="#A7A7AD"/>
     <SolidColorBrush x:Key="Red" Color="#FF3B30"/>
+    <SolidColorBrush x:Key="Alert" Color="#FF6B63"/>
     <!-- A thick off-white ring shows keyboard focus on every control. -->
     <ControlTemplate x:Key="Flat" TargetType="ButtonBase">
       <Border x:Name="Ring" BorderBrush="Transparent" BorderThickness="2" CornerRadius="8">
@@ -74,9 +75,9 @@
                 KeyboardNavigation.TabNavigation="Continue" AutomationProperties.Name="Tabs"/>
     <Border DockPanel.Dock="Top" Margin="16,0,16,8" Padding="12,7" CornerRadius="6"
             Background="{StaticResource Surface}">
-      <TextBlock x:Name="Origin" FontFamily="Consolas" Text="BLOCKED" TextTrimming="CharacterEllipsis"
-                 AutomationProperties.LiveSetting="Polite"/>
+      <TextBlock x:Name="Origin" FontFamily="Consolas" Text="BLOCKED" TextTrimming="CharacterEllipsis"/>
     </Border>
+    <!-- Announced to screen readers by ShellWindow.Announce; WPF raises nothing by itself. -->
     <TextBlock x:Name="Status" DockPanel.Dock="Bottom" Margin="16,7" FontSize="12" Foreground="{StaticResource Muted}"
                TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
     <!-- Web views are separate native windows laid out only in this cell; nothing is drawn over them. -->

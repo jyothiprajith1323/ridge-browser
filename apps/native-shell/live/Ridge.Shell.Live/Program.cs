@@ -221,6 +221,14 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             "const f=document.createElement('iframe'); f.src='https://example.invalid/'; document.body.append(f)",
             Denied.FrameNavigation, Denied.Resource);
         await Refuses("popup", "window.open('https://example.invalid/')", Denied.Popup);
+        Record("a refusal is shown and announced", window.Announcements > 0
+            && window.Status.Text == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Popup), $"{window.Announcements} announcement(s)");
+        await Task.Delay(3500); // let the pause after the last announcement end
+        var spoken = window.Announcements;
+        await Act("for (let i = 0; i < 100; i++) new Image().src = 'https://example.invalid/' + i + '.png'");
+        await Task.Delay(4000);
+        Record("a flood of refusals is not spoken in a loop",
+            window.Announcements - spoken is > 0 and <= 3, $"{window.Announcements - spoken} announcement(s)");
         await Refuses("permission prompt", "navigator.geolocation.getCurrentPosition(()=>{}, ()=>{})", Denied.Permission);
         if (Isolated("external protocol"))
         {

@@ -145,6 +145,15 @@ if ($Accessibility) {
         Note "$label trace exit $($p.ExitCode) (0 quiet, 1 events kept arriving, 2 could not run)"
         $worst = [Math]::Max($worst, [int]$p.ExitCode)
     }
+    # The refusal rows of the live matrix too, without the measurements: one Sandbox start covers both.
+    $p = Start-Process (Join-Path $Work "bin\Live\Ridge.Shell.Live.exe") -Credential $credential -LoadUserProfile -WorkingDirectory $userResults -PassThru `
+        -ArgumentList "`"$userResults\screenshots`"", "--isolated" -RedirectStandardOutput (Join-Path $userResults "events.txt") -RedirectStandardError (Join-Path $userResults "events-error.txt")
+    $null = $p.Handle
+    if ($p.WaitForExit(300000)) {
+        Note "event matrix exit $($p.ExitCode) (0 complete, 1 failed, 3 rows not run)"
+        if ($p.ExitCode -notin 0, 3) { $worst = [Math]::Max($worst, 1) }
+    }
+    else { Note "event matrix stopped after 5 minutes"; Stop-Process -Id $p.Id -Force; $worst = 2 }
     Get-Process Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
     Finish $worst "accessibility trace copied; close the sandbox to discard everything else"

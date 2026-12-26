@@ -9,12 +9,6 @@ using Ridge.Shell.Policy;
 
 namespace Ridge.Shell;
 
-internal enum Denied
-{
-    Navigation, FrameNavigation, Resource, Popup, Permission, Certificate, ExternalScheme, Download,
-    BasicAuthentication, ClientCertificate, ScriptDialog, Fullscreen, ScreenCapture, SaveAs, WindowClose,
-}
-
 internal static class BrowserRules
 {
     // Added to every page the host serves. No script may open a connection: request interception

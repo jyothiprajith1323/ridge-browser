@@ -9,7 +9,8 @@ internal static class Cases
     [
         "standard users only", "exact destinations only", "every request is answered by the host",
         "content hidden until validated",
-        "stale and cancelled completions are ignored", "a failed process stays hidden", "runtime floor",
+        "stale and cancelled completions are ignored", "a failed process stays hidden",
+        "a hidden page says why", "every refusal is described", "repeated refusals are not spoken in a loop", "runtime floor",
         "a session is created, held and removed", "two sessions do not disturb each other",
         "a stale session is swept", "unrelated folders are left alone",
         "a redirected root is refused", "someone else's folder is refused", "a live browser lockfile is refused",
@@ -135,6 +136,40 @@ internal static class Cases
             gate.Fail();
             gate.Completed(1, true, page);
             True(!gate.Visible && !gate.Starting(2, page));
+        });
+
+        yield return ("a hidden page says why", () =>
+        {
+            var gate = new TabGate(tab);
+            gate.SourceChanged("about:blank");
+            Same("Loading a local page…", gate.Notice);
+            gate.Starting(1, page);
+            Same("Loading a local page…", gate.Notice);
+            gate.Completed(1, true, page);
+            Same("", gate.Notice);
+            gate.SourceChanged("https://example.org/");
+            Same("This page is blocked, so it is not shown.", gate.Notice);
+            gate.Fail();
+            Same("This page stopped. Close Ridge and start it again.", gate.Notice);
+        });
+
+        yield return ("every refusal is described", () =>
+        {
+            var kinds = Enum.GetValues<Denied>();
+            var texts = kinds.Select(kind => Refusals.Describe("Alpha", kind)).ToList();
+            Same(kinds.Length, texts.Distinct().Count());
+            foreach (var text in texts) True(text.StartsWith("Blocked in Alpha: ") && text.EndsWith('.'), text);
+        });
+
+        yield return ("repeated refusals are not spoken in a loop", () =>
+        {
+            var pace = new AnnouncementPace();
+            True(pace.Offer(), "the first is spoken at once");
+            for (var i = 0; i < 1000; i++) True(!pace.Offer(), "nothing more during the pause");
+            True(pace.PauseEnded(), "the latest is spoken once after it");
+            True(!pace.Offer(), "which starts another pause");
+            True(pace.PauseEnded() && !pace.PauseEnded(), "then it is over");
+            True(pace.Offer(), "and the next is spoken at once");
         });
 
         yield return ("runtime floor", () =>

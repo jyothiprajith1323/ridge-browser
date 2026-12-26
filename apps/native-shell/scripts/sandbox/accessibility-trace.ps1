@@ -4,7 +4,8 @@ sandbox-run.ps1 -Accessibility as the throwaway user, once with Narrator off and
 
 It moves the pointer and clicks, so it refuses to run anywhere but the Sandbox's throwaway account.
 Names are written only for Ridge and its page engine (synthetic pages); any other program is "other".
-Exit codes: 0 every step went quiet, 1 events kept arriving with no input, 2 could not run.
+Exit codes: 0 every step went quiet, 1 events kept arriving with no input or a
+refusal was not announced, 2 could not run.
 #>
 param([string]$Results = ".", [string]$BinDir = "", [string]$Label = "trace", [switch]$CompileOnly)
 
@@ -48,7 +49,7 @@ if ($env:USERNAME -ne "ridgelive" -or -not (Test-Path "C:\RidgeRun")) { Write-Ho
 
 [Trace]::SetProcessDPIAware() | Out-Null
 $file = Join-Path $Results "accessibility-$Label.txt"
-$script:noisy = 0; $script:missed = 0
+$script:noisy = 0; $script:missed = 0; $script:silent = 0
 $p = Start-Process (Join-Path $BinDir "Shell\Ridge.Shell.exe") -PassThru
 $end = (Get-Date).AddSeconds(120)
 do { Start-Sleep -Milliseconds 300; $p.Refresh() } while ($p.MainWindowHandle -eq 0 -and (Get-Date) -lt $end)
@@ -65,7 +66,7 @@ Start-Sleep 3
 [Trace]::SetWindowPos($p.MainWindowHandle, [IntPtr]::new(-1), 0, 0, 0, 0, 0x0003) | Out-Null
 [Trace]::Start($p.MainWindowHandle)
 
-function Step([string]$what, [string]$click) {
+function Step([string]$what, [string]$click, [switch]$Announced) {
     if ($click) {
         $r = (Find $click).Current.BoundingRectangle
         $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
@@ -75,12 +76,14 @@ function Step([string]$what, [string]$click) {
         [Trace]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Trace]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
     }
     $from = [Trace]::Clock.ElapsedMilliseconds
-    Start-Sleep 14
+    Start-Sleep 10
     $events = @([Trace]::Lines.ToArray() | ForEach-Object { $t, $kind, $who = $_ -split "`t", 3; [pscustomobject]@{ at = [long]$t - $from; what = "$kind $who" } } | Where-Object { $_.at -ge -200 })
     # Six seconds is ample for a click to settle. What arrives after that, nobody asked for.
     $late = @($events | Where-Object { $_.at -gt 6000 })
-    $verdict = if ($late.Count -gt 3) { $script:noisy++; "FAIL" } else { "PASS" }
-    $line = "$verdict $($what): $($events.Count) events, $($late.Count) after 6 s"
+    # A refusal must reach a screen reader: the status line reports itself as a changed live region.
+    $spoken = @($events | Where-Object { $_.what -like "*LiveRegionChanged* Text 'Blocked in *" }).Count
+    $verdict = if ($late.Count -gt 3) { $script:noisy++; "FAIL" } elseif ($Announced -and $spoken -eq 0) { $script:silent++; "FAIL" } else { "PASS" }
+    $line = "$verdict $($what): $($events.Count) events, $($late.Count) after 6 s$(if ($Announced) { ", $spoken announced" })"
     Write-Host $line
     Add-Content $file $line
     $events | Group-Object what | Sort-Object Count -Descending | Select-Object -First 25 | ForEach-Object { Add-Content $file "    $($_.Count) x $($_.Name)" }
@@ -92,8 +95,9 @@ Step "click Beta" "Beta"
 Step "click Alpha" "Alpha"
 Step "click Maximise" "Maximise or restore"
 Step "click Restore" "Maximise or restore"
+Step "click the outside link" "This outside link is refused." -Announced
 Step "no input again" ""
 
 $p.CloseMainWindow() | Out-Null
 if (-not $p.WaitForExit(20000)) { Add-Content $file "NOTE Ridge did not close when asked"; Stop-Process -Id $p.Id -Force }
-[Environment]::Exit($(if ($script:noisy) { 1 } elseif ($script:missed) { 2 } else { 0 }))
+[Environment]::Exit($(if ($script:noisy -or $script:silent) { 1 } elseif ($script:missed) { 2 } else { 0 }))

@@ -10,12 +10,20 @@ public sealed class TabGate(FixtureTab tab)
 
     private ulong? pending;
     private bool failed;
+    private bool settled;
 
     public FixtureTab Tab { get; } = tab;
     public bool Visible { get; private set; }
 
     /// <summary>The origin line. It comes from the view's source only, never from page content.</summary>
     public string Origin => Visible ? $"LOCAL FIXTURE · {Tab.Host}" : Blocked;
+
+    /// <summary>What to show where the page would be while it is hidden.</summary>
+    public string Notice =>
+        Visible ? ""
+        : failed ? "This page stopped. Close Ridge and start it again."
+        : pending is not null || !settled ? "Loading a local page…"
+        : "This page is blocked, so it is not shown.";
 
     /// <returns>Whether to let the navigation proceed. A refused one leaves the page as it is.</returns>
     public bool Starting(ulong navigation, string uri)
@@ -30,6 +38,7 @@ public sealed class TabGate(FixtureTab tab)
     {
         if (navigation != pending) return; // cancelled or stale
         pending = null;
+        settled = true;
         Visible = !failed && success && Tab.MayNavigate(source);
     }
 

@@ -1,9 +1,11 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using Ridge.Shell.Policy;
@@ -22,7 +24,12 @@ internal partial class ShellWindow : Window
     /// <summary>How long later tabs wait for the first to be shown before starting anyway.</summary>
     private static readonly TimeSpan FirstTabHeadStart = TimeSpan.FromSeconds(5);
 
+    /// <summary>The shortest time between two spoken refusals.</summary>
+    private static readonly TimeSpan AnnouncementPause = TimeSpan.FromSeconds(3);
+
     private readonly ShellSetup setup;
+    private readonly AnnouncementPace pace = new();
+    private readonly DispatcherTimer pause = new() { Interval = AnnouncementPause };
     private readonly List<TabGate> gates = [];
     private readonly List<WebView2> views = [];
     private readonly List<RadioButton> buttons = [];
@@ -43,6 +50,8 @@ internal partial class ShellWindow : Window
     internal event Action<int, Denied>? Refused;
     internal event Action? Changed;
     internal event Action? Ready;
+    /// <summary>How many times the status line was announced to screen readers.</summary>
+    internal int Announcements { get; private set; }
     internal IReadOnlyList<TabGate> Gates => gates;
     internal IReadOnlyList<WebView2> Views => views;
     internal CoreWebView2Environment? Engine => environment;
@@ -53,6 +62,7 @@ internal partial class ShellWindow : Window
         message = $"WebView2 Runtime {setup.Runtime}. Temporary data is removed on close.";
         InitializeComponent();
         DrawWordmark();
+        pause.Tick += (_, _) => { if (pace.PauseEnded()) Announce(); else pause.Stop(); };
 
         for (var i = 0; i < setup.Tabs.Count; i++)
         {
@@ -85,6 +95,7 @@ internal partial class ShellWindow : Window
             e.Cancel = true;
             if (closing) return;
             closing = true;
+            pause.Stop();
             await Shutdown();
             closed = true;
             // Close() may not be called from inside the Closing handler itself.
@@ -171,14 +182,15 @@ internal partial class ShellWindow : Window
             // The type only: a message could contain a path.
             ExitCode = Program.BrowserFailed;
             foreach (var gate in gates) gate.Fail();
-            Say($"The browser engine could not start ({error.GetType().Name}). Close Ridge.");
+            Say($"The browser engine could not start ({error.GetType().Name}). Close Ridge.", alert: true);
             Update();
         }
     }
 
     private void Deny(int tab, Denied kind)
     {
-        Say($"Blocked in {setup.Tabs[tab].Name}: {kind}.");
+        Show(Refusals.Describe(setup.Tabs[tab].Name, kind), alert: true);
+        if (pace.Offer()) { Announce(); pause.Start(); }
         Refused?.Invoke(tab, kind);
     }
 
@@ -191,14 +203,30 @@ internal partial class ShellWindow : Window
                  or CoreWebView2ProcessFailedKind.FrameRenderProcessExited)
             gates[tab].Fail();
         // Nothing is reloaded. The person restarts the application.
-        Say($"Part of the browser engine stopped ({kind}). Close and start Ridge again.");
+        Say($"Part of the browser engine stopped ({kind}). Close and start Ridge again.", alert: true);
         Update();
     }
 
-    private void Say(string text)
+    /// <summary>Show and speak something the person must know now.</summary>
+    private void Say(string text, bool alert = false)
+    {
+        Show(text, alert);
+        Announce();
+    }
+
+    private void Show(string text, bool alert)
     {
         message = text;
         Status.Text = text;
+        Status.Foreground = (Brush)FindResource(alert ? "Alert" : "Muted");
+    }
+
+    /// <summary>WPF marks a live region but never reports a change to it; the application has to.</summary>
+    private void Announce()
+    {
+        if (closing) return;
+        Announcements++;
+        UIElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void Update()
@@ -212,15 +240,19 @@ internal partial class ShellWindow : Window
         if (gates.Count > 0 && gates[0].Visible) { StartupMarks.Mark("shown0"); firstShown.TrySetResult(); }
         Origin.Text = gate?.Origin ?? TabGate.Blocked;
         Status.Text = message;
-        Notice.Text = gate?.Visible == true ? "" : "No validated page to show.";
+        Notice.Text = gate?.Notice ?? "";
         Changed?.Invoke();
     }
 
     private void Shortcuts(object sender, KeyEventArgs e)
     {
-        if (Keyboard.Modifiers != ModifierKeys.Control || gates.Count == 0) return;
+        if (gates.Count == 0) return;
+        var back = Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift);
+        if (!back && Keyboard.Modifiers != ModifierKeys.Control) return;
         int? wanted = e.Key switch
         {
+            Key.Tab when back => (active + gates.Count - 1) % gates.Count,
+            _ when back => null,
             Key.D1 or Key.NumPad1 => 0,
             Key.D2 or Key.NumPad2 => 1,
             Key.Tab => (active + 1) % gates.Count,
