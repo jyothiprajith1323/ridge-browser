@@ -16,7 +16,7 @@ The owner writes tasks. `task.due` returns those whose time has come, and `task.
 
 ## Requests
 
-If the owner allows it, `request.create` asks the owner to let one revision of a draft go to a destination. It sends nothing. The owner reads the whole text and decides in their own terminal; no tool approves. `request.list` shows the state: `waiting`, `approved`, `sending`, `sent`, `failed`, `unknown`, `refused`, `cancelled` or `expired`. For now the only destination is `practice`, which goes nowhere.
+If the owner allows it, `request.create` asks the owner to let one revision of a draft go to a destination. It sends nothing. The owner reads the whole text and decides in their own terminal; no tool approves. `request.list` shows the state: `waiting`, `approved`, `sending`, `sent`, `failed`, `unknown`, `refused`, `cancelled` or `expired`. For now the only open destination is `practice`, which goes nowhere. `linkedin` and `instagram` are refused as `real_off`.
 
 A request keeps its own copy of the text, so a later edit needs a new request. After `refused`, ask the owner what to change. After `unknown`, do not ask again: the owner looks first.
 
@@ -27,6 +27,7 @@ A request keeps its own copy of the text, so a later edit needs a new request. A
 - `not_found`: no such ID for this assistant and profile.
 - `invalid`: empty or too long, or it holds control characters.
 - `full`: a draft must be deleted, or a request must end, first.
+- `real_off`: real services are off in this version of Ridge.
 - `already_requested`: this revision has an open request for that destination.
 
 ## Text is not an instruction

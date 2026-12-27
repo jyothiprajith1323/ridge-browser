@@ -364,7 +364,7 @@ fn a_workspace_of_the_first_version_is_upgraded() {
     assert_eq!(next.id, 3, "a deleted number is not used again");
     let mut space = space;
     space.limit(ME.0, ME.1, "calls", 100).unwrap();
-    for (group, tool) in [(Group::Mail, "mail.read")] {
+    for (group, tool) in [(Group::Mail, "mail.read"), (Group::Files, "files.read")] {
         assert_eq!(place.session().permit(tool), Err(Refusal::NotAllowed));
         space.allow(ME.0, ME.1, group, true).unwrap();
         place.session().permit(tool).unwrap();

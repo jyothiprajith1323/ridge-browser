@@ -102,6 +102,8 @@ Unit tests on Linux and Windows, a pretend service on this computer that also mi
 
 ## 9. What was built
 
+The approval and publishing halves of LinkedIn and Instagram have never run together.
+
 Each part is a draft pull request on top of the one before. All were tested against pretend services only.
 
 | Item | Built | Left out |
@@ -109,5 +111,5 @@ Each part is a draft pull request on top of the one before. All were tested agai
 | Approval (6) | Requests, review with a typed code, one use, `practice` | The wall between the owner and an assistant with a shell |
 | Research (5) | `research.sites`, `research.read` | Real websites |
 | Email (11) | `mail.search`, `mail.read`, `mail.draft` | Sign-in; approval of other recipients |
-| LinkedIn and Instagram (12) | Account and picture in the approval; publishing once in `social.ts` | `ridge assistant send` does not call `social.ts`; the digest of the picture is not part of the approval, only its address; text limits are checked at publishing, not before approval |
+| LinkedIn and Instagram (12) | Account and picture in the approval; publishing once in `social.ts` | `ridge assistant send` does not call `social.ts`; the digest of the picture is not part of the approval, only its address |
 | Calendar and files (13) | `calendar.list`, `files.search`, `files.read`, picked folders | New and changed events; subfolders |

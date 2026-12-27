@@ -43,11 +43,19 @@ This is off until you run `ridge assistant allow NAME PROFILE requests`. An assi
 2. `review ID` shows all of it, with hidden characters as codes, and asks you to type six characters. That approves exactly this text, for ten minutes and one use.
 3. `send ID` lets it go. `refuse ID` ends it, and `off` ends every approval.
 
-**For now the only destination is `practice`, which goes nowhere.** It lets you try the steps.
+**For now the only open destination is `practice`, which goes nowhere.** It lets you try the steps. `linkedin` and `instagram` exist but are refused, because real accounts are off. Once they are on, `review` first asks you for the number of the account, and for Instagram the web address of the picture. The approval covers both.
 
 If a program stops in the middle of sending, the request becomes `unknown` and is not sent again. Look at the destination yourself, then run `settle ID sent` or `settle ID failed`.
 
 The code protects against mistakes and against an assistant that has only these tools. An assistant that can run commands as you could type the code itself. Real destinations have to wait until approval runs as another system user or on a second device ([decision](approval-decision.md)).
+
+## Websites, mail, calendar and files
+
+These belong to separate programs in `integrations/connect` that setup does not install. **They cannot reach a real website or account in this version.** You can already see their permissions, all off at first: `research`, `mail`, `calendar` and `files`.
+
+- `ridge assistant site add PROFILE HOST` lists a website that may be read.
+- `ridge assistant folder add PROFILE ID` lists a Drive folder. The ID is the last part of the folder's web address. Only files directly in it count. Google itself would allow the whole Drive, so this limit is kept by Ridge.
+- `remove` takes one away and `list` shows them. `add` asks you to type `yes`.
 
 ## What is stored, and who can read it
 
@@ -67,6 +75,7 @@ Any program that runs as you can read the file, and so can an administrator. `ri
 | New drafts a day | 100 |
 | Page checks a day | 100 |
 | Requests a day, and open at once | 20 each |
+| Calls to websites, mail, calendar and files a day | 100 each |
 | Drafts held | 200, each up to 16,384 bytes |
 | Tasks | 100 |
 

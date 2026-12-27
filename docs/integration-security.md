@@ -10,6 +10,8 @@
 | An assistant | The network | `ridge mcp` has no network code. The experimental browser loads packaged files only. The page tools load one folder the owner chose and refuse every other request |
 | An assistant | Drafts and tasks of another assistant or profile | The name and profile come from the registration, never from a call ([workspace](assistant-workspace.md)) |
 | An assistant | Its own limits and permissions | No tool changes them. The commands that widen access need a terminal |
+| An assistant | Websites, mail, calendar, files | Separate programs in `integrations/connect`. Constants refuse every real host and account, and setup does not install them. Each has its own permission, off at first, and a daily limit |
+| An assistant | Publishing | No tool. The owner types the account and picture in `review`, both are part of the approval, and `send` refuses real services |
 | Ridge | Edge or another browser | No code reads one; their folders are refused as roots |
 | A checklist or backup file | A profile | Size cap, strict parsing, refused whole |
 | The registration script | Other settings | One entry through the client's own command, then a comparison |
@@ -19,6 +21,8 @@
 - A program running as the same user. It can read every profile, change the registration, replace the copied binary or turn the experimental adapter on.
 - An assistant with a shell. It can start any program, including the developer tool `ridge-profiles` and a browser. MCP limits apply to MCP only; the assistant's own permissions decide the rest.
 - Reading what is stored. Profiles, checklists, backups, drafts and tasks are not encrypted.
+- A sign-in pass that allows more than Ridge does, once one exists. Google's `drive.readonly` covers the whole Drive and `gmail.compose` allows sending. The limit to picked folders and to drafts is kept by Ridge, not by Google.
+- A picture that changes after approval. The approval covers its address, not its content.
 - A model choosing a wrong tool.
 - A flaw in Chromium. The headless runner is for packaged pages and for local pages of your own.
 
@@ -48,6 +52,8 @@ On 2026-12-27, in WSL2, with synthetic data. No model was called and no account 
 | Headless runner: limits, cancelling, cleanup, pages, screenshot | VERIFIED on Linux | `headless.test.ts`, first part of `check_headless.ts` |
 | Headless runner: no listening port, every renderer sandboxed, killed owner, with a real Chromium | VERIFIED on Linux | `check_headless.ts`, in CI (run 52088448887) |
 | Experimental adapter | VERIFIED with a pretend browser; off by default | `ridge_browser_mcp.test.ts` |
+| Websites, mail, calendar, files, publishing | SIMULATED on Linux, against pretend services on this computer | `integrations/connect/*.test.ts`; permissions and limits in `tests/assistant.rs`, `tests/requests.rs` |
+| Approval and publishing together | NOT BUILT: `send` does not call `social.ts` | |
 | Whether a model picks the right tool | Not tested | Would need paid model calls |
 
 An independent review of these changes found four faults that were fixed before the first commit, each with a test: a first registration was taken back by mistake, a similar path was taken for ours, a failed update lost the earlier entry, and a deletion could leave files without saying so. The first registration in a real Codex configuration found one more: Codex prints the same settings in a varying order, which was taken for a change. The script had put everything back. A last check found that an update dropped approval rules added by hand; it now stops instead.

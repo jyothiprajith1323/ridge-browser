@@ -94,3 +94,38 @@ test("only files directly in a picked folder are found and read", needsLinux, as
   await assert.rejects(files(network, account, [], "x"), code("not_listed"));
   assert.equal(seen.length, count);
 });
+
+test("a service that misbehaves gives a fixed word, and no redirect is followed", needsLinux, async (t) => {
+  let mode = "";
+  let content = false;
+  let count = 0;
+  const { network, looked } = await pretend(t, [HOST], (ask, answer) => {
+    count++;
+    const url = new URL(ask.url!, `https://${HOST}`);
+    if (content && !url.searchParams.has("alt")) return void answer.end(JSON.stringify({ id: "text_1", name: "n", mimeType: "text/plain", parents: [FOLDER], trashed: false }));
+    if (mode === "slow") return;
+    if (mode === "cut") return void ask.socket.destroy();
+    if (mode === "away") { answer.writeHead(302, { location: "https://evil.example/" }); return void answer.end(); }
+    if (mode === "large") { answer.writeHead(200); return void answer.end(Buffer.alloc(6 * 1024 * 1024, 32)); }
+    if (mode === "broken") return void answer.end("<html>");
+    answer.writeHead(Number(mode)); answer.end("{}");
+  });
+  const short = () => (mode === "slow" ? AbortSignal.timeout(300) : undefined);
+  const calls: [string, () => Promise<unknown>][] = [
+    ["events", () => events(network, account, "2027-01-01", "2027-01-02", short())],
+    ["files", () => files(network, account, [FOLDER], "x", short())],
+    ["about a file", () => file(network, account, [FOLDER], "text_1", short())],
+    ["content of a file", () => file(network, account, [FOLDER], "text_1", short())],
+  ];
+  for (const [name, call] of calls) {
+    content = name.startsWith("content");
+    for (const [how, word] of [["slow", "timeout"], ["cut", "network"], ["away", "http_error"], ["large", "too_large"], ["broken", "bad_answer"], ["401", "signed_out"], ["403", "signed_out"], ["404", "not_found"], ["500", "http_error"]]) {
+      if (content && how === "broken") continue; // any text is content
+      mode = how;
+      const before = count;
+      await assert.rejects(call(), code(word), `${name} ${how}`);
+      assert.equal(count - before, content ? 2 : 1, "tried once");
+    }
+  }
+  assert.ok(looked.every((host) => host === HOST));
+});
