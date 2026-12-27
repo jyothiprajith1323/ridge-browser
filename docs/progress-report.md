@@ -57,7 +57,7 @@
 
 ## 2. Speed test results
 
-The four-way test finished at 19:38: eight rounds each, every row complete. [Full results](live-results/2026-12-27-run15/README.md).
+The four-way test finished at 19:38: eight rounds each, all complete. One uncounted Edge warm-up failed to draw its page. [Full results](live-results/2026-12-27-run15/README.md).
 
 ### Opening (medians)
 

@@ -1,6 +1,6 @@
 # Run 15: opening four programs, and sleeping tabs
 
-27 December 2026, Windows Sandbox, networking off, 4096 MB. Engine commit `223729d`; "old Ridge" is `2e3f535`; the Rust window is `experiments/native-window`. Eight rounds in a balanced order, new empty data each time, one local page. `bench.ps1` exit 0, every row complete. Medians, with the lowest and highest.
+27 December 2026, Windows Sandbox, networking off, 4096 MB. Engine commit `223729d`; "old Ridge" is `2e3f535`; the Rust window is `experiments/native-window`. Eight rounds in a balanced order, new empty data each time, one local page. `bench.ps1` exit 0, every measured row complete. Two warm-up launches are not counted; in one of them Edge did not draw its page. Medians, with the lowest and highest.
 
 ## Opening
 
