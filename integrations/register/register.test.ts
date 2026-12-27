@@ -130,6 +130,15 @@ test("the first version's entry becomes a workspace entry, and a failure puts th
   assert.deepEqual(ridge.args, ["mcp", "--workspace", join(base, "home", "assistant"), "--as", "claude-code", "--profile", "company"]);
   assert.match(call(install).stdout, /Already registered/);
   assert.match(call(["status", "claude"]).stdout, /for the profile company/);
+  // An update without a profile keeps it, and an entry of an earlier version is not taken for one made by hand.
+  const older = JSON.parse(readFileSync(config, "utf8"));
+  older.mcpServers.ridge.timeout = 10_000;
+  writeFileSync(config, JSON.stringify(older));
+  writeFileSync(server, SERVER + "// a newer build\n");
+  assert.match(call(["install", "claude", "--binary", server]).stdout, /^Registered\./);
+  const updated = JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge;
+  assert.deepEqual(updated.args, ridge.args);
+  assert.ok(updated.command !== ridge.command && updated.timeout > 30_000);
   assert.match(call(["verify", "claude"]).stdout, /connected/);
   assert.match(call(["install", "claude", "--binary", server, "--profile", "other"]).stderr, /must be one of/);
   // Something close to our entry is not ours.
@@ -155,6 +164,11 @@ test("setup registers what it finds, repeats without a change, and removes only 
   const once = readFileSync(config, "utf8");
   assert.match(run("--binary", server).stdout, /Already registered/);
   assert.equal(readFileSync(config, "utf8"), once);
+  const profile = () => JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge.args.at(-1);
+  assert.equal(profile(), "personal");
+  assert.equal(run("--binary", server, "--profile", "company").status, 0);
+  assert.equal(run("--binary", server).status, 0);
+  assert.equal(profile(), "company", "running it again does not move it");
   mkdirSync(join(base, "site"));
   if (process.platform === "linux") {
     const pages = run("--binary", server, "--pages", join(base, "site"));

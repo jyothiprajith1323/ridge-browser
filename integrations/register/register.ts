@@ -7,7 +7,8 @@
 //   node integrations/register/register.ts uninstall claude|codex
 //
 // With `--profile personal|development|research|company` install registers the assistant workspace,
-// which keeps drafts. Without it, the four tools that keep nothing. Usually setup.ts calls this.
+// which keeps drafts. Without it, an entry that is there keeps its profile, and a new one gets the four
+// tools that keep nothing. To go back to those four, uninstall first. Usually setup.ts calls this.
 //
 // It uses the client's own `mcp` commands, touches the entry called "ridge" (and "ridge-pages" for setup.ts), and never prints a
 // configuration file. Sign-in files are not opened. Run it once in each environment you choose: it
@@ -29,7 +30,10 @@ const MOST: Record<string, string[]> = {
   "ridge-pages": ["page.check", "page.list", "page.screenshot"],
 };
 export const PROFILES = ["personal", "development", "research", "company"];
-const TIMEOUT: Record<Server, number> = { [NAME]: 10_000, [PAGES]: 60_000 };
+/** How long Claude Code waits for a call: longer than Ridge waits for its file, so that a call it gives up on is not done later. */
+const TIMEOUT: Record<Server, number> = { [NAME]: 45_000, [PAGES]: 180_000 };
+/** What earlier versions of this script wrote. They do not count as settings of the owner. */
+const EARLIER: Record<Server, number> = { [NAME]: 10_000, [PAGES]: 60_000 };
 const windows = process.platform === "win32";
 
 export class Stop extends Error {}
@@ -112,7 +116,7 @@ const table = (server: Server) => new RegExp(`^\\s*\\[\\s*mcp_servers\\.(${serve
 function customised(name: Client, all: Map<string, unknown>, server: Server): boolean {
   if (name === "claude") {
     const { type, command, args, timeout, env, ...more } = all.get(server) as any;
-    return Object.keys(more).length > 0 || timeout !== TIMEOUT[server] || Object.keys(env ?? {}).length > 0;
+    return Object.keys(more).length > 0 || ![TIMEOUT[server], EARLIER[server]].includes(timeout) || Object.keys(env ?? {}).length > 0;
   }
   let mine = false;
   const lines = readFileSync(configFile(name), "utf8").split("\n").filter((line) => {
@@ -144,7 +148,7 @@ function rest(name: Client, server: Server): string {
 export function handshake(command: string, args: string[]): string[] {
   const say = (o: object) => JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n";
   const out = spawnSync(command, args, {
-    encoding: "utf8", timeout: 20_000,
+    encoding: "utf8", timeout: 60_000,
     input: say({ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "ridge-register", version: "1" } } })
       + say({ method: "notifications/initialized" }) + say({ id: 2, method: "tools/list" }),
   });
@@ -245,12 +249,19 @@ export function put(name: Client, server: Server, make: () => Entry, dry = false
 /** Makes the workspace if there is none, and this assistant's place in it. Existing drafts and permissions stay. */
 export function enroll(ridge: string, name: Client, profile: string): string[] {
   if (!PROFILES.includes(profile)) throw new Stop(`The profile must be one of: ${PROFILES.join(", ")}.`);
-  const out = spawnSync(ridge, ["assistant", "--workspace", workspace(), "enroll", AS[name], profile], { encoding: "utf8", timeout: 20_000 });
+  const out = spawnSync(ridge, ["assistant", "--workspace", workspace(), "enroll", AS[name], profile], { encoding: "utf8", timeout: 60_000 });
   if (out.status !== 0) throw new Stop("The assistant workspace could not be prepared, so nothing was registered.");
   return ["--workspace", workspace(), "--as", AS[name], "--profile", profile];
 }
 
-export function install(name: Client, binary: string, dry = false, profile = ""): string {
+/** The profile an entry of ours has now, or nothing. */
+export function profileOf(name: Client): string {
+  const now = entry(servers(name), NAME);
+  return now && ours(NAME, now) && now.args.includes("--profile") ? now.args.at(-1)! : "";
+}
+
+export function install(name: Client, binary: string, dry = false, given = ""): string {
+  const profile = given || profileOf(name);
   if (profile && !PROFILES.includes(profile)) throw new Stop(`The profile must be one of: ${PROFILES.join(", ")}.`);
   return put(name, NAME, () => {
     const command = place(binary, dry);

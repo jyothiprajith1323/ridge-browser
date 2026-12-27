@@ -83,7 +83,7 @@ const call = (name: string, args: object = {}) => ({ method: "tools/call", param
 
 test("each page call asks first, and its outcome is recorded", posix, async (t) => {
   const asked: string[] = [];
-  const gate: Gate = { open: () => true, permit: (tool) => { asked.push(tool); return tool === "unknown" ? "invalid" : "ok"; }, result: (o) => { asked.push(`= ${o}`); return true; } };
+  const gate: Gate = { open: async () => true, permit: async (tool) => { asked.push(tool); return tool === "unknown" ? "invalid" : "ok"; }, result: async (o) => { asked.push(`= ${o}`); return true; } };
   const runner = async (r: Request) => {
     assert.ok(r.site);
     if (r.fixture === "none.html") throw new JobError("not_found");
@@ -104,14 +104,15 @@ test("each page call asks first, and its outcome is recorded", posix, async (t) 
 });
 
 test("without permission no page tool is listed or runs", posix, async (t) => {
-  const gate: Gate = { open: () => false, permit: () => "not_allowed", result: () => true };
+  const gate: Gate = { open: async () => false, permit: async () => "not_allowed", result: async () => true };
   const all = await talk(t, gate, async () => assert.fail("a browser was started"), [{ method: "tools/list" }, call("page.check", { page: "index.html" }), call("page.list")]);
   assert.deepEqual(all[1].result.tools, []);
   for (const n of [2, 3]) assert.equal(JSON.parse(all[n].result.content[0].text).code, "not_allowed");
 });
 
-test("a missing or odd Ridge program counts as a refusal", posix, () => {
-  assert.equal(ridgeGate("/nonexistent/ridge", "/w", "a", "personal").permit("check"), "unavailable");
-  assert.equal(ridgeGate("/bin/true", "/w", "a", "personal").permit("check"), "unavailable");
-  assert.equal(ridgeGate("/bin/echo", "/w", "a", "personal").open(), false);
+test("a missing or odd Ridge program counts as a refusal", posix, async () => {
+  const { signal } = new AbortController();
+  assert.equal(await ridgeGate("/nonexistent/ridge", "/w", "a", "personal").permit("check", signal), "unavailable");
+  assert.equal(await ridgeGate("/bin/true", "/w", "a", "personal").permit("check", signal), "unavailable");
+  assert.equal(await ridgeGate("/bin/echo", "/w", "a", "personal").open(signal), false);
 });
