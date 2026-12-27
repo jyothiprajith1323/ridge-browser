@@ -47,14 +47,17 @@ fn terminal() -> Result<(), String> {
     }
     Err("This needs your confirmation in a terminal. Nothing was changed.".into())
 }
-fn typed(question: &str, expected: &str) -> Result<(), String> {
+fn asked(question: &str) -> Result<String, String> {
     eprint!("{question}");
     let _ = io::stderr().flush();
     let mut answer = String::new();
     io::stdin()
         .read_line(&mut answer)
         .map_err(|e| e.to_string())?;
-    if answer.trim() == expected {
+    Ok(answer.trim().to_owned())
+}
+fn typed(question: &str, expected: &str) -> Result<(), String> {
+    if asked(question)? == expected {
         Ok(())
     } else {
         Err("Nothing was changed.".into())
@@ -73,11 +76,23 @@ fn code() -> Result<String, String> {
 
 /// Shows the whole request and approves it if the owner types the code.
 fn review(space: &mut Workspace, id: i64) -> Result<(), Box<dyn std::error::Error>> {
-    let r = space.request(id)?;
+    let mut r = space.request(id)?;
     if r.state != "waiting" {
         return Err(Refusal::Changed.into());
     }
+    if !space.destinations().contains(&r.destination.as_str()) {
+        return Err(Refusal::RealOff.into());
+    }
     terminal()?;
+    if r.destination != "practice" {
+        let account = asked(&format!("Number of the {} account: ", r.destination))?;
+        let image = match r.destination.as_str() {
+            "instagram" => Some(asked("Web address of the picture (https, JPEG): ")?),
+            _ => None,
+        };
+        space.aim(id, &account, image.as_deref())?;
+        r = space.request(id)?;
+    }
     eprintln!(
         "Request {} by {} / {}: draft {}, revision {}\nTo:    {}\nKind:  {}\nTitle:",
         r.id, r.name, r.profile, r.draft, r.revision, r.destination, r.kind
@@ -91,6 +106,8 @@ fn review(space: &mut Workspace, id: i64) -> Result<(), Box<dyn std::error::Erro
     );
     if r.destination == "practice" {
         eprintln!("This is practice: nothing leaves this computer.");
+    } else {
+        eprint!("Account and picture:\n{}", for_review(&r.details));
     }
     let code = code()?;
     typed(
@@ -216,9 +233,12 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
         }
         ["send", id] => {
             let id = number(id)?;
+            // No sending program is connected yet, so nothing else may be reported as sent.
+            if space.request(id)?.destination != "practice" {
+                return Err(Refusal::RealOff.into());
+            }
             // Only an approved request can be claimed, and only once.
             space.claim(id)?;
-            // `practice` is the only destination, and it writes nowhere.
             space.finish(id, "sent")?;
             println!("Practice: request {id} went nowhere, as intended.");
         }
