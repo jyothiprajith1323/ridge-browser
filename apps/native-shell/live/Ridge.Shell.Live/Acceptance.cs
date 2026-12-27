@@ -79,7 +79,7 @@ internal sealed partial class Checks
     // One row at a time
 
     /// <summary>A row that would start after this is not run. The most important ones come first.</summary>
-    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(210);
+    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(600);
     private readonly Stopwatch spent = new();
 
     private void NotTested(string name, string why) => Skip($"NOT TESTED {name} ({why})");
