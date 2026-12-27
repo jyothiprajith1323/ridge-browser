@@ -119,7 +119,7 @@ test("the server asks Ridge before each call and records how it ended", needsLin
   let answerTo = "ok";
   let shown = true;
   const gate: Gate = {
-    allowed: async () => shown,
+    offered: async () => (shown ? ["research.sites", "research.read"] : ["mail.read"]),
     permit: async (tool) => { log.push(`permit ${tool}`); return tool === "unknown" ? "invalid" : answerTo; },
     result: async (outcome) => { log.push(outcome); return true; },
     choices: async () => [SITE],
@@ -155,6 +155,18 @@ test("the server asks Ridge before each call and records how it ended", needsLin
   setTimeout(() => tell({ method: "notifications/cancelled", params: { requestId: 14 } }), 100);
   await call(15, "research.sites");
   assert.ok(!lines.some((l) => l.id === 14), "a cancelled call is not answered");
+  // The newer version, in the same session.
+  const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+  shown = true;
+  const found = (await ask(20, "server/discover", { _meta: meta })).result;
+  assert.deepEqual([found.supportedVersions, found.resultType, found.ttlMs, found.cacheScope], [["2026-07-28"], "complete", 0, "private"]);
+  const list = (await ask(21, "tools/list", { _meta: meta })).result;
+  assert.equal(list.tools.length, 2);
+  assert.equal(list._meta["io.modelcontextprotocol/serverInfo"].name, "ridge-connect");
+  assert.deepEqual((await ask(22, "tools/list", { _meta: { ...meta, "io.modelcontextprotocol/protocolVersion": "2030-01-01" } })).error.data, { supported: ["2026-07-28"], requested: "2030-01-01" });
+  assert.equal((await ask(23, "server/discover")).error.code, -32602);
+  assert.equal((await ask(24, "ping", { _meta: meta })).error.code, -32601);
+  assert.equal((await ask(25, "tools/list")).result.resultType, undefined, "the older one is answered as before");
   input.end();
   assert.equal(await server.done, 0);
   assert.deepEqual(log.filter((l) => l !== "permit unknown"), ["permit research.sites", "ok", "permit research.read", "ok", "permit research.read", "not_listed",

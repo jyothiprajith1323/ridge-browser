@@ -14,8 +14,8 @@ import { basename, isAbsolute } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { FIXTURES, JobError, run, WIDTHS, type Request, type Result } from "../headless/headless.ts";
 import { Site } from "../headless/site.ts";
+import { attend, discovery, dressed, isModern, problem, VERSION } from "../mcp.ts";
 
-const VERSION = "2025-11-25";
 const MAX_FRAME = 65_536;
 const MAX_QUEUE = 4;
 /** Questions to Ridge at the same time. Each is a small program that ends at once. */
@@ -40,23 +40,24 @@ const PAGE_INSTRUCTIONS = "Checks the owner's own local web pages in a disposabl
 
 /** Asks Ridge, which holds the switch, the permission, the limit and the history. */
 export interface Gate {
-  open(signal: AbortSignal): Promise<boolean>;
+  /** The names of the tools that the owner's choices leave. */
+  offered(signal: AbortSignal): Promise<string[]>;
   permit(tool: string, signal: AbortSignal): Promise<string>;
   result(outcome: string): Promise<boolean>;
 }
 export function ridgeGate(ridge: string, workspace: string, name: string, profile: string): Gate {
-  const ask = (words: string[], signal?: AbortSignal) => new Promise<string>((done) => {
-    const [command, ...rest] = words;
+  const run = ([command, ...rest]: string[], signal?: AbortSignal) => new Promise<{ status: unknown; text: string }>((done) => {
     // Longer than Ridge waits for its file, so that an answer is not lost.
-    execFile(ridge, ["assistant", "--workspace", workspace, command, name, profile, ...rest], { timeout: 45_000, signal, windowsHide: true }, (error, out) => {
-      const status = error ? error.code : 0;
-      const word = out.trim();
-      // Anything but a plain answer counts as a refusal.
-      done((status === 0 || status === 3) && /^[a-z_]{2,20}$/.test(word) && (status === 0) === ["ok", "yes", "no"].includes(word) ? word : "unavailable");
-    });
+    execFile(ridge, ["assistant", "--workspace", workspace, command, name, profile, ...rest], { timeout: 45_000, signal, windowsHide: true },
+      (error, out) => done({ status: error ? error.code : 0, text: out.trim() }));
   });
+  const ask = async (words: string[], signal?: AbortSignal) => {
+    const { status, text } = await run(words, signal);
+    // Anything but a plain answer counts as a refusal.
+    return (status === 0 || status === 3) && /^[a-z_]{2,20}$/.test(text) && (status === 0) === (text === "ok") ? text : "unavailable";
+  };
   return {
-    open: async (signal) => await ask(["pages"], signal) === "yes",
+    offered: async (signal) => { const { status, text } = await run(["offered"], signal); return status === 0 ? text.split(/\r?\n/) : []; },
     permit: (tool, signal) => ask(["permit", tool], signal),
     result: async (outcome) => await ask(["result", outcome]) === "ok",
   };
@@ -98,8 +99,16 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
   let finish: (code: number) => void;
   const done = new Promise<number>((r) => { finish = r; });
 
-  const send = (message: object) => { if (!output.destroyed) output.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n"); };
-  const refuse = (id: Id | null, code: number, message: string) => { record("rejected", String(code)); send({ id, error: { code, message } }); };
+  const server = { name: options.pages ? "ridge-pages" : "ridge-browser-experimental", version: "0.11.0" };
+  const instructions = options.pages ? PAGE_INSTRUCTIONS : INSTRUCTIONS;
+  /** Requests of the newer version that still wait for their answer. */
+  const modern = new Set<Id>();
+  const send = (message: { id: Id | null; result?: object; error?: object }) => {
+    const newer = modern.delete(message.id!);
+    const out = newer && message.result ? { ...message, result: dressed(message.result, server) } : message;
+    if (!output.destroyed) output.write(JSON.stringify({ jsonrpc: "2.0", ...out }) + "\n");
+  };
+  const refuse = (id: Id | null, code: number, message: string, data?: object) => { record("rejected", String(code)); send({ id, error: { code, message, ...data ? { data } : {} } }); };
   const answer = (id: Id, content: object[], isError = false) => send({ id, result: { content, isError } });
   const failed = (id: Id, code: string) => answer(id, [{ type: "text", text: JSON.stringify({ code }) }], true);
 
@@ -209,7 +218,6 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
     const fits = object && (name === "page.list" ? Object.keys(args).length === 0
       : ["page.check", "page.screenshot"].includes(name) && Object.keys(args).every((k) => k === "page" || k === "width")
         && typeof args.page === "string" && args.page.length <= 500 && (args.width === undefined || WIDTHS.includes(args.width)));
-    if (taken(id)) return refuse(id, -32600, "Invalid request");
     // One that does not fit is counted and recorded too.
     if (!fits) return void ask(id, (signal) => gate.permit("unknown", signal), () => refuse(id, -32602, "Invalid parameters"));
     if (name === "page.list") {
@@ -224,19 +232,30 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
   }
 
   function request(id: Id, method: string, params: any): void {
+    if (taken(id)) return refuse(null, -32600, "Invalid request");
+    if (isModern(method, params)) {
+      const wrong = problem(params);
+      if (wrong) return refuse(id, wrong.code, wrong.message, wrong.data);
+      modern.add(id);
+      if (method === "server/discover") return send({ id, result: discovery(instructions) });
+      return common(id, method, params);
+    }
     if (method === "ping") return send({ id, result: {} });
     if (method === "initialize" && phase === "new") {
       if (typeof params.protocolVersion !== "string" || typeof params.clientInfo?.name !== "string") return refuse(id, -32602, "Invalid parameters");
       phase = "negotiated";
-      return send({ id, result: { protocolVersion: VERSION, capabilities: { tools: {} }, serverInfo: { name: options.pages ? "ridge-pages" : "ridge-browser-experimental", version: "0.11.0" }, instructions: options.pages ? PAGE_INSTRUCTIONS : INSTRUCTIONS } });
+      return send({ id, result: { protocolVersion: VERSION, capabilities: { tools: {} }, serverInfo: server, instructions } });
     }
     if (phase !== "ready") return refuse(id, -32002, "Not initialized");
+    common(id, method, params);
+  }
+  /** What both versions share. */
+  function common(id: Id, method: string, params: any): void {
     if (method === "tools/list") {
       if (!options.pages) return send({ id, result: { tools: tools() } });
       const { gate } = options.pages;
-      if (taken(id)) return refuse(id, -32600, "Invalid request");
       if (asking.length >= MAX_ASKING) return refuse(id, -32603, "Busy");
-      return void ask(id, (signal) => gate.open(signal), (yes) => send({ id, result: { tools: yes ? tools() : [] } }));
+      return void ask(id, (signal) => gate.offered(signal), (names) => send({ id, result: { tools: tools().filter((t) => names.includes(t.name)) } }));
     }
     if (method !== "tools/call") return refuse(id, -32601, "Method not found");
     if (options.pages) return pageCall(id, params, options.pages);
@@ -244,7 +263,6 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
     const known = tools().some((t) => t.name === params.name);
     if (!known || typeof args !== "object" || args === null || Array.isArray(args) || Object.keys(args).join() !== "fixture"
       || typeof args.fixture !== "string" || !Object.hasOwn(FIXTURES, args.fixture)) return refuse(id, -32602, "Invalid parameters");
-    if (running?.id === id || queue.some((c) => c.id === id)) return refuse(id, -32600, "Invalid request");
     const full = ++calls > (options.maxCalls ?? MAX_CALLS) ? "session_limit" : queue.length >= MAX_QUEUE ? "queue_full" : undefined;
     if (full) { record("call", full, args.fixture); return failed(id, full); }
     queue.push({ id, tool: params.name, fixture: args.fixture, stop: new AbortController(), cancelled: false });
@@ -259,6 +277,7 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
     if (!("id" in message)) {
       if (method === "notifications/initialized" && phase === "negotiated") phase = "ready";
       if (method === "notifications/cancelled") {
+        if (taken(params?.requestId)) modern.delete(params.requestId);
         const waiting = queue.findIndex((c) => c.id === params?.requestId);
         if (waiting !== -1) {
           const [gone] = queue.splice(waiting, 1);
@@ -293,7 +312,7 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
 }
 
 /** Exactly these options, once each. */
-function pageOptions(args: string[]): Options["pages"] {
+function pageOptions(args: string[]): (Options["pages"] & { show(ended: () => void): () => void }) | undefined {
   const names = ["--pages", "--ridge", "--workspace", "--as", "--profile"];
   const rest = args.filter((a) => a !== "--enable-experimental");
   const given = new Map<string, string>();
@@ -301,7 +320,7 @@ function pageOptions(args: string[]): Options["pages"] {
   if (rest.length !== names.length * 2 || names.some((n) => !given.get(n))) return undefined;
   const [folder, ridge, workspace, name, profile] = names.map((n) => given.get(n)!);
   if (!isAbsolute(ridge) || !isAbsolute(workspace)) return undefined;
-  try { return { site: new Site(folder), gate: ridgeGate(ridge, workspace, name, profile) }; } catch { return undefined; }
+  try { return { site: new Site(folder), gate: ridgeGate(ridge, workspace, name, profile), show: (ended) => attend(ridge, workspace, name, profile, "pages", ended) }; } catch { return undefined; }
 }
 
 if (process.argv[1] && basename(process.argv[1]) === "ridge_browser_mcp.ts") {
@@ -328,7 +347,9 @@ if (process.argv[1] && basename(process.argv[1]) === "ridge_browser_mcp.ts") {
     const server = serve(process.stdin, process.stdout, pages ? { pages } : { screenshots: args.includes("--allow-screenshots"), audit });
     // Claude Code stops a server with SIGINT, then SIGTERM, then SIGKILL within half a second.
     for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(name, server.stop);
+    const leave = pages?.show(server.stop);
     process.exitCode = await server.done;
+    leave?.();
   } catch {
     console.error("The audit file cannot be used.");
     process.exitCode = 1;

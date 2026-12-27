@@ -22,7 +22,7 @@ test("the tools only read, and use the folders of the owner", async () => {
   const asked: string[] = [];
   const gate = { allowed: async () => true, permit: async () => "ok", result: async () => true, choices: async (what: string) => { asked.push(what); return []; } };
   const tools = googleTools(realNetwork(false), account, gate);
-  assert.deepEqual(tools.map((t) => [t.name, t.group, t.readOnly]), [["calendar.list", "calendar", true], ["files.search", "files", true], ["files.read", "files", true]]);
+  assert.deepEqual(tools.map((t) => [t.name, t.readOnly]), [["calendar.list", true], ["files.search", true], ["files.read", true]]);
   const [list, search, read] = tools;
   assert.ok(list.fits({ from: "2027-01-01", to: "2027-01-02" }) && !list.fits({ from: "2027-01-01" }) && !list.fits({ from: "2027-02-30", to: "2027-03-01" }));
   assert.ok(search.fits({ query: "plan" }) && !search.fits({ query: "plan", folder: FOLDER }) && !read.fits({ id: "../about" }));

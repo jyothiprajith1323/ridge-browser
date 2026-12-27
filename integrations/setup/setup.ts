@@ -22,7 +22,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const windows = process.platform === "win32";
 const PROGRAM = windows ? "ridge.exe" : "ridge";
 /** What the page tools need, relative to the checkout. */
-const PAGE_FILES = ["integrations/package.json", "integrations/headless/headless.ts", "integrations/headless/site.ts", "integrations/experimental/ridge_browser_mcp.ts"];
+const PAGE_FILES = ["integrations/package.json", "integrations/mcp.ts", "integrations/headless/headless.ts", "integrations/headless/site.ts", "integrations/experimental/ridge_browser_mcp.ts"];
 const PACK_FILES = [...PAGE_FILES, "integrations/register/register.ts", "integrations/setup/setup.ts"];
 
 function found(): Client[] {

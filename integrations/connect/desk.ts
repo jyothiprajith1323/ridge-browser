@@ -9,7 +9,7 @@ export class Refused extends Error {
   constructor(word: string) { super(word); this.word = word; }
 }
 /** With the 240 seconds of `deliver` this stays inside the 300 after which Ridge gives up. */
-const TIMEOUT = 10_000;
+const TIMEOUT = 45_000;
 const object = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** Exactly one line of JSON with exactly the agreed fields. What they say is checked before publishing. */

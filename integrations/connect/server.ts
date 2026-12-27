@@ -2,8 +2,8 @@
 // permitted, counted and recorded by `ridge assistant`, which holds the owner's decisions.
 import { execFile } from "node:child_process";
 import type { Readable, Writable } from "node:stream";
+import { discovery, dressed, isModern, problem, VERSION } from "../mcp.ts";
 
-const VERSION = "2025-11-25";
 const MAX_FRAME = 65_536;
 const MAX_QUEUE = 4;
 
@@ -12,8 +12,6 @@ export interface Tool {
   name: string;
   description: string;
   inputSchema: object;
-  /** What the owner has to allow. */
-  group: string;
   readOnly: boolean;
   /** Checked arguments, or undefined if they do not fit. */
   fits(args: Record<string, unknown>): boolean;
@@ -21,18 +19,19 @@ export interface Tool {
 }
 /** The words are Ridge's own. Anything else, or no answer, is a refusal. */
 export interface Gate {
-  allowed(group: string): Promise<boolean>;
+  /** The names of the tools that the owner's choices leave. */
+  offered(): Promise<string[]>;
   permit(tool: string): Promise<string>;
   result(outcome: string): Promise<boolean>;
   choices(what: string): Promise<string[]>;
 }
 export function ridgeGate(ridge: string, workspace: string, name: string, profile: string): Gate {
   const ask = (command: string, ...rest: string[]) => new Promise<{ code: number; text: string }>((done) => {
-    execFile(ridge, ["assistant", "--workspace", workspace, command, name, profile, ...rest], { timeout: 10_000, maxBuffer: 1024 * 1024, windowsHide: true },
+    execFile(ridge, ["assistant", "--workspace", workspace, command, name, profile, ...rest], { timeout: 45_000, maxBuffer: 1024 * 1024, windowsHide: true },
       (error, out) => done({ code: error ? (typeof error.code === "number" ? error.code : 1) : 0, text: out.trim() }));
   });
   return {
-    allowed: async (group) => { const a = await ask("allowed", group); return a.code === 0 && a.text === "yes"; },
+    offered: async () => { const a = await ask("offered"); return a.code === 0 ? a.text.split(/\r?\n/) : []; },
     permit: async (tool) => {
       const a = await ask("permit", tool);
       if (a.code === 0) return a.text === "ok" ? "ok" : "unavailable";
@@ -61,8 +60,15 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
   let finish: (code: number) => void;
   const done = new Promise<number>((r) => { finish = r; });
 
-  const send = (message: object) => { if (!closing && !output.destroyed) output.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\n"); };
-  const refuse = (id: Id | null, code: number, message: string) => send({ id, error: { code, message } });
+  const server = { name, version: "0.11.0" };
+  /** Requests of the newer version that still wait for their answer. */
+  const modern = new Set<Id>();
+  const send = (message: { id: Id | null; result?: object; error?: object }) => {
+    const newer = modern.delete(message.id!);
+    const out = newer && message.result ? { ...message, result: dressed(message.result, server) } : message;
+    if (!closing && !output.destroyed) output.write(JSON.stringify({ jsonrpc: "2.0", ...out }) + "\n");
+  };
+  const refuse = (id: Id | null, code: number, message: string, data?: object) => send({ id, error: { code, message, ...data ? { data } : {} } });
   const answer = (id: Id, value: unknown, isError = false) => send({ id, result: { content: [{ type: "text", text: JSON.stringify(value) }], isError } });
   const settle = () => { if (closing && !running) finish(exit); };
   const shut = (code: number) => {
@@ -97,20 +103,33 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
 
   async function list(id: Id): Promise<void> {
     const shown = [];
+    const offered = await gate.offered();
     for (const t of tools) {
-      if (await gate.allowed(t.group)) shown.push({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: t.readOnly, openWorldHint: true } });
+      if (offered.includes(t.name)) shown.push({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: t.readOnly, openWorldHint: true } });
     }
     send({ id, result: { tools: shown } });
   }
 
   function request(id: Id, method: string, params: any): void {
+    if (running?.id === id || queue.some((c) => c.id === id)) return refuse(null, -32600, "Invalid request");
+    if (isModern(method, params)) {
+      const wrong = problem(params);
+      if (wrong) return refuse(id, wrong.code, wrong.message, wrong.data);
+      modern.add(id);
+      if (method === "server/discover") return send({ id, result: discovery(instructions) });
+      return common(id, method, params);
+    }
     if (method === "ping") return send({ id, result: {} });
     if (method === "initialize" && phase === "new") {
       if (typeof params.protocolVersion !== "string" || typeof params.clientInfo?.name !== "string") return refuse(id, -32602, "Invalid parameters");
       phase = "negotiated";
-      return send({ id, result: { protocolVersion: VERSION, capabilities: { tools: {} }, serverInfo: { name, version: "0.11.0" }, instructions } });
+      return send({ id, result: { protocolVersion: VERSION, capabilities: { tools: {} }, serverInfo: server, instructions } });
     }
     if (phase !== "ready") return refuse(id, -32002, "Not initialized");
+    common(id, method, params);
+  }
+  /** What both versions share. */
+  function common(id: Id, method: string, params: any): void {
     if (method === "tools/list") { void list(id); return; }
     if (method !== "tools/call") return refuse(id, -32601, "Method not found");
     const tool = tools.find((t) => t.name === params.name);
@@ -120,7 +139,6 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
       void gate.permit("unknown");
       return refuse(id, -32602, "Invalid parameters");
     }
-    if (running?.id === id || queue.some((c) => c.id === id)) return refuse(id, -32600, "Invalid request");
     if (queue.length >= MAX_QUEUE) return answer(id, { code: "queue_full" }, true);
     queue.push({ id, tool, args, stop: new AbortController(), cancelled: false });
     void next();
@@ -135,8 +153,8 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
       if (method === "notifications/initialized" && phase === "negotiated") phase = "ready";
       if (method === "notifications/cancelled") {
         const waiting = queue.findIndex((c) => c.id === params?.requestId);
-        if (waiting !== -1) queue.splice(waiting, 1);
-        else if (running && running.id === params?.requestId) { running.cancelled = true; running.stop.abort(); }
+        if (waiting !== -1) { queue.splice(waiting, 1); modern.delete(params.requestId); }
+        else if (running && running.id === params?.requestId) { modern.delete(params.requestId); running.cancelled = true; running.stop.abort(); }
       }
       return;
     }
