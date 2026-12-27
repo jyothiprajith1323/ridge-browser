@@ -49,6 +49,13 @@ internal static class Cases
         "quick look closes its view",
         "quick look opens only what it may",
 
+        "the window can only take away",
+        "a command to copy is only a command",
+        "nothing is offered that is not connected",
+        "profile names are checked",
+        "a profile form waits for its answer",
+        "what failed is not said as done",
+
         "the palette ranks titles", "the palette has a limit", "the palette shows refused addresses", "a refused row gives its reason once",
         "the palette follows the history setting", "the palette opens with the given text", "an empty palette offers what can be done",
 
@@ -124,7 +131,7 @@ internal static class Cases
         Same(session.Current, session.Workspaces.Single(w => w.Current));
     }
 
-    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Two(), .. Search(), .. Files()];
+    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Two(), .. People(), .. Search(), .. Files()];
 
     private static IEnumerable<(string Name, Action Body)> Text()
     {
@@ -780,6 +787,98 @@ internal static class Cases
         shell.Beside(tabs[1]);
         engine.Ready(tabs[1]);
         return (shell, engine, tabs[0], tabs[1], tabs[2]);
+    }
+
+    private sealed class FakeProfiles : IProfiles
+    {
+        public ProfileAbility Abilities { get; set; } = ProfileAbility.Create | ProfileAbility.Rename;
+        public IReadOnlyList<ProfileRow> All { get; set; } = [new("1", "Home", false), new("2", "Work", false)];
+        public string CurrentId => "1";
+        public MoveProgress? Move => new(5, 9, 0, 0);
+        public event Action? Changed { add { } remove { } }
+        public List<string> Asked { get; } = [];
+        public TaskCompletionSource<string?> Answer { get; set; } = new();
+        public Task<string?> Create(string name) { Asked.Add($"create {name}"); return Answer.Task; }
+        public Task<string?> Rename(string id, string name) { Asked.Add($"rename {id} {name}"); return Answer.Task; }
+        public Task<string?> Switch(string id) => Answer.Task;
+        public Task<string?> Guest() => Answer.Task;
+    }
+
+    private static IEnumerable<(string Name, Action Body)> People()
+    {
+        yield return ("the window can only take away", () =>
+        {
+            // Everything an assistant could gain by is a word here. A new call has to be thought about, so the list is exact.
+            var calls = typeof(IAssistants).GetMethods().Where(m => !m.IsSpecialName).Select(m => m.Name).Order(StringComparer.Ordinal);
+            Same("Deny Disconnect Lower MakeReadOnly Stop SwitchOff ToolOff", string.Join(" ", calls));
+        });
+
+        yield return ("a command to copy is only a command", () =>
+        {
+            Same("ridge assistant allow claude-code personal mail", Widening.Allow("claude-code", "personal", "mail"));
+            Same("ridge assistant read-only a_b work.1 off", Widening.Write("a_b", "work.1"));
+            Same("ridge assistant tool a b draft.create on", Widening.Tool("a", "b", "draft.create"));
+            foreach (var bad in new[] { "", " ", "a b", "a;b", "a|b", "a&b", "$(a)", "`a`", "a\nb", "a\"b", "a'b", "-all", "--yes", "é", "a>b", "%PATH%", new string('a', 65) })
+                True(Widening.On(bad) is null && Widening.Allow("a", bad, "mail") is null && Widening.Tool("a", "b", bad) is null, bad);
+        });
+
+        yield return ("nothing is offered that is not connected", () =>
+        {
+            var (shell, _) = Shell();
+            True(shell.Profiles.Abilities == ProfileAbility.None && shell.Profiles.All.Single().Name == "Fake" && shell.Profiles.Move is null);
+            True(shell.Assistants.Unavailable is not null && shell.Assistants.All.Count == 0 && shell.WhyNot("assistant.stop") is not null);
+            foreach (var key in new[] { "profiles.manage", "ai.manage" }) Same(Standing.NotBuilt, shell.SettingList.Single(s => s.Key == key).Standing);
+            shell.NameProfile(null);
+            Same(Overlay.None, shell.Overlay);
+            True(shell.Profiles.Create("x").Result is not null && shell.Assistants.Stop().Result is not null, "a call says why it did nothing");
+            var joined = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = new FakeProfiles() };
+            True(joined.SettingList.All(s => s.Key != "profiles.manage"), "the real list takes its place");
+            Same(0, joined.Profiles.Move!.Left);
+        });
+
+        yield return ("profile names are checked", () =>
+        {
+            var profiles = new FakeProfiles();
+            var shell = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = profiles };
+            shell.NameProfile(profiles.All[1]);
+            Same<string?>(null, shell.ProfileNameProblem("work"));
+            foreach (var bad in new[] { null, "", " \u200B ", "HOME", new string('a', 41) }) True(shell.ProfileNameProblem(bad) is not null, bad ?? "null");
+            True(shell.SaveProfile("home").Result is not null && shell.Overlay == Overlay.ProfileName && profiles.Asked.Count == 0);
+            profiles.Answer.SetResult(null);
+            Same<string?>(null, shell.SaveProfile(" Office ").Result);
+            True(profiles.Asked.Single() == "rename 2 Office" && shell.Overlay == Overlay.None);
+        });
+
+        yield return ("a profile form waits for its answer", () =>
+        {
+            var profiles = new FakeProfiles();
+            var shell = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = profiles };
+            shell.NameProfile(null);
+            True(shell.Asking && !shell.Run("tab.new"), "a key does not throw the name away");
+            var saving = shell.SaveProfile("New");
+            True(!saving.IsCompleted && shell.Overlay == Overlay.ProfileName);
+            shell.Leave();
+            shell.Edit(null);
+            profiles.Answer.SetResult(null);
+            saving.Wait();
+            Same(Overlay.WorkspaceEditor, shell.Overlay);
+            shell.Leave();
+            profiles.Answer = new();
+            shell.NameProfile(null);
+            saving = shell.SaveProfile("Other");
+            profiles.Answer.SetResult("There is no room.");
+            Same("There is no room.", saving.Result);
+            Same(Overlay.ProfileName, shell.Overlay);
+        });
+
+        yield return ("what failed is not said as done", () =>
+        {
+            var (shell, _) = Shell();
+            shell.Do(Task.FromResult<string?>("No."), "Done.").Wait();
+            True(shell.Status == "No." && shell.Alert);
+            shell.Do(Task.FromResult<string?>(null), "Done.").Wait();
+            True(shell.Status == "Done." && !shell.Alert);
+        });
     }
 
     private static IEnumerable<(string Name, Action Body)> Two()

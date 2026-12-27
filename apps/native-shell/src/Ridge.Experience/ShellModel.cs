@@ -4,7 +4,7 @@ namespace Ridge.Experience;
 
 public enum Surface { Page, Settings, Bookmarks, Reading, History, Downloads, Closed }
 /// <summary>What is open on top of the page. The web view is hidden while there is one.</summary>
-public enum Overlay { None, Palette, TabSearch, Beside, WorkspaceEditor, DeleteWorkspace }
+public enum Overlay { None, Palette, TabSearch, Beside, WorkspaceEditor, DeleteWorkspace, ProfileName }
 
 /// <summary>Everything the chrome shows, and every command. The WPF side only draws this and calls <see cref="Run"/>.</summary>
 public sealed partial class ShellModel : Observable
@@ -28,7 +28,13 @@ public sealed partial class ShellModel : Observable
     /// <summary>Whether the host keeps the session after Ridge closes. When not, nothing in the chrome says it does.</summary>
     public bool Saves { get; }
     /// <summary>The settings as they are true here.</summary>
-    public IReadOnlyList<Setting> SettingList => SettingsSchema.For(Saves, Engine);
+    public IReadOnlyList<Setting> SettingList => [.. SettingsSchema.For(Saves, Engine).Where(s => s.Key switch
+    {
+        // Their pages show the real thing instead.
+        "profiles.manage" => Profiles.Abilities == ProfileAbility.None,
+        "ai.manage" => Assistants.Unavailable is not null,
+        _ => true,
+    })];
 
     /// <summary>Ask the window to put the caret in the address field.</summary>
     public event Action? AddressWanted;
@@ -60,7 +66,7 @@ public sealed partial class ShellModel : Observable
     /// A form or a question is open. Until it is answered nothing else changes, or the answer could be given to
     /// something other than what was asked.
     /// </summary>
-    public bool Asking => overlay is Overlay.WorkspaceEditor or Overlay.DeleteWorkspace;
+    public bool Asking => overlay is Overlay.WorkspaceEditor or Overlay.DeleteWorkspace or Overlay.ProfileName;
 
     public Tab Tab => Session.Active;
     public bool ShowsHome => surface == Surface.Page && Tab.IsHome;
@@ -137,6 +143,9 @@ public sealed partial class ShellModel : Observable
             ["view.sidebar"] = () => Collapsed = !Collapsed,
             ["view.focus"] = () => { Focus = !Focus; Page(); Say(Focus ? $"Focus mode on. {(Settings.Keys["view.focus"].Length > 0 ? Settings.Keys.Shown("view.focus") : "Escape")} ends it." : "Focus mode off."); },
             ["view.settings"] = () => ShowSettings(Section),
+            ["view.profiles"] = () => ShowSettings("profiles"),
+            ["view.assistants"] = () => ShowSettings("ai"),
+            ["assistant.stop"] = () => _ = Do(Assistants.Stop(), "Assistants that use Ridge on Windows are stopped. They stay off until you switch them on in a terminal."),
             ["view.shortcuts"] = () => ShowSettings("shortcuts"),
             ["view.bookmarks"] = () => Show(Surface.Bookmarks),
             ["view.reading"] = () => Show(Surface.Reading),
@@ -200,6 +209,8 @@ public sealed partial class ShellModel : Observable
             "tab.tidy" when Settings["tabs.tidy"] == "off" => "Choose after how many days in Tabs settings first",
             "tab.tidy" when Idle().Count == 0 => "No tab is that old",
             "workspace.undo" when undo is null => "Nothing was deleted since Ridge started",
+            "assistant.stop" when Assistants.Unavailable is not null || Assistants.All.Count == 0 => "No assistant is listed here",
+            "assistant.stop" when Assistants.Off => "They are stopped already",
             "split.open" => WhyNotSplit(),
             "split.other" or "split.swap" when !Split => "Only one page is shown",
             "split.end" when !InPair(Tab) => "Only one page is shown",

@@ -25,11 +25,11 @@ public static class SettingsSchema
         new("workspaces", "Workspaces", "workspaces", "Named sets of tabs, shortcuts and notes. They separate work, not data: every workspace shares one profile.", "Browsing"),
         new("search", "Search", "search", "What typing in Ridge searches.", "Browsing"),
         new("downloads", "Downloads", "download", "Files from pages.", "Browsing"),
-        new("profiles", "Profiles", "profile", "Separate browser data.", "Your data"),
+        new("profiles", "Profiles", "profile", "Separate browser data: sign-ins, cookies and site storage. A workspace only separates tabs.", "Your data"),
+        new("ai", "Assistants", "spark", "What an assistant can do through Ridge.", "Your data"),
         new("privacy", "Privacy", "eye", "What Ridge keeps, and where.", "Your data"),
         new("security", "Security", "shield", "Protections Ridge applies. None of them can be turned off here.", "Your data"),
         new("performance", "Performance", "gauge", "Memory and idle work.", "System"),
-        new("ai", "AI integrations", "spark", "What an assistant can reach.", "System"),
         new("about", "About Ridge", "info", "Version and status.", "System"),
     ];
 
@@ -71,7 +71,9 @@ public static class SettingsSchema
         Act("workspaces.delete", "workspaces", "Delete this workspace", "Asks first. It can be undone until Ridge closes.", "workspace.delete"),
 
         Info("profiles.current", "profiles", "Current profile", "Ridge starts with a temporary profile that is removed when it closes.", "Temporary"),
-        Later("profiles.manage", "profiles", "Create and switch profiles", "Being built separately. Ridge never imports data from another browser.", "account sign in"),
+        Later("profiles.manage", "profiles", "Create, rename and switch profiles", "Not connected to this window yet.", "account guest"),
+        Info("profiles.import", "profiles", "Moving your accounts", "Ridge never reads passwords, cookies or history from another browser. You sign in again yourself, one account at a time.", "By hand", "import migrate move account sign in"),
+        Info("profiles.guest", "profiles", "Guest sessions", "A guest session leaves nothing behind. Its browser data is removed when it closes.", "Temporary", "private incognito"),
 
         Info("privacy.disk", "privacy", "Saved addresses", "Everything after ? or # is removed before an address is written to disk.", "Always trimmed", "query"),
         Info("privacy.plain", "privacy", "Saved file", "Tabs, notes, bookmarks and the reading list are stored unencrypted on this computer.", "Plain text"),
@@ -99,8 +101,10 @@ public static class SettingsSchema
         Choice("accessibility.motion", "accessibility", "Motion", "Short fades on hover and when something opens.", "system", "animation reduced", ("system", "Follow Windows"), ("off", "Off")),
         Info("accessibility.contrast", "accessibility", "Contrast themes", "Turn one on in Windows settings and Ridge follows it.", "Follows Windows", "high contrast"),
 
-        Info("ai.tools", "ai", "Assistant access", "An assistant connected through MCP has four tools for drafts. It cannot see tabs, pages, history or settings.", "Drafts only", "mcp claude codex agent"),
-        Later("ai.manage", "ai", "Manage connections", "Set up outside Ridge for now.", "mcp"),
+        Info("ai.tools", "ai", "Assistant access", "An assistant that uses Ridge cannot see this window: no tabs, pages, history, profiles or settings.", "Outside this window", "mcp claude codex agent"),
+        Info("ai.limits", "ai", "What Ridge controls", "Only what Ridge itself provides. It does not control what an assistant does through its own commands or other servers.", "Ridge's tools"),
+        Info("ai.drafts", "ai", "Where drafts are kept", "When drafts are kept, they are in one file on this computer, unencrypted. Any program you run can read it.", "Plain text", "storage privacy"),
+        Later("ai.manage", "ai", "Connected assistants", "The list, its switches and its history are not connected to this window yet.", "mcp disconnect read-only permissions activity"),
 
         Info("about.version", "about", "Version", "An unreleased developer prototype. Do not use it with real accounts.", "0.11.0"),
         Later("about.updates", "about", "Automatic updates", "Planned. Ridge has no updater yet.", "upgrade"),

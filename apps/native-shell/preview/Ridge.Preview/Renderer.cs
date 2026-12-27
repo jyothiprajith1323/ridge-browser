@@ -138,11 +138,21 @@ internal static class Renderer
         yield return new("split-across", 1366, 768, 1, Across(Two));
         yield return new("split-palette", 1366, 768, 1, s => { Two(s); s.Run("view.palette"); });
         yield return new("split-choose", 1366, 768, 1, s => { On("https://docs.example/guides")(s); s.Run("split.open"); });
+        static Action<PreviewFrame> Unfold(params string[] ids) => f =>
+        {
+            foreach (var id in ids) f.Chrome.SettingsScreen.People.Open(id);
+            f.Chrome.Shell.ShowSettings("about");
+            f.Chrome.Shell.ShowSettings("ai");
+        };
+        yield return new("assistants-permissions", 1366, 1600, 1, s => s.ShowSettings("ai"), Unfold("claude-code in personal/permissions", "claude-code in personal/limits"));
+        yield return new("assistants-tools", 1366, 2000, 1, s => s.ShowSettings("ai"), Unfold("claude-code in personal/tools", "activity"));
+        yield return new("assistants-small", 640, 480, 1, s => s.ShowSettings("ai"));
+        yield return new("profile-name", 1366, 768, 1, s => { s.ShowSettings("profiles"); s.NameProfile(s.Profiles.All[0]); });
         yield return new("quick-look", 1366, 768, 1, Look("https://papers.example/quiet"));
         yield return new("quick-look-narrow", 900, 600, 1, Look("https://papers.example/quiet"));
         yield return new("quick-look-loading", 1366, 768, 1, Look("https://slow.example/"));
         // What a host that saves nothing says, as the 0.11 prototype does.
-        foreach (var section in new[] { "startup", "tabs", "privacy" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
+        foreach (var section in new[] { "startup", "tabs", "privacy", "profiles", "ai" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
         yield return new("settings-1920x1080", 1920, 1080, 1, s => s.ShowSettings("appearance"));
         yield return new("settings-150", 1366, 768, 1.5, s => s.ShowSettings("appearance"));
         yield return new("settings-200", 1366, 768, 2, s => s.ShowSettings("appearance"));
@@ -195,7 +205,7 @@ internal static class Renderer
         {
             var settings = new SettingValues();
             settings["accessibility.motion"] = "off";
-            var shell = new ShellModel(Sample.Session(), new SyntheticEngine(instant: true), settings, scene.Saves);
+            var shell = new ShellModel(Sample.Session(), new SyntheticEngine(instant: true), settings, scene.Saves) { Profiles = scene.Saves ? new SampleProfiles() : null!, Assistants = scene.Saves ? new SampleAssistants() : new NoAssistants() };
             var frame = new PreviewFrame(shell) { Width = scene.Width / scene.Scale, Height = scene.Height / scene.Scale };
             using var source = Host(frame, scene.Scale);
             Pump();
