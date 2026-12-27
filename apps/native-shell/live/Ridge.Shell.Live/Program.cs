@@ -476,14 +476,18 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         }
         Record("a failed renderer hides its tab", await Until(() => !window.Passes(1)));
 
-        await Integrated();
+        // Its rows are extra: a mistake in them must not lose the last rows of the original list.
+        try { await Integrated(); }
+        catch (Exception error) { Record("the integrated rows ran to the end", false, error.GetType().Name); }
 
         var ids = window.Engine.GetProcessInfos().Select(p => p.ProcessId)
-            .Append((int)Pages(Shell.Tab)!.CoreWebView2.BrowserProcessId).Distinct().ToList();
+            .Append((int)(Pages(Shell.Tab)?.CoreWebView2?.BrowserProcessId ?? 0)).Where(id => id != 0).Distinct().ToList();
         var closed = false;
         window.Closed += (_, _) => closed = true;
+        var closing = System.Diagnostics.Stopwatch.StartNew();
         window.Close();
         Record("window closes", await Until(() => closed, 20_000));
+        Record("closing never waits for a browser that has gone", closed && closing.Elapsed < TimeSpan.FromSeconds(8), $"{closing.ElapsedMilliseconds} ms");
         Record("temporary data removed", !Directory.Exists(session.Folder) && window.LeftBehind is null);
         Record("no engine process remains", await Until(() => ids.All(Gone), 10_000));
     }

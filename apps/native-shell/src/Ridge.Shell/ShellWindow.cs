@@ -86,8 +86,13 @@ internal sealed class ShellWindow : Window
 
         StartupMarks.Mark("window");
         Pages.Opened(Shell.Tab.Id);
-        Shell.Wake(); // the first page waits for the engine; the others wait to be chosen
-        Loaded += async (_, _) => await Pages.Begin();
+        // Not in this constructor: before the window runs there is no interface-thread context, so the page's start
+        // would go on elsewhere. The first page waits for the engine; the others wait to be chosen.
+        Loaded += async (_, _) =>
+        {
+            Shell.Wake();
+            await Pages.Begin();
+        };
         Closing += async (_, e) =>
         {
             if (closed) return;

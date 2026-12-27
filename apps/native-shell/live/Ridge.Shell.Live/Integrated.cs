@@ -149,6 +149,17 @@ internal sealed partial class Checks
             $"loading {loading}, stopped {stopped}, back {back}");
         Shell.Close(tab);
         Record("closing a tab removes its view", window.Pages.View(tab.Id) is null);
+        // Closed while its view is starting, with another page open: nothing of it may be left to wait for.
+        for (var i = 0; i < 3; i++)
+        {
+            Shell.OpenIn(Fixtures.Tabs[1].Page, "Closed early");
+            var early = Shell.Tab;
+            await Task.Delay(i * 40);
+            Shell.Close(early);
+        }
+        await Task.Delay(3000);
+        window.Select(0);
+        Record("closing a tab that is starting leaves the rest working", await Until(() => OnlyShown(0) && OriginIs(0)) && window.ExitCode == Program.Ok);
     }
 
     private Microsoft.Web.WebView2.Wpf.WebView2? Pages(Tab tab) => window.Pages.View(tab.Id);

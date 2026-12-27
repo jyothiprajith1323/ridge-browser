@@ -16,6 +16,8 @@ namespace Ridge.Shell;
 internal sealed class WebEngine : IEngine
 {
     private static readonly TimeSpan BrowserExitDeadline = TimeSpan.FromSeconds(10);
+    /// <summary>Long, for a slow disk. After it the person is told, instead of a page that stays empty.</summary>
+    private static readonly TimeSpan StartDeadline = TimeSpan.FromSeconds(90);
     private const string Restart = "The browser engine stopped. Close Ridge and start it again.";
 
     /// <summary>
@@ -132,6 +134,7 @@ internal sealed class WebEngine : IEngine
         if (pages.TryGetValue(tab, out var page) && page.Site == target.Site && page.Gate.State != GateState.Failed)
         {
             if (page.Asleep && page.Address == target.Page) { Wake(page); return; }
+            if (page.Asleep) Try(page, core => { if (core.IsSuspended) core.Resume(); });
             page.Asleep = false;
             page.Address = target.Page;
             (page.Stopped, page.Why) = (false, null);
@@ -147,9 +150,21 @@ internal sealed class WebEngine : IEngine
     }
 
     // The engine may refuse any of these: a history step is checked like every other navigation.
-    public void Back(Guid tab) => Ask(tab, core => core.GoBack());
-    public void Forward(Guid tab) => Ask(tab, core => core.GoForward());
-    public void Reload(Guid tab) => Ask(tab, core => core.Reload());
+    public void Back(Guid tab) => Again(tab, core => core.GoBack());
+    public void Forward(Guid tab) => Again(tab, core => core.GoForward());
+    public void Reload(Guid tab)
+    {
+        if (!pages.TryGetValue(tab, out var page)) return;
+        // A page that never showed has nothing to reload, or only the empty first page.
+        if (page.Gate.State != GateState.Shown || page.Stopped || page.Asleep) Open(tab, page.Address);
+        else Again(tab, core => core.Reload());
+    }
+
+    private void Again(Guid tab, Action<CoreWebView2> what)
+    {
+        if (pages.TryGetValue(tab, out var page)) (page.Stopped, page.Why) = (false, null);
+        Ask(tab, what);
+    }
 
     public void Stop(Guid tab)
     {
@@ -237,6 +252,7 @@ internal sealed class WebEngine : IEngine
         try
         {
             if (!await engineReady.Task || closing || stopped || page.Gone) return;
+            nap.Dispatcher.VerifyAccess();
             var view = new WebView2
             {
                 DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x11, 0x13),
@@ -250,7 +266,7 @@ internal sealed class WebEngine : IEngine
             // data could be written again after the folder was removed.
             unknown++;
             counted = true;
-            await view.EnsureCoreWebView2Async(environment);
+            await view.EnsureCoreWebView2Async(environment).WaitAsync(StartDeadline);
             StartupMarks.Mark("controller0");
             var core = view.CoreWebView2;
             unknown = Math.Max(0, unknown - 1);
@@ -279,7 +295,9 @@ internal sealed class WebEngine : IEngine
         }
         catch (Exception error)
         {
-            // Closed while starting. Its browser may still be coming up, so it stays counted.
+            // Closed while starting. Its browser may still be coming up, so it stays counted, unless one is
+            // known already: every page shares it.
+            if (counted && browsers.Count > 0) unknown = Math.Max(0, unknown - 1);
             if (closing || page.Gone) return;
             if (counted) unknown = Math.Max(0, unknown - 1);
             // Missing rules, or a first page that cannot start, stop everything. Otherwise only this page.
@@ -335,6 +353,8 @@ internal sealed class WebEngine : IEngine
             {
                 // Chosen while the engine was suspending it: it must not stay asleep on screen.
                 if (core.IsSuspended) core.Resume();
+                ShowViews();
+                Report(page);
                 return false;
             }
             page.Asleep = suspended;

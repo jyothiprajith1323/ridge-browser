@@ -129,6 +129,7 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
             window.Select(tab);
             if (!await Until(() => window.Passes(tab))) return false;
             await Task.Delay(scenario.Hold);
+            window.Select(0); // or closing it would open its neighbour, which has not been loaded
             window.CloseTab(tab);
             var left = scenario.Period - clock.Elapsed;
             if (left > TimeSpan.Zero) await Task.Delay(left);
