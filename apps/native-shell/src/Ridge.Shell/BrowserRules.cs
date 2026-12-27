@@ -166,7 +166,7 @@ internal static class BrowserRules
                 .Append("Content-Security-Policy: ").Append(HostPolicy);
             return environment.CreateWebResourceResponse(new MemoryStream(bytes), 200, "OK", headers.ToString());
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             return environment.CreateWebResourceResponse(null, 404, "Missing", "");
         }

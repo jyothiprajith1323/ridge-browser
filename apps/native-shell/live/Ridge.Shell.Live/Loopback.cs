@@ -24,6 +24,11 @@ internal sealed class Loopback : IDisposable
     /// <summary>How many times anything opened a connection here.</summary>
     public int Connections => Volatile.Read(ref connections);
 
+    private int handshakes;
+
+    /// <summary>How many TLS handshakes finished on this side.</summary>
+    public int Handshakes => Volatile.Read(ref handshakes);
+
     public Loopback(bool tls, bool clientCertificate = false)
     {
         wantsClientCertificate = clientCertificate;
@@ -68,6 +73,7 @@ internal sealed class Loopback : IDisposable
                         ClientCertificateRequired = wantsClientCertificate,
                         RemoteCertificateValidationCallback = (_, _, _, _) => true,
                     });
+                    Interlocked.Increment(ref handshakes);
                     stream = secure;
                 }
                 _ = await stream.ReadAsync(new byte[4096]);

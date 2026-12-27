@@ -62,7 +62,7 @@ internal static partial class LiveProgram
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         // Only the harness passes its loopback servers' requests through; the application cannot.
         var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile, LoopbackForTests: true));
-        var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink);
+        var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink, asking);
         checks.Watch(); // before anything loads: a first navigation can be refused before Ready
         window.Ready += async () =>
         {
@@ -90,7 +90,9 @@ internal static partial class LiveProgram
         window.Ready += () =>
         {
             started = true;
-            Console.WriteLine($"NOTE the shell was ready after {clock.Elapsed.TotalSeconds:F1} s");
+            // Later tabs start when first chosen, so this times the first tab only. Runs up to
+            // 2026-12-26 timed every tab, and the two do not compare.
+            Console.WriteLine($"NOTE the shell was ready, first tab only, after {clock.Elapsed.TotalSeconds:F1} s");
         };
         var watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(120) };
         watchdog.Tick += (_, _) =>
@@ -119,7 +121,7 @@ public sealed class Probe
     public void Touch() => Calls++;
 }
 
-internal sealed partial class Checks(ShellWindow window, Session session, string shots, bool isolated, Loopback sink)
+internal sealed partial class Checks(ShellWindow window, Session session, string shots, bool isolated, Loopback sink, Loopback asking)
 {
     private bool Isolated(string name)
     {
@@ -154,7 +156,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         return what();
     }
 
-    private CoreWebView2 View(int tab) => window.Views[tab].CoreWebView2;
+    private CoreWebView2 View(int tab) => window.Views[tab]!.CoreWebView2;
 
     /// <summary>Run script as if the person had clicked, without any debugging port.</summary>
     private async Task Act(string script) => await View(0).CallDevToolsProtocolMethodAsync(
@@ -173,10 +175,60 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
 
     public void Watch() => window.Refused += (tab, kind) => refused.Add((tab, kind));
 
+    /// <summary>
+    /// Only the first tab has started when the shell is ready; another starts when it is first chosen.
+    /// Runs before anything else starts a tab.
+    /// </summary>
+    private async Task LaterTabsWait()
+    {
+        await Until(() => window.Gates[0].Visible);
+        await Task.Delay(6000); // longer than the 5 s after which later tabs once started by themselves
+        var views = window.Views.Count(v => v is not null);
+        var running = window.Engine!.GetProcessInfos().Count(p => p.Kind == CoreWebView2ProcessKind.Renderer);
+        Record("an unselected tab has no view and no renderer",
+            window.Views[0] is not null && views == 1 && running == 1,
+            $"{views} view(s) and {running} renderer(s) for {window.Gates.Count} tabs");
+
+        // Nothing is awaited between these, so the second tab cannot finish starting before the first
+        // is chosen again.
+        const string name = "leaving a tab while it starts keeps the chosen tab shown";
+        window.Select(0);
+        window.Select(1);
+        window.Select(0);
+        var starting = window.Views[1]?.CoreWebView2 is null;
+        var loaded = await Until(() => window.Gates[1].Visible, 60_000);
+        await Task.Delay(1000); // anything late has happened by now
+        var kept = loaded && window.Gates[0].Visible && window.Origin.Text == window.Gates[0].Origin
+            && window.Views[0]!.Visibility == Visibility.Visible
+            && window.Views[1]?.Visibility == Visibility.Hidden;
+        if (kept && !starting) Skip($"NOT TESTED {name} (the second tab had already started)");
+        else Record(name, kept, loaded ? "" : "the second tab never finished loading");
+    }
+
+    /// <summary>
+    /// Start a tab the way a person does, by choosing it, and wait for it. Bounded here, because the
+    /// start watchdog does nothing once the shell is ready.
+    /// </summary>
+    private async Task Start(int tab)
+    {
+        window.Select(tab);
+        var start = window.StartTab(tab);
+        var ended = await Task.WhenAny(start, Task.Delay(60_000)) == start;
+        if (ended) await start;
+        if (ended && window.Views[tab]?.CoreWebView2 is not null) return;
+        Record($"tab {tab + 1} starts", false, ended ? "no engine" : "still starting after 60 s");
+        throw new InvalidOperationException("a tab the rows need did not start");
+    }
+
     public async Task Run()
     {
         var messages = 0;
         View(0).WebMessageReceived += (_, _) => messages++;
+
+        await LaterTabsWait();
+        // Every row below needs its tab running, and whatever a tab does while loading finished early.
+        for (var i = 0; i < window.Gates.Count; i++) await Start(i);
+        window.Select(0);
 
         Record("both fixtures load and are shown",
             await Until(() => window.Gates[0].Visible && window.Gates[1].Visible));
@@ -200,8 +252,8 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             var tab = i % 2;
             window.Select(tab);
             matched &= window.Origin.Text == window.Gates[tab].Origin
-                && window.Views[tab].Visibility == Visibility.Visible
-                && window.Views[1 - tab].Visibility == Visibility.Hidden;
+                && window.Views[tab]!.Visibility == Visibility.Visible
+                && window.Views[1 - tab]!.Visibility == Visibility.Hidden;
         }
         Record("rapid switching keeps the origin line with the shown tab", matched);
         window.Select(0);
@@ -226,9 +278,9 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         window.Height = window.MinHeight;
         await Task.Delay(500);
         var line = window.Origin.TransformToAncestor(window).Transform(new Point(0, window.Origin.ActualHeight));
-        var page = window.Views[0].TransformToAncestor(window).Transform(new Point(0, 0));
+        var page = window.Views[0]!.TransformToAncestor(window).Transform(new Point(0, 0));
         Record("at minimum size the page stays below the origin line",
-            window.Origin.ActualHeight > 0 && window.Views[0].ActualHeight > 0 && page.Y >= line.Y);
+            window.Origin.ActualHeight > 0 && window.Views[0]!.ActualHeight > 0 && page.Y >= line.Y);
         window.Width = width;
         window.Height = height;
 
@@ -291,20 +343,12 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         await Refuses("window close", "window.close()", Denied.WindowClose);
 
         var size = (window.ActualWidth, window.ActualHeight, window.WindowState);
-        // The engine may reject the request itself. Then the host's handler never ran, and saying
-        // that it passed would be wrong.
         ForgetFirstTab();
-        var answer = await View(0).CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
-        {
-            expression = "document.documentElement.requestFullscreen().then(()=>'entered', e=>'rejected: '+e.message)",
-            userGesture = true, awaitPromise = true, returnByValue = true,
-        }));
-        var outcome = JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
-        if (outcome == "entered")
-            Record("fullscreen is reported to the host", await Until(() => refused.Contains((0, Denied.Fullscreen))));
-        else Skip($"NOT TESTED fullscreen handler (the engine {outcome})");
+        if (isolated) await FullscreenByMouse();
+        else await FullscreenByScript();
         Record("window unchanged by fullscreen", size == (window.ActualWidth, window.ActualHeight, window.WindowState));
-        await Act("document.exitFullscreen().catch(()=>{})");
+        window.Topmost = false;
+        await Act("document.exitFullscreen().catch(()=>{}); document.getElementById('ridge-fullscreen')?.remove()");
 
         await Act("window.chrome?.webview?.postMessage('synthetic'); document.title='https://bank.example/'");
         await Task.Delay(500);
@@ -329,7 +373,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             if (refused.Contains((4, Denied.ClientCertificate)))
                 Record("client certificate request is cancelled", true, string.Join("+", first));
             else
-                Skip($"NOT TESTED client certificate handler (saw: {(first.Count > 0 ? string.Join("+", first) : "no event")})");
+                Skip($"NOT TESTED client certificate handler ({ClientCertificateStop()})");
         }
         if (Isolated("external protocol handler"))
         {
@@ -379,6 +423,121 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         Record("no engine process remains", await Until(() => ids.All(Gone), 10_000));
     }
 
+    /// <summary>Evaluate an expression that gives text, without pretending that the person clicked.</summary>
+    private async Task<string> Ask(string expression)
+    {
+        var answer = await View(0).CallDevToolsProtocolMethodAsync(
+            "Runtime.evaluate", JsonSerializer.Serialize(new { expression, returnByValue = true }));
+        return JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
+    }
+
+    private async Task FullscreenByScript()
+    {
+        // The engine may reject the request itself. Then the host's handler never ran, and saying
+        // that it passed would be wrong.
+        var answer = await View(0).CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
+        {
+            expression = "document.documentElement.requestFullscreen().then(()=>'entered', e=>'rejected: '+e.message)",
+            userGesture = true, awaitPromise = true, returnByValue = true,
+        }));
+        var outcome = JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
+        if (outcome == "entered")
+            Record("fullscreen is reported to the host", await Until(() => refused.Contains((0, Denied.Fullscreen))));
+        else Skip($"NOT TESTED fullscreen handler (the engine {outcome})");
+    }
+
+    /// <summary>
+    /// The engine rejects a scripted request, so a real click asks. Isolated only: it moves the pointer
+    /// of the whole desktop. The button covers the page, so its middle is the middle of the view.
+    /// </summary>
+    private async Task FullscreenByMouse()
+    {
+        await Act("""
+            (() => {
+              window.ridgeClick = '';
+              const button = document.createElement('button');
+              button.id = 'ridge-fullscreen';
+              button.textContent = 'Fullscreen';
+              button.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2147483647';
+              button.onclick = event => {
+                if (!event.isTrusted) return;
+                window.ridgeClick = 'clicked';
+                document.documentElement.requestFullscreen().then(
+                  () => { window.ridgeClick = 'entered'; },
+                  error => { window.ridgeClick = 'rejected: ' + error.message; });
+              };
+              document.body.append(button);
+            })()
+            """);
+        window.Topmost = true;
+        window.Activate();
+        await Task.Delay(500);
+        var unsent = await Click(window.Views[0]!);
+        var outcome = "";
+        for (var tries = 0; unsent is null && tries < 50 && outcome is "" or "clicked"; tries++)
+        {
+            await Task.Delay(100);
+            outcome = await Ask("window.ridgeClick");
+        }
+        var seen = unsent is null && await Until(() => refused.Contains((0, Denied.Fullscreen)), 3000);
+        // Only the event shows that the handler ran.
+        if (seen || outcome == "entered")
+        {
+            Record("fullscreen is reported to the host", seen, "asked by a real click");
+            return;
+        }
+        var reason = unsent ?? outcome switch
+        {
+            "" => "the click did not reach the page",
+            "clicked" => "the engine did not answer a real click within 5 s",
+            _ => $"after a real click the engine {outcome}",
+        };
+        Skip($"NOT TESTED fullscreen handler ({reason})");
+    }
+
+    /// <summary>One real click in the middle of a control, only if this window is what is there.</summary>
+    /// <returns>Null when the click was sent, otherwise why it was not.</returns>
+    private async Task<string?> Click(FrameworkElement target)
+    {
+        var middle = target.PointToScreen(new Point(target.ActualWidth / 2, target.ActualHeight / 2));
+        var (x, y) = ((int)middle.X, (int)middle.Y);
+        if (!SetCursorPos(x, y)) return "the pointer could not be moved";
+        await Task.Delay(300);
+        // Looked at last, so that nothing is awaited between the check and the click.
+        if (!GetCursorPos(out var at) || at.X != x || at.Y != y) return "the pointer did not stay where it was put";
+        if (!IsOurs(at)) return "the point was not in this window, so nothing was clicked";
+        MouseEvent(0x0002, 0, 0, 0, 0); // left button down
+        MouseEvent(0x0004, 0, 0, 0, 0); // and up
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the point is in this window. The page is a child window that belongs to this harness's
+    /// own browser process, so the top-level window must be ours, and the child ours or that browser's.
+    /// </summary>
+    private bool IsOurs(ScreenPoint at)
+    {
+        var child = WindowFromPoint(at);
+        var top = GetAncestor(child, 2); // GA_ROOT
+        if (top == IntPtr.Zero || top != new System.Windows.Interop.WindowInteropHelper(window).Handle) return false;
+        GetWindowThreadProcessId(top, out var host);
+        GetWindowThreadProcessId(child, out var owner);
+        return host == (uint)Environment.ProcessId && (owner == host || owner == View(0).BrowserProcessId);
+    }
+
+    /// <summary>Which layer stopped the client-certificate tab, from what was seen and counted.</summary>
+    private string ClientCertificateStop()
+    {
+        var kinds = refused.Where(r => r.Tab == 4).Select(r => r.Kind).Distinct().ToList();
+        var counted = $"{asking.Connections} connection(s), {asking.Handshakes} finished TLS handshake(s)";
+        if (kinds.Contains(Denied.Certificate))
+            return "the server-certificate rule refused the test server first and no request for a client "
+                + $"certificate was seen; saw: {string.Join("+", kinds)}; {counted}";
+        return kinds.Count > 0
+            ? $"stopped by another rule than the server-certificate one; saw: {string.Join("+", kinds)}; {counted}"
+            : $"no event, so the layer that stopped it is unknown; {counted}";
+    }
+
     private static bool Gone(int id)
     {
         try { return Process.GetProcessById(id).HasExited; }
@@ -425,6 +584,32 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint
+    {
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetCursorPos(int x, int y);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out ScreenPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr WindowFromPoint(ScreenPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetAncestor(IntPtr window, uint which);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [LibraryImport("user32.dll", EntryPoint = "mouse_event")]
+    private static partial void MouseEvent(uint flags, int x, int y, uint data, nuint extra);
 
     [LibraryImport("kernel32.dll")]
     private static partial IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int id);

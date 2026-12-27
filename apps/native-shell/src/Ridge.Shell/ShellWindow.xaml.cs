@@ -21,23 +21,38 @@ internal sealed record ShellSetup(
 internal partial class ShellWindow : Window
 {
     private static readonly TimeSpan BrowserExitDeadline = TimeSpan.FromSeconds(10);
-    /// <summary>How long later tabs wait for the first to be shown before starting anyway.</summary>
-    private static readonly TimeSpan FirstTabHeadStart = TimeSpan.FromSeconds(5);
-
     /// <summary>The shortest time between two spoken refusals.</summary>
     private static readonly TimeSpan AnnouncementPause = TimeSpan.FromSeconds(3);
+
+    /// <summary>What a tab's view may show. A tab with no view, or whose start failed, is Hidden.</summary>
+    private enum Stage
+    {
+        Hidden,
+        /// <summary>Its engine is starting and has loaded nothing. Blank, and on screen only while selected.</summary>
+        Blank,
+        /// <summary>Every rule is applied, so the gate decides.</summary>
+        Ruled,
+    }
 
     private readonly ShellSetup setup;
     private readonly AnnouncementPace pace = new();
     private readonly DispatcherTimer pause = new() { Interval = AnnouncementPause };
     private readonly List<TabGate> gates = [];
-    private readonly List<WebView2> views = [];
+    // One entry per tab. A view, and its start, are null until the tab is first selected.
+    private readonly WebView2?[] views;
+    private readonly Stage[] stages;
+    private readonly TaskCompletionSource?[] starts;
     private readonly List<RadioButton> buttons = [];
     private CoreWebView2Environment? environment;
     private Task<CoreWebView2Environment>? starting;
-    /// <summary>How many views have every rule applied. Only those are shown or hidden by a gate.</summary>
-    private int ruled;
-    private readonly TaskCompletionSource firstShown = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>True once the engine has passed its checks, false if no tab may ever start.</summary>
+    private readonly TaskCompletionSource<bool> engineReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource browserExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    /// <summary>A view asked for its engine, so closing may have a browser process to wait for.</summary>
+    private bool launched;
+    /// <summary>The engine was refused or has gone. A new view would start it again, so none is made.</summary>
+    private bool stopped;
+    private bool ready;
     private int active;
     private bool closing;
     private bool closed;
@@ -53,12 +68,16 @@ internal partial class ShellWindow : Window
     /// <summary>How many times the status line was announced to screen readers.</summary>
     internal int Announcements { get; private set; }
     internal IReadOnlyList<TabGate> Gates => gates;
-    internal IReadOnlyList<WebView2> Views => views;
+    /// <summary>Indexed by tab. Null until that tab has started.</summary>
+    internal IReadOnlyList<WebView2?> Views => views;
     internal CoreWebView2Environment? Engine => environment;
 
     public ShellWindow(ShellSetup setup)
     {
         this.setup = setup;
+        views = new WebView2?[setup.Tabs.Count];
+        stages = new Stage[setup.Tabs.Count];
+        starts = new TaskCompletionSource?[setup.Tabs.Count];
         message = $"WebView2 Runtime {setup.Runtime}. Temporary data is removed on close.";
         InitializeComponent();
         FitScreen();
@@ -86,7 +105,7 @@ internal partial class ShellWindow : Window
             .FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle)!.AddHook(WorkArea.Hook);
         PreviewKeyDown += Shortcuts;
         // The engine starts now, while the window is still being laid out. No view exists until
-        // StartViews, and each view gets every rule before it loads anything.
+        // its tab is selected, and each view gets every rule before it loads anything.
         starting = StartEngine();
         StartupMarks.Mark("window");
         Loaded += async (_, _) => await StartViews();
@@ -125,6 +144,8 @@ internal partial class ShellWindow : Window
         active = index;
         buttons[index].IsChecked = true;
         Update();
+        // Until the engine is ready nothing starts here; StartViews starts whichever tab is selected then.
+        if (environment is not null) _ = StartTab(index);
     }
 
     private async Task<CoreWebView2Environment> StartEngine()
@@ -138,68 +159,120 @@ internal partial class ShellWindow : Window
         return await CoreWebView2Environment.CreateAsync(null, setup.Session.UserData, options);
     }
 
+    /// <summary>Check the engine that loaded, then start the selected tab. The others wait to be selected.</summary>
     private async Task StartViews()
     {
         try
         {
-            environment = await starting!;
+            var engine = await starting!;
             StartupMarks.Mark("engine");
             // The floor was checked against what was installed; check it again against what loaded,
             // since policy can choose another runtime.
-            if (!RuntimeFloor.Accepts(environment.BrowserVersionString))
+            if (!RuntimeFloor.Accepts(engine.BrowserVersionString))
                 throw new InvalidOperationException("the loaded runtime is below the floor");
             // The engine reports either the folder it was given or its own subfolder of it.
-            var folder = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(environment.UserDataFolder));
+            var folder = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(engine.UserDataFolder));
             var expected = System.IO.Path.GetFullPath(setup.Session.UserData);
             if (!new[] { expected, System.IO.Path.Combine(expected, "EBWebView") }
                     .Contains(folder, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException("the engine chose another data folder");
-            environment.NewBrowserVersionAvailable += (_, _) =>
+            engine.NewBrowserVersionAvailable += (_, _) =>
                 Say("A newer WebView2 Runtime is installed. Restart Ridge to use it.");
+            engine.BrowserProcessExited += (_, _) => browserExited.TrySetResult();
+            // Set only after the checks, because Select starts tabs as soon as it is there.
+            environment = engine;
+        }
+        catch (Exception error)
+        {
+            if (!closing) Refuse(error);
+            return;
+        }
+        engineReady.TrySetResult(true);
+        await StartTab(active);
+    }
 
-            for (var i = 0; i < gates.Count; i++)
+    /// <summary>Start a tab's engine and load its page. Every call for one tab returns the same start.</summary>
+    /// <remarks>The task never fails: a start that does is shown in the window. It ends early on close.</remarks>
+    internal Task StartTab(int tab)
+    {
+        if (starts[tab] is { } begun) return begun.Task;
+        // Recorded before anything runs, so a call made during the start cannot begin a second one.
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        starts[tab] = start;
+        _ = Start(tab, start);
+        return start.Task;
+    }
+
+    private async Task Start(int tab, TaskCompletionSource done)
+    {
+        var applying = false;
+        try
+        {
+            if (!await engineReady.Task || closing || stopped) return;
+            var view = new WebView2
             {
-                var index = i;
-                var view = new WebView2
-                {
-                    DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x11, 0x13),
-                    AllowExternalDrop = false,
-                };
-                System.Windows.Automation.AutomationProperties.SetName(view, $"{setup.Tabs[i].Name} page");
-                views.Add(view);
-                ViewHost.Children.Add(view);
-                // The control is shown, still blank, while its engine starts, then hidden until validated.
-                await view.EnsureCoreWebView2Async(environment);
-                StartupMarks.Mark($"controller{i}");
-                view.Visibility = Visibility.Hidden;
-                if (closing) return;
-                BrowserRules.KeepOpenOnPageClose(view);
-                BrowserRules.Apply(view.CoreWebView2, gates[i], setup.FixtureRoot, setup.LoopbackForTests,
-                    kind => Deny(index, kind), kind => Refused?.Invoke(index, kind), Update, kind => Fail(index, kind));
-                ruled = i + 1;
-                view.CoreWebView2.Navigate(setup.Tabs[i].Page);
-                StartupMarks.Mark($"navigate{i}");
-                // The first tab is what the person sees. Later tabs wait, for a bounded time, so that
-                // starting their engines does not compete with drawing it.
-                if (i == 0 && gates.Count > 1)
-                {
-                    await Task.WhenAny(firstShown.Task, Task.Delay(FirstTabHeadStart));
-                    if (closing) return;
-                }
-            }
+                DefaultBackgroundColor = System.Drawing.Color.FromArgb(0x11, 0x11, 0x13),
+                AllowExternalDrop = false,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(view, $"{setup.Tabs[tab].Name} page");
+            views[tab] = view;
+            // The control is shown, still blank, while its engine starts, then hidden until validated.
+            // Visibility is settled before it joins the window: the earlier tab is hidden, and a tab that
+            // is no longer selected never appears. ViewHost is the content cell, below the origin line.
+            stages[tab] = Stage.Blank;
+            ShowViews();
+            ViewHost.Children.Add(view);
+            // Before the wait, not after: a window closed during it still has a browser to wait for, or its
+            // data could be written again after the folder was removed.
+            launched = true;
+            await view.EnsureCoreWebView2Async(environment);
+            StartupMarks.Mark($"controller{tab}");
+            if (closing) return; // the view is already disposed
+            stages[tab] = Stage.Hidden;
+            ShowViews();
+            if (stopped) return;
+            applying = true;
+            BrowserRules.KeepOpenOnPageClose(view);
+            BrowserRules.Apply(view.CoreWebView2, gates[tab], setup.FixtureRoot, setup.LoopbackForTests,
+                kind => Deny(tab, kind), kind => Refused?.Invoke(tab, kind), Update, kind => Fail(tab, kind));
+            applying = false;
+            stages[tab] = Stage.Ruled;
+            view.CoreWebView2.Navigate(setup.Tabs[tab].Page);
+            StartupMarks.Mark($"navigate{tab}");
             Update();
+            if (ready) return;
+            ready = true;
             StartupMarks.Mark("ready");
             Ready?.Invoke();
         }
         catch (Exception error)
         {
             if (closing) return; // closed while starting: the views are already disposed
-            // The type only: a message could contain a path.
-            ExitCode = Program.BrowserFailed;
-            foreach (var gate in gates) gate.Fail();
-            Say($"The browser engine could not start ({error.GetType().Name}). Close Ridge.", alert: true);
-            Update();
+            stages[tab] = Stage.Hidden;
+            // Missing rules, or a first tab that cannot start, stop everything. Otherwise only this tab
+            // stops. Its view stays hidden, and is disposed with the others on close.
+            if (applying || !ready) Refuse(error);
+            else
+            {
+                ExitCode = Program.BrowserFailed;
+                gates[tab].Fail();
+                Say($"{setup.Tabs[tab].Name} could not start ({error.GetType().Name}). Close and start Ridge again.", alert: true);
+                Update();
+            }
         }
+        finally { done.TrySetResult(); }
+    }
+
+    /// <summary>The engine cannot be used safely: hide every tab, start no more, and say so.</summary>
+    private void Refuse(Exception error)
+    {
+        stopped = true;
+        engineReady.TrySetResult(false);
+        // The type only: a message could contain a path.
+        ExitCode = Program.BrowserFailed;
+        foreach (var gate in gates) gate.Fail();
+        Say($"The browser engine could not start ({error.GetType().Name}). Close Ridge.", alert: true);
+        Update();
     }
 
     private void Deny(int tab, Denied kind)
@@ -212,7 +285,10 @@ internal partial class ShellWindow : Window
     private void Fail(int tab, CoreWebView2ProcessFailedKind kind)
     {
         if (kind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+        {
+            stopped = true;
             foreach (var gate in gates) gate.Fail();
+        }
         else if (kind is CoreWebView2ProcessFailedKind.RenderProcessExited
                  or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive
                  or CoreWebView2ProcessFailedKind.FrameRenderProcessExited)
@@ -244,15 +320,32 @@ internal partial class ShellWindow : Window
         UIElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    /// <summary>
+    /// The one place that shows or hides a view. The engine object is not read here: after the engine
+    /// stops it may be gone, and the view must still be hidden.
+    /// </summary>
+    private void ShowViews()
+    {
+        // Hide first, so that two views are never on screen together.
+        for (var i = 0; i < views.Length; i++)
+            if (!MayShow(i) && views[i] is { } view) view.Visibility = Visibility.Hidden;
+        if (MayShow(active) && views[active] is { } shown) shown.Visibility = Visibility.Visible;
+    }
+
+    private bool MayShow(int tab) => tab == active && stages[tab] switch
+    {
+        Stage.Blank => !stopped, // a blank view must not cover the notice that everything stopped
+        Stage.Ruled => gates[tab].Visible,
+        _ => false,
+    };
+
     private void Update()
     {
-        if (Origin is null) return; // still building
+        // Still building, or closing: the window stays up while the engine exits, but its views are disposed.
+        if (Origin is null || closing) return;
         var gate = gates.Count > active ? gates[active] : null;
-        // Every view whose rules are in place follows its gate. The engine object is not read here:
-        // after the engine stops it may be gone, and the view must still be hidden.
-        for (var i = 0; i < Math.Min(ruled, views.Count); i++)
-            views[i].Visibility = i == active && gates[i].Visible ? Visibility.Visible : Visibility.Hidden;
-        if (gates.Count > 0 && gates[0].Visible) { StartupMarks.Mark("shown0"); firstShown.TrySetResult(); }
+        ShowViews();
+        if (gates.Count > 0 && gates[0].Visible) StartupMarks.Mark("shown0");
         Origin.Text = gate?.Origin ?? TabGate.Blocked;
         Status.Text = message;
         Notice.Text = gate?.Notice ?? "";
@@ -278,14 +371,14 @@ internal partial class ShellWindow : Window
         Select(wanted.Value);
     }
 
-    /// <summary>Close both views, wait a bounded time for the engine to exit, then remove its data.</summary>
+    /// <summary>Close every view, wait a bounded time for the engine to exit, then remove its data.</summary>
     private async Task Shutdown()
     {
-        var exited = new TaskCompletionSource();
-        var waiting = environment is not null && views.Any(v => v.CoreWebView2 is not null);
-        if (waiting) environment!.BrowserProcessExited += (_, _) => exited.TrySetResult();
-        foreach (var view in views) view.Dispose();
-        if (waiting) await Task.WhenAny(exited.Task, Task.Delay(BrowserExitDeadline));
+        engineReady.TrySetResult(false); // a tab still waiting for the engine gives up
+        // The views are not asked whether they have an engine: after a crash that question can throw,
+        // and the window would never close.
+        foreach (var view in views) view?.Dispose();
+        if (launched) await Task.WhenAny(browserExited.Task, Task.Delay(BrowserExitDeadline));
         LeftBehind = setup.Session.Close();
     }
 
