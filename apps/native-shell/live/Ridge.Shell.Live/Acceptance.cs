@@ -212,16 +212,38 @@ internal sealed partial class Checks
 
     /// <summary>One real key press, only while this window, or one of the given windows of ours, is in front.</summary>
     /// <returns>Null when it was sent, otherwise why not.</returns>
-    private string? Press(byte key, byte held = 0, IEnumerable<Opened>? also = null)
+    private string? Press(byte key, IEnumerable<Opened>? also = null)
+    {
+        if (Unsendable(also) is { } why) return why;
+        Send(key, up: false);
+        Send(key, up: true);
+        return null;
+    }
+
+    /// <summary>
+    /// A key with Ctrl or Shift. They stay down for a moment, as under a hand: the engine passes the key on to the
+    /// application later, which then looks at what is held.
+    /// </summary>
+    private async Task<string?> Chord(byte held, byte key)
+    {
+        if (Unsendable() is { } why) return why;
+        Send(held, up: false);
+        try
+        {
+            Send(key, up: false);
+            await Task.Delay(60);
+            Send(key, up: true);
+            await Task.Delay(60);
+        }
+        finally { Send(held, up: true); }
+        return null;
+    }
+
+    private string? Unsendable(IEnumerable<Opened>? also = null)
     {
         if (!isolated) return "keys are sent only on a disposable desktop";
         var front = GetForegroundWindow();
-        if (front == IntPtr.Zero || (front != Main && also?.Any(w => w.Handle == front) != true)) return "this window was not in front, so no key was sent";
-        if (held != 0) Send(held, up: false);
-        Send(key, up: false);
-        Send(key, up: true);
-        if (held != 0) Send(held, up: true);
-        return null;
+        return front == IntPtr.Zero || (front != Main && also?.Any(w => w.Handle == front) != true) ? "this window was not in front, so no key was sent" : null;
     }
 
     private static void Send(byte key, bool up) => KeyEvent(key, (byte)MapVirtualKey(key, 0), up ? 2u : 0u, 0);
@@ -359,13 +381,19 @@ internal sealed partial class Checks
             })()
             """);
         var early = await Appeared(before, 3000);
-        if (active != "false" || asked is null) NotTested(scripted, "the page still counted an earlier click, or did not answer");
-        else Record(scripted, early.Count == 0, $"{Named(early)}; showPicker {asked}");
+        // Finding nothing is worth something only once a real click has shown that a chooser can be found.
+        void Scripted(bool seen)
+        {
+            if (active != "false" || asked is null) NotTested(scripted, "the page still counted an earlier click, or did not answer");
+            else if (early.Count == 0 && !seen) NotTested(scripted, "no chooser was found after a real click either, so finding none proves nothing");
+            else Record(scripted, early.Count == 0, $"{Named(early)}; showPicker {asked}");
+        }
         await Dismiss(early);
 
         const string cancelled = "a cancelled file chooser gives the page no file";
-        if (await ClickIn("ridge-row") is { } why) { NotTested(cancelled, why); return; }
+        if (await ClickIn("ridge-row") is { } why) { Scripted(false); NotTested(cancelled, why); return; }
         var shown = await Appeared(before, 10_000);
+        Scripted(shown.Count > 0);
         if (shown.Count == 0)
         {
             NotTested(cancelled, $"no window appeared; the page saw {await Tell("ridgeFiles.click") ?? "an unknown number of"} real click(s)");
@@ -417,7 +445,7 @@ internal sealed partial class Checks
                 why = await ClickIn("ridge-row");
                 break;
             default:
-                why = await FocusPage() ?? Press((byte)'P', Control);
+                why = await FocusPage() ?? await Chord(Control, (byte)'P');
                 break;
         }
         if (why is not null) { NotTested($"printing {how}", why); return; }
@@ -676,7 +704,7 @@ internal sealed partial class Checks
         if (!ready || Pages(spare[1]) is not { } view) { NotTested(close, "the spare tabs did not open"); return; }
         await Tell(Area, view.CoreWebView2);
         tabs = Shell.Session.Current.Tabs.Count;
-        if ((await FocusPage(view) ?? Press((byte)'W', Control)) is { } not) { NotTested(close, not); return; }
+        if ((await FocusPage(view) ?? await Chord(Control, (byte)'W')) is { } not) { NotTested(close, not); return; }
         await Task.Delay(1000);
         Record(close, Shell.Session.Current.Tabs.Count == tabs - 1 && Shell.Session.Find(spare[1].Id) is null,
             $"{tabs - Shell.Session.Current.Tabs.Count} tab(s) closed");
@@ -685,7 +713,7 @@ internal sealed partial class Checks
     /// <summary>One key with the focus in the first page, and what it did a second later.</summary>
     private async Task Once(string name, byte key, byte held, Func<bool> right, Func<string> detail)
     {
-        if ((await FocusPage() ?? Press(key, held)) is { } why) { NotTested(name, why); return; }
+        if ((await FocusPage() ?? (held == 0 ? Press(key) : await Chord(held, key))) is { } why) { NotTested(name, why); return; }
         await Task.Delay(1000);
         Record(name, right(), detail());
     }
@@ -718,7 +746,8 @@ internal sealed partial class Checks
             if (Press(Tabulator) is { } stopped) { NotTested(stops, stopped); NotTested(through, stopped); return; }
             await Task.Delay(150);
             var at = Keyboard.FocusedElement;
-            if (at is WebView2) { (inside, entered) = (true, true); continue; }
+            // In the page the engine's own window has the focus, so the page is asked as well.
+            if (at is WebView2 || await Tell("document.hasFocus()") == "true") { (inside, entered) = (true, true); continue; }
             left |= inside;
             inside = false;
             round = ReferenceEquals(at, first);
@@ -913,7 +942,7 @@ internal sealed partial class Checks
             if (await Click(tab) is { } why) return why;
             await Task.Delay(300);
             tab.Focus();
-            return Press(F10, Shift);
+            return await Chord(Shift, F10);
         });
     }
 
