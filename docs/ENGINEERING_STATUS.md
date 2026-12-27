@@ -2,6 +2,33 @@
 
 A running log, newest first. Each entry: what was done, on which branch and commit, what was verified, what is blocked, and what to do next. Summaries live in [project status](PROJECT_STATUS.md) and the [acceptance matrix](ACCEPTANCE_MATRIX.md).
 
+## 2026-12-27: lazy tabs, tab state model, equal comparison
+
+On `campaign/engine-s1`, not merged. Built with a locked restore on Linux; 46 of 46 unit cases pass. **None of it has run in a window.**
+
+- A tab's engine starts when the tab is first selected. Earlier builds started both at launch, so the recorded comparisons are two pages in Ridge against one in Edge.
+- Closing during the first tab's start now waits for the browser; an engine that has gone is not started again by selecting a tab.
+- `TabSet` and `NavigationPolicy`: the engine's state model, refusing by default, with no way to construct a looser policy. Not connected to the window yet.
+- Cleanup checks owner and links again under the lock.
+- The harness starts tabs by selecting them, tries a real click for the fullscreen handler, and says which layer stopped the client-certificate tab.
+- `live-check.ps1` opens as many pages in Edge as Ridge starts. `bench.ps1` measures 1 to 20 tabs, inactive, minimised, idle and repeated open and close. Not run yet.
+- Startup, medians of 20 Ridge runs from runs 1 to 4: 804 ms to the window, 167 to the engine, 676 to the first controller, 57 to navigate, 441 to the page. Launch 2.59 s against Edge's 2.24 s.
+- Sandbox run 11: BLOCKED before its script started ([windows sandbox](windows-sandbox.md#blocked-runs-8-to-10)).
+
+## 2026-12-26: isolated runs 2 to 10
+
+Same Sandbox and user as run 1 below. Results in `docs/live-results/2026-12-26-run2/` to `-run7/`; row by row in [native shell](native-shell.md#security-matrix).
+
+- Run 2 (`cfb263a`): 32 passed, 0 failed, 2 not run. The external-protocol handler ran for the first time and cancelled the launch. The black band in run 1's first screenshot is gone. One "window closed when asked" failure in `checks.txt`.
+- Run 3 (`cfb263a`): the harness stopped at its 30 s start limit, so no event row ran. Lifecycle rows and measurements completed.
+- Run 4 (`7e61229`): 32 passed, 0 failed, 2 not run; `live-check.ps1` exited 3. The last full run so far.
+- Run 5 (`7e61229`): accessibility events only. No repeats, Narrator off or on; refusals were not announced.
+- Run 6 (`e0d2d35`, recoloured, refusals announced): 34 passed, 0 failed, 2 not run. It showed a refused link announced twice and a window taller than the screen; both fixed in `f1363fd`.
+- Run 7 (`f1363fd`): 37 passed, 1 failed, 2 not run. Both fixes confirmed. Maximised, the window covered the taskbar; fixed in `56b97e1`, not confirmed live.
+- Runs 8, 9 and 10: BLOCKED before Ridge opened; the WebView2 offline installer stalled. The cause is not established ([windows sandbox](windows-sandbox.md#blocked-runs-8-to-10)).
+- Startup, runs 1 to 4: no change shown either way against `a5401cc`.
+- 0.11 is still not accepted and general browsing stays off. Next: [next task](NEXT_TASK.md).
+
 ## 2026-12-26: first isolated live run
 
 Windows Sandbox, enabled by the owner, networking off, as a throwaway standard user; commit `16040c9` with `a5401cc` as the baseline. Results in `docs/live-results/2026-12-26/`.
