@@ -1,0 +1,2 @@
+# Compared word for word with what is in a database, so the line ends must not depend on the computer.
+*.sql text eol=lf
