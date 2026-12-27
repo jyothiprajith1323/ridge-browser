@@ -37,7 +37,8 @@ UNVERIFIED (each needs a first real run to confirm):
 #>
 # -Bench takes scenario names for bench.ps1, such as "tabs,window", and runs only that (ridge-bench.wsb).
 # -BenchRuns sets the runs of each condition. "opening" needs a multiple of 4 for a balanced order.
-param([switch]$Accessibility, [string]$Bench = "", [int]$BenchRuns = 5)
+# -BenchMinutes is the limit for all of it. One long session saves installing the engine again.
+param([switch]$Accessibility, [string]$Bench = "", [int]$BenchRuns = 5, [int]$BenchMinutes = 90)
 $ErrorActionPreference = "Stop"
 $In = "C:\RidgeLive\input"
 $Out = "C:\RidgeLive\results"
@@ -215,11 +216,11 @@ if ($Bench) {
         -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$benchScript`"", "-BinDir", "`"$Work\bin`"", "-Results", "`"$benchResults`"", "-Scenario", $Bench, "-Runs", $BenchRuns `
         -RedirectStandardOutput (Join-Path $userResults "console.txt") -RedirectStandardError (Join-Path $userResults "console-error.txt")
     $null = $p.Handle
-    $deadline = (Get-Date).AddMinutes(90)
+    $deadline = (Get-Date).AddMinutes($BenchMinutes)
     while (-not $p.WaitForExit(60000) -and (Get-Date) -lt $deadline) {
         Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run -ErrorAction SilentlyContinue
     }
-    if ($p.HasExited) { $code = $p.ExitCode } else { Note "bench stopped after 90 minutes"; Stop-Process -Id $p.Id -Force; $code = 3 }
+    if ($p.HasExited) { $code = $p.ExitCode } else { Note "bench stopped after $BenchMinutes minutes"; Stop-Process -Id $p.Id -Force; $code = 3 }
     if ("$code" -eq "") { Note "bench exit code unavailable"; $code = 2 }
     Note "bench exit $code (0 complete, 2 blocked, 3 stopped early or some rows not complete)"
     Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run

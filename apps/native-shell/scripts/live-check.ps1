@@ -287,7 +287,7 @@ public static class Shot {
         foreach ($second in 0..20) {
             foreach ($q in Get-Process -Id (Tree $p.Id) -ErrorAction SilentlyContinue) {
                 $now = $q.TotalProcessorTime.TotalSeconds
-                if ($last.ContainsKey($q.Id)) { $cpu += [Math]::Max(0, $now - $last[$q.Id]) }
+                if ($last.ContainsKey($q.Id)) { $cpu += [Math]::Max(0.0, $now - $last[$q.Id]) }
                 elseif ($second -gt 0) { $cpu += $now }
                 $last[$q.Id] = $now
             }
