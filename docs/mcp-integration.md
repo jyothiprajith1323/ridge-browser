@@ -15,7 +15,15 @@ Both use stdio only: no port, no background service, one process per client sess
 
 The four tools and their behaviour are unchanged. `initialize` now returns `instructions`, the descriptions say what the tools cannot do, and hints mark `guide.read` and `draft.list` as read-only so that a client need not ask before them. These are advice to a client. The limits are enforced by the tools that do not exist.
 
-Tested with Claude Code 2.1.358, Codex 0.179.0 and the Python SDK (see [setup](claude-code-setup.md) and [verification](integration-security.md#what-was-checked)). Both assistants first ask `server/discover`, a newer protocol; Ridge refuses it and they fall back to `initialize`. With `--audit`, each such question is recorded as a rejected request.
+Tested with Claude Code 2.1.358, Codex 0.179.0 and the Python SDK (see [setup](claude-code-setup.md) and [verification](integration-security.md#what-was-checked)). 
+
+## Two versions of the protocol
+
+Ridge's three servers answer `2025-11-25`, which starts with `initialize`, and `2026-07-28`, in which each request names its version and stands alone. A client may ask `server/discover` first. A version Ridge does not know is refused with the list of those it does.
+
+- A cancelled request gets no answer. One request runs at a time, a few wait, and the rest are refused.
+- What an assistant may do can change at any time, so every list says that it must not be kept.
+- `subscriptions/listen` is refused as unknown. A client therefore sees a changed list only when it asks again; a call that is no longer allowed is refused anyway.
 
 ## Limits
 

@@ -46,7 +46,7 @@ draft -> request -> owner reads it ->|types the code| approved -> sent once
 - At most 20 requests wait. A request not reviewed within seven days ends.
 - The only destination in this step is `practice`, which writes nowhere.
 
-**What it is not.** The [approval decision](approval-decision.md) of 0.8 holds: while the assistant runs as the same computer user as the owner, a program can type the code or change the file. So this is protection against mistakes and tricked models that use only the tools. The wall needs one of two things, and both need the owner: a separate Linux or Windows account for the approving side, or a second device that shows the text. This plan prepares for the first by keeping approval in one small command and one file. **Until then no real posting may be turned on for an assistant that has a shell.**
+**What it is not.** The [approval decision](approval-decision.md) of 0.8 holds: while the assistant runs as the same computer user as the owner, a program can type the code or change the file. So this is protection against mistakes and tricked models that use only the tools. The wall needs one of two things, and both need the owner: a separate Windows account for the approving side (a second Linux account is no wall on WSL, where `wsl -u root` needs no password), or a second device that shows the text. This plan prepares for the first by keeping approval in one small command and one file. **Until then no real posting may be turned on for an assistant that has a shell.**
 
 There is no window. The same decision keeps the graphical reviewer able to refuse only.
 
@@ -102,8 +102,6 @@ Unit tests on Linux and Windows, a pretend service on this computer that also mi
 
 ## 9. What was built
 
-The approval and publishing halves of LinkedIn and Instagram have never run together.
-
 Each part is a draft pull request on top of the one before. All were tested against pretend services only.
 
 | Item | Built | Left out |
@@ -111,5 +109,5 @@ Each part is a draft pull request on top of the one before. All were tested agai
 | Approval (6) | Requests, review with a typed code, one use, `practice` | The wall between the owner and an assistant with a shell |
 | Research (5) | `research.sites`, `research.read` | Real websites |
 | Email (11) | `mail.search`, `mail.read`, `mail.draft` | Sign-in; approval of other recipients |
-| LinkedIn and Instagram (12) | Account and picture in the approval; publishing once in `social.ts` | `ridge assistant send` does not call `social.ts`; the digest of the picture is not part of the approval, only its address |
-| Calendar and files (13) | `calendar.list`, `files.search`, `files.read`, picked folders | New and changed events; subfolders |
+| LinkedIn and Instagram (12) | Account and picture in the approval; the digest of the picture in the approval; publishing once, tested together with a real approval | `ridge assistant send` does not start `publish.ts` |
+| Calendar and files (13) | `calendar.list`, `files.search`, `files.read`, picked folders with or without what is below; new and changed events through an approval | Sign-in; deleting events; guests |

@@ -22,13 +22,21 @@ Developer previews only; nothing here is a release. Each version's details are i
 - MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
 - Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.
 
+### Assistants page, newer protocol and upgrade
+
+- `ridge assistant page` gives the window everything about each assistant. New for the owner: read-only, single tools off, disconnect and emergency stop.
+- All three servers also speak MCP 2026-07-28.
+- `upgrade.ts` moves the registered entries to a new build and back.
+- An approved text, picture or event runs through to a pretend service in one test. Events can be created and changed, and Drive folders can include what is below.
+- Not used by the window yet.
+
 ### Calendar and files
 
-- Read the calendar, and text files in Drive folders the owner picks, against a pretend Google. Each has its own permission, off at first, and a daily limit. Creating events is not built.
+- Read the calendar, and text files in Drive folders the owner picks, against a pretend Google. Each has its own permission, off at first, and a daily limit.
 
 ### LinkedIn and Instagram
 
-- An approved text can be published once, against a pretend LinkedIn and Instagram. The owner picks the account and picture during review. Constants refuse both real services, and `send` is not connected to the publishing program yet.
+- An approved text can be published once, against a pretend LinkedIn and Instagram. The owner picks the account and picture during review. Constants refuse both real services, and `send` does not start the publishing program.
 
 ### Mail
 
