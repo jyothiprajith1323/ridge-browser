@@ -64,3 +64,9 @@ Public distribution of a Windows shell is a no-go; see the [engine decision](doc
 ## 0.11 native prototype
 
 An unreleased [WPF and WebView2 prototype](docs/native-shell.md) shows two packaged local pages and refuses everything else. It refuses to run elevated. Most handlers have been observed once on the owner's own desktop, which is not an isolated environment; the first run found that a page could close the window and could open a WebSocket, both fixed. External protocol, download, Save As, screen capture, client certificate and SmartScreen blocking are **unverified**. This is not a claim of production security.
+
+## 0.12 groundwork: profiles, checklist and assistant tools
+
+A [profile library](docs/profile-management.md) exists and the shell does not use it. **Profile data would be stored unencrypted**, and any program of the same user can read it: a separate profile keeps data apart and is not a sandbox. The [account checklist](docs/account-migration.md) copies nothing from another browser, and real accounts are off by a constant in the code.
+
+The MCP server still has four tools. An [experimental browser adapter](docs/mcp-integration.md) is a separate program that is off by default and opens packaged pages only. An assistant that has a shell is limited by its own permissions, not by these tools. See [integration security](docs/integration-security.md).

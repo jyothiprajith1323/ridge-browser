@@ -1,0 +1,47 @@
+# Integration security
+
+## Boundaries
+
+| From | To | What stands between |
+|---|---|---|
+| An assistant | A profile | No tool takes or returns one. The Rust server does not contain the profile code |
+| An assistant | A signed-in session | Agent sessions are new, empty folders outside the profiles, removed after use |
+| An assistant | Approval | No such tool; the reviewer is not reachable from MCP ([review](review.md)) |
+| An assistant | The network | `ridge mcp` has no network code. The experimental browser loads packaged files only |
+| Ridge | Edge or another browser | No code reads one; their folders are refused as roots |
+| A checklist or backup file | A profile | Size cap, strict parsing, refused whole |
+| The registration script | Other settings | One entry through the client's own command, then a comparison |
+
+## What this does not protect against
+
+- A program running as the same user. It can read every profile, change the registration, replace the copied binary or turn the experimental adapter on.
+- An assistant with a shell. It can start any program, including the developer tool `ridge-profiles` and a browser. MCP limits apply to MCP only; the assistant's own permissions decide the rest.
+- Reading what is stored. Profiles, checklists and backups are not encrypted.
+- A model choosing a wrong tool.
+- A flaw in Chromium. The headless runner is for packaged pages.
+
+## Privacy
+
+Audit files hold fixed words and numbers. Messages hold no path, name or address. Configuration values are compared in memory and never printed. The backup of an assistant's configuration can hold its tokens; it is private to you, outside Git, and yours to delete.
+
+## What was checked
+
+On 2026-12-27, in WSL2, with synthetic data. No model was called and no account was used.
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Create, rename, avatar, settings, switch, delete, backup, recovery | VERIFIED on Linux and Windows, library only | 43 profile and migration cases, on both in CI |
+| Separate browser data between profiles, guest and agent sessions | VERIFIED with Chromium on Linux | `check_profiles.ts`: cookie and stored-value canaries, also searched for in the files |
+| The same with WebView2 on Windows | BLOCKED | Needs the isolated Windows run and the shell to use the library |
+| Migration checklist, interruption, resume, undo, invalid imports | SIMULATED | The same 43 cases, pretend sign-ins only |
+| Real account sign-in | BLOCKED, then REQUIRES HUMAN SIGN-IN | See the [readiness matrix](account-migration.md#readiness-matrix) |
+| `ridge mcp`: four tools, probe, cancellation, concurrent sessions, shutdown | VERIFIED on Linux and Windows | 94 Rust cases on Linux and the Windows list, in CI; Python SDK 1.29.0 and 2.4.0 on Linux |
+| Claude Code 2.1.358 and Codex 0.179.0 connect | VERIFIED on Linux, in throwaway configurations and in the owner's own. Codex also called all four tools | `register.test.ts` with `RIDGE_REAL_CLIENTS=1` |
+| Registration, repeat, update, failure, removal | VERIFIED on Linux | The same, and a stand-in client |
+| Claude Code and Codex on Windows | IMPLEMENTED, never run | |
+| Headless runner: limits, cancelling, cleanup, pages, screenshot | VERIFIED on Linux | `headless.test.ts`, first part of `check_headless.ts` |
+| Headless runner: no listening port, every renderer sandboxed, killed owner, with a real Chromium | VERIFIED on Linux | `check_headless.ts`, in CI (run 52088448887) |
+| Experimental adapter | VERIFIED with a pretend browser; off by default | `ridge_browser_mcp.test.ts` |
+| Whether a model picks the right tool | Not tested | Would need paid model calls |
+
+An independent review of these changes found four faults that were fixed before the first commit, each with a test: a first registration was taken back by mistake, a similar path was taken for ours, a failed update lost the earlier entry, and a deletion could leave files without saying so. The first registration in a real Codex configuration found one more: Codex prints the same settings in a varying order, which was taken for a change. The script had put everything back. A last check found that an update dropped approval rules added by hand; it now stops instead.

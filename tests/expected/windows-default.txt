@@ -45,7 +45,11 @@ policy::same_role_different_session
 policy::stale_and_replay
 policy::stop_and_cancel
 review_unavailable::review_refuses_where_peer_verification_is_missing
+stdio::a_cancellation_is_silent_and_harmless
+stdio::a_probe_before_initialize_does_not_end_the_session
+stdio::concurrent_sessions_share_nothing_and_stop_at_end_of_input
 stdio::draft_lifecycle_and_isolation
+stdio::instructions_and_hints_describe_the_limits
 stdio::malformed_and_early_requests
 stdio::oversized_is_fatal
 stdio::tools_are_narrow
