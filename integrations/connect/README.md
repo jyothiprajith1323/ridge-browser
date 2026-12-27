@@ -12,9 +12,16 @@ Programs that reach outside this computer. **They are finished against pretend s
 | `server.ts` | The MCP side, and the question to `ridge assistant` before each call |
 | `ridge_connect_mcp.ts` | The program an assistant would start |
 | `pretend.ts` | The pretend server for the tests |
-
 | `service.ts` | A signed-in call to one service, and what counts as doubtful |
 | `mail.ts` | Search and read mail, and put a draft into Drafts |
+| `social.ts` | Publishes one approved text once, on LinkedIn or Instagram. No tool reaches it, and `ridge assistant send` is not connected to it yet |
+| `google.ts` | Reads the calendar and files in picked Drive folders |
+
+## Calendar and files
+
+- `calendar.list` reads title, time and place. Guests and notes are left out. New or changed events are not built: an invitation reaches other people, so they need the approval step.
+- `files.search` and `files.read` read plain text and Google documents that lie directly in a folder added with `ridge assistant folder add PROFILE ID`. No upload, sharing or deletion.
+- Google's permission `drive.readonly` covers the whole Drive. **The limit to picked folders is kept by Ridge, not by Google.**
 
 ## Mail
 
@@ -39,5 +46,5 @@ The owner lists each website with `ridge assistant site add PROFILE HOST` and al
 - The history holds the tool and a fixed word such as `not_listed`, never the address.
 
 ```sh
-node --test integrations/connect/research.test.ts
+node --test "integrations/connect/*.test.ts"
 ```

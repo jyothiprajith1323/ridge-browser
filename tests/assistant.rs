@@ -473,6 +473,41 @@ fn mail_is_off_at_first_and_counted() {
 }
 
 #[test]
+fn calendar_and_folders_are_the_owners_choice() {
+    let place = Place::new();
+    let mut owner = place.owner();
+    for tool in ["calendar.list", "files.search", "files.read"] {
+        assert_eq!(place.session(ME).permit(tool), Err(Refusal::NotAllowed));
+    }
+    owner
+        .choose("personal", "folder", "1AbC_d-9", true)
+        .unwrap();
+    for bad in [
+        "",
+        "root",
+        "a b c d e",
+        "abc'or'1",
+        "../../etc",
+        "abcde\nfghij",
+    ] {
+        let no = owner.choose("personal", "folder", bad, true);
+        assert_eq!(no, Err(Refusal::Invalid), "{bad}");
+    }
+    let mut s = place.session(ME);
+    assert_eq!(s.choices("folder").unwrap(), ["1AbC_d-9"]);
+    assert!(s.choices("site").unwrap().is_empty());
+    assert!(owner.choices("company", "folder").unwrap().is_empty());
+    owner.allow(ME.0, ME.1, Group::Files, true).unwrap();
+    owner.limit(ME.0, ME.1, "files", 1).unwrap();
+    s.permit("files.read").unwrap();
+    s.result("ok").unwrap();
+    assert_eq!(s.permit("files.search"), Err(Refusal::Limit));
+    assert_eq!(s.permit("calendar.list"), Err(Refusal::NotAllowed));
+    let rows = format!("{:?}", owner.history(None, 100).unwrap());
+    assert!(rows.contains("folder.add") && !rows.contains("1AbC"));
+}
+
+#[test]
 fn websites_are_picked_by_the_owner() {
     let place = Place::new();
     let mut owner = place.owner();

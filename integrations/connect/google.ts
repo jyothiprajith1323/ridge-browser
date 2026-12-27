@@ -1,5 +1,5 @@
-// The owner's calendar and picked Drive folders, for reading only. A new event is not made here: it
-// needs the owner's approval and goes through deliver() in social.ts.
+// The owner's calendar and picked Drive folders, for reading only. A new event is not made here: it would
+// need the owner's approval, because an invitation reaches other people.
 //
 // Shapes: https://developers.google.com/workspace/calendar/api/v3/reference/events/list
 //         https://developers.google.com/workspace/drive/api/guides/search-files

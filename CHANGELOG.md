@@ -21,6 +21,10 @@ Developer previews only; nothing here is a release. Each version's details are i
 - MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
 - Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.
 
+### Calendar and files
+
+- Read the calendar, and text files in Drive folders the owner picks, against a pretend Google. Each has its own permission, off at first, and a daily limit. Creating events is not built.
+
 ### LinkedIn and Instagram
 
 - An approved text can be published once, against a pretend LinkedIn and Instagram. The owner picks the account and picture during review. Constants refuse both real services, and `send` is not connected to the publishing program yet.

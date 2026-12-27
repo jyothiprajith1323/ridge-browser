@@ -32,21 +32,31 @@ pub const DESTINATIONS: [&str; 3] = ["practice", "linkedin", "instagram"];
 /// The owner's later decision. No option, variable or file changes it.
 pub const REAL_ACCOUNTS: bool = false;
 /// What is counted each day, with the first limit.
-pub const LIMITS: [(&str, i64); 6] = [
+pub const LIMITS: [(&str, i64); 8] = [
     ("calls", 1000),
     ("drafts", 100),
     ("pages", 100),
     ("requests", 20),
     ("research", 100),
     ("mail", 100),
+    ("calendar", 100),
+    ("files", 100),
 ];
 /// What the owner can pick for a profile, and how many.
-const CHOICES: [&str; 1] = ["site"];
+const CHOICES: [&str; 2] = ["site", "folder"];
 const MAX_CHOICES: i64 = 100;
 type Tool = (&'static str, &'static str, Group, Option<&'static str>);
 /// The tools of the separate programs: the word they ask with, the word in the history, the
 /// permission, and what a call uses up.
-const TOOLS: [Tool; 8] = [
+const TOOLS: [Tool; 11] = [
+    (
+        "calendar.list",
+        "calendar.list",
+        Group::Calendar,
+        Some("calendar"),
+    ),
+    ("files.search", "files.search", Group::Files, Some("files")),
+    ("files.read", "files.read", Group::Files, Some("files")),
     ("mail.search", "mail.search", Group::Mail, Some("mail")),
     ("mail.read", "mail.read", Group::Mail, Some("mail")),
     ("mail.draft", "mail.draft", Group::Mail, Some("mail")),
@@ -160,15 +170,19 @@ pub enum Group {
     Requests,
     Research,
     Mail,
+    Calendar,
+    Files,
 }
 impl Group {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Drafts,
         Self::Tasks,
         Self::Pages,
         Self::Requests,
         Self::Research,
         Self::Mail,
+        Self::Calendar,
+        Self::Files,
     ];
     pub fn parse(word: &str) -> Outcome<Self> {
         Self::ALL
@@ -184,6 +198,8 @@ impl Group {
             Self::Requests => "requests",
             Self::Research => "research",
             Self::Mail => "mail",
+            Self::Calendar => "calendar",
+            Self::Files => "files",
         }
     }
     /// Before the owner has decided anything.
@@ -362,6 +378,11 @@ pub fn for_review(text: &str) -> String {
     out
 }
 /// A full host name in small letters: no address, no port, no single word.
+/// The ID of a folder in Google Drive, as its web address shows it.
+fn folder_id(text: &str) -> bool {
+    let sign = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+    (5..=128).contains(&text.len()) && text.bytes().all(sign)
+}
 fn host(text: &str) -> bool {
     let part = |p: &str| {
         let sign = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
@@ -678,7 +699,12 @@ impl Workspace {
     pub fn choose(&mut self, profile: &str, what: &str, value: &str, yes: bool) -> Outcome<()> {
         one_of(profile, &PROFILES)?;
         one_of(what, &CHOICES)?;
-        if yes && !host(value) {
+        let fits = if what == "site" {
+            host(value)
+        } else {
+            folder_id(value)
+        };
+        if yes && !fits {
             return Err(Refusal::Invalid);
         }
         let held = self.choices(profile, what)?.len() as i64;

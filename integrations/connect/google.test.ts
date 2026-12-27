@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { FetchError, REAL_ACCOUNTS, realNetwork } from "./fetch.ts";
 import { events, file, files, isDay } from "./google.ts";
 import { needsLinux, pretend } from "./pretend.ts";
+import { googleTools } from "./ridge_connect_mcp.ts";
 import type { Account } from "./service.ts";
 
 const HOST = "www.googleapis.com";
@@ -15,6 +16,18 @@ const DOC = "application/vnd.google-apps.document";
 test("no real account can be reached", async () => {
   await assert.rejects(events(realNetwork(REAL_ACCOUNTS), account, "2027-01-01", "2027-01-02"), code("real_off"));
   await assert.rejects(files(realNetwork(REAL_ACCOUNTS), account, [FOLDER], "x"), code("real_off"));
+});
+
+test("the tools only read, and use the folders of the owner", async () => {
+  const asked: string[] = [];
+  const gate = { allowed: async () => true, permit: async () => "ok", result: async () => true, choices: async (what: string) => { asked.push(what); return []; } };
+  const tools = googleTools(realNetwork(false), account, gate);
+  assert.deepEqual(tools.map((t) => [t.name, t.group, t.readOnly]), [["calendar.list", "calendar", true], ["files.search", "files", true], ["files.read", "files", true]]);
+  const [list, search, read] = tools;
+  assert.ok(list.fits({ from: "2027-01-01", to: "2027-01-02" }) && !list.fits({ from: "2027-01-01" }) && !list.fits({ from: "2027-02-30", to: "2027-03-01" }));
+  assert.ok(search.fits({ query: "plan" }) && !search.fits({ query: "plan", folder: FOLDER }) && !read.fits({ id: "../about" }));
+  await assert.rejects(async () => search.run({ query: "plan" }, new AbortController().signal), code("not_listed"));
+  assert.deepEqual(asked, ["folder"]);
 });
 
 test("a day has to exist", () => {

@@ -10,10 +10,12 @@ const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMA
   off [NAME] | on [NAME]
   requests | review ID | refuse ID | send ID
   settle ID sent|failed                      after you have looked at the destination
-  allow | deny NAME PROFILE drafts|tasks|pages|requests|research|mail
-  limit NAME PROFILE calls|drafts|pages|requests|research|mail NUMBER
+  allow | deny NAME PROFILE drafts|tasks|pages|requests|research|mail|calendar|files
+  limit NAME PROFILE calls|drafts|pages|requests|research|mail|calendar|files NUMBER
   site add | remove PROFILE HOST             websites that may be read
   site list PROFILE
+  folder add | remove PROFILE ID             Drive folders whose files may be read
+  folder list PROFILE
   task add NAME PROFILE once|daily|weekdays|weekly TIME TITLE INSTRUCTION
   task list | task remove ID
   enroll NAME PROFILE                        used by setup
@@ -299,6 +301,23 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
         ["site", "remove", profile, host] => {
             space.choose(profile, "site", host, false)?;
             println!("Removed.");
+        }
+        ["folder", "add", profile, id] => {
+            confirm(&format!(
+                "Assistants of {profile} that may use files can then read what lies in folder {}.",
+                printable(id, false)
+            ))?;
+            space.choose(profile, "folder", id, true)?;
+            println!("Added.");
+        }
+        ["folder", "remove", profile, id] => {
+            space.choose(profile, "folder", id, false)?;
+            println!("Removed.");
+        }
+        ["folder", "list", profile] => {
+            for id in space.choices(profile, "folder")? {
+                println!("{id}");
+            }
         }
         ["site", "list", profile] => {
             for host in space.choices(profile, "site")? {
