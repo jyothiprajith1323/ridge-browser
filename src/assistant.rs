@@ -139,7 +139,13 @@ impl std::fmt::Display for Refusal {
 impl std::error::Error for Refusal {}
 /// Details of a database error can hold paths or values, so they are dropped.
 impl From<rusqlite::Error> for Refusal {
-    fn from(_: rusqlite::Error) -> Self {
+    fn from(error: rusqlite::Error) -> Self {
+        // In test builds the bare number is shown, so that a rare failure can be explained.
+        #[cfg(debug_assertions)]
+        if let Some(e) = error.sqlite_error() {
+            eprintln!("storage error {}", e.extended_code);
+        }
+        let _ = error;
         Self::Unavailable
     }
 }
@@ -390,6 +396,13 @@ pub struct Workspace {
     clock: Clock,
 }
 
+/// Waits for another session's write. SQLite's own wait asks ten times a second and is not fair, so
+/// one session could lose to busy ones for many seconds. This asks more often, for 20 seconds or more.
+fn wait(tries: i32) -> bool {
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    tries < 2000
+}
+
 fn private(folder: &Path) -> Outcome<()> {
     let info = folder
         .symlink_metadata()
@@ -487,7 +500,7 @@ impl Workspace {
         let mut db = connect(&path).map_err(|_| Refusal::Unavailable)?;
         // Several sessions may write at once, and each write waits for the disk. Emptying the journal
         // is quicker on Windows than deleting it, and no other program can hold it open meanwhile.
-        db.busy_timeout(std::time::Duration::from_secs(8))?;
+        db.busy_handler(Some(wait))?;
         db.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=TRUNCATE;")?;
         let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
         let status: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
