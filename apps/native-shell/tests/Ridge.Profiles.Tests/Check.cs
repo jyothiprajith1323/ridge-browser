@@ -26,7 +26,21 @@ internal static class Check
     {
         var folder = Directory.CreateTempSubdirectory("ridge-profiles-test-").FullName;
         try { body(folder); }
-        finally { Directory.Delete(folder, recursive: true); }
+        finally
+        {
+            Unlink(folder);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    /// <summary>A recursive delete fails on a Windows junction, so links go first, one by one.</summary>
+    private static void Unlink(string folder)
+    {
+        foreach (var entry in Directory.GetDirectories(folder))
+        {
+            if ((File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0) Directory.Delete(entry);
+            else Unlink(entry);
+        }
     }
 
     public static ProfileStore Store(string folder) => new(Path.Combine(folder, "profiles"), _ => true);

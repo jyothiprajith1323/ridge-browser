@@ -7,6 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
+import { sorted } from "./register.ts";
 
 const program = join(import.meta.dirname, "register.ts");
 const posix = { skip: process.platform === "win32" }; // the stand-ins are scripts, which Windows cannot start directly
@@ -99,6 +100,13 @@ test("a failed update keeps the earlier registration", posix, (t) => {
   assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), JSON.parse(before));
 });
 
+test("key order is not a change, and a value or list order is", () => {
+  const text = (v: unknown) => JSON.stringify(sorted(v));
+  assert.equal(text({ a: { x: "1", y: "2" }, b: [1, 2] }), text({ b: [1, 2], a: { y: "2", x: "1" } }));
+  for (const other of [{ a: { x: "1", y: "3" }, b: [1, 2] }, { a: { x: "1", y: "2" }, b: [2, 1] }, { a: { x: "1" }, b: [1, 2] }])
+    assert.notEqual(text({ a: { x: "1", y: "2" }, b: [1, 2] }), text(other));
+});
+
 test("nothing secret is printed", posix, (t) => {
   const { call, server, config } = setup(t);
   writeFileSync(config, seed);
@@ -157,7 +165,7 @@ for (const name of ["claude", "codex"] as const) {
   test(`the installed ${name} accepts, connects and lets go`, real, (t) => {
     const { base, call, server, config } = setup(t, process.env.RIDGE_BINARY);
     const toml = join(base, "codex", "config.toml");
-    const before = '# a comment to keep\nmodel = "x"\n\n[mcp_servers.other]\ncommand = "other"\n\n[mcp_servers.other.env]\nTOKEN = "token-canary"\n';
+    const before = '# a comment to keep\nmodel = "x"\n\n[mcp_servers.other]\ncommand = "other"\n\n[mcp_servers.other.env]\nTOKEN = "token-canary"\nA = "1"\nB = "2"\nC = "3"\nD = "4"\nE = "5"\n';
     if (name === "claude") writeFileSync(config, seed); else writeFileSync(toml, before);
     const step = (args: string[], expected: RegExp) => { const out = call(args); assert.match(out.stdout, expected, out.stderr); assert.ok(!out.stdout.includes("canary")); t.diagnostic(out.stdout.split("\n")[0]); };
     step(["install", name, "--binary", server], /^Registered\./);

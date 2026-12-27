@@ -71,7 +71,11 @@ const ours = (e: Entry) => {
   const folder = basename(dirname(e.command));
   return /^[0-9a-f]{16}$/.test(folder) && e.command === place16(folder) && e.args.join() === "mcp";
 };
-const others = (all: Map<string, unknown>) => digest(JSON.stringify([...all].filter(([n]) => n !== NAME).sort(([a], [b]) => (a < b ? -1 : 1))));
+/** Codex prints the same settings with their keys in a different order from one call to the next. */
+export const sorted = (value: unknown): unknown => Array.isArray(value) ? value.map(sorted)
+  : value !== null && typeof value === "object"
+    ? Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)]) : value;
+const others = (all: Map<string, unknown>) => digest(JSON.stringify(sorted(Object.fromEntries([...all].filter(([n]) => n !== NAME)))));
 
 /** What a person would miss besides servers: for Claude Code the settings file, which holds hooks, and the account. */
 function rest(name: Client): string {
@@ -87,7 +91,7 @@ function rest(name: Client): string {
   let mine = false;
   return digest(text.split("\n").filter((line) => {
     if (/^\s*\[/.test(line)) mine = /^\s*\[mcp_servers\.ridge[\].]/.test(line);
-    return !mine && line.trim() !== "";
+    return line.trim() !== "" && (!mine || /^\s*#/.test(line)); // a comment there belongs to what follows
   }).join("\n"));
 }
 
@@ -224,7 +228,7 @@ export async function verify(name: Client): Promise<string> {
           let reply: any;
           try { reply = JSON.parse(text.slice(0, at)); } catch { reply = {}; }
           text = text.slice(at + 1);
-          if (reply.id === 1) { say({ method: "initialized" }); say({ id: 2, method: "mcpServerStatus/list", params: { detail: "toolsAndAuthOnly" } }); }
+          if (reply.id === 1) { say({ method: "initialized" }); say({ id: 2, method: "mcpServerStatus/list", params: { serverName: NAME, detail: "toolsAndAuthOnly" } }); }
           if (reply.id !== 2) continue;
           const mine = (reply.result?.data ?? []).find((s: any) => s.name === NAME);
           const names = Object.values(mine?.tools ?? {}).map((t: any) => t.name).sort().join();
