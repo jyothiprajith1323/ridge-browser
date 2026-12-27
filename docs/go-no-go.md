@@ -14,7 +14,7 @@ Draft, 28 December 2026, 04:45. To be finished after the repeat of the second li
 
 - The new chrome drives the real engine. [Run 17](live-results/2026-12-28-run17/README.md) (`4206869`): 67 event checks passed, 0 failed, 0 not run. The 48 checks of the old window are among them.
 - That run as a whole ended with exit 1. One failure was a fault in the script, now fixed. The other was one close of five that took more than 20 seconds.
-- The assistant workspace (#15) was reviewed twice by a separate AI reviewer that had not written it, not by a person. Its three blocking findings were fixed. The merged code passed all nine GitHub checks (`f38b55c`).
+- The assistant workspace (#15) was reviewed twice by a separate AI reviewer that had not written it, not by a person. Its three blocking findings were fixed. The merged code passed all nine GitHub checks (`f38b55c`). One fault found later is still in it: under load one program can be told "unavailable" ([technical debt](TECHNICAL_DEBT.md), item 34).
 
 ## Missing for 0.11
 
