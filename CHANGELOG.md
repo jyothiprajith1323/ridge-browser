@@ -21,6 +21,10 @@ Developer previews only; nothing here is a release. Each version's details are i
 - MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
 - Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.
 
+### Requests and approval
+
+- An assistant can ask the owner to let one draft go. The owner reads it in a terminal and types a code; it holds for one use and ten minutes. The only destination, `practice`, goes nowhere. Workspaces of the first version are upgraded when opened.
+
 ### Assistant workspace
 
 - `ridge mcp --workspace`: drafts that are kept and can be edited, tasks set by the owner, and built-in help. Plain `ridge mcp` is unchanged.

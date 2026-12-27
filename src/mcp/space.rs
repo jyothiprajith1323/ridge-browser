@@ -1,6 +1,6 @@
 //! The tools of `ridge mcp --workspace`. The store decides; this only reads arguments and answers.
 use super::{failure, invalid};
-use ridge_policy::assistant::{Draft, Edit, Group, Outcome, Refusal, Session, Task};
+use ridge_policy::assistant::{Draft, Edit, Group, Outcome, Refusal, Request, Session, Task};
 use serde_json::{json, Map, Value};
 
 pub const INSTRUCTIONS: &str = "Ridge workspace on this computer. Use it to keep drafts (notes, \
@@ -77,6 +77,14 @@ pub fn tools(session: &Session) -> Value {
             json!({"name":"task.done","annotations":write,"description":"Finish a due task as done or skipped. A repeating task then waits for its next time.","inputSchema":object(&["id","outcome"], json!({"id":id,"outcome":{"type":"string","enum":["done","skipped"]}}))}),
         ]);
     }
+    if allowed.contains(&Group::Requests) {
+        let places = json!({"type":"string","enum":ridge_policy::assistant::DESTINATIONS});
+        tools.extend([
+            json!({"name":"request.create","annotations":write,"description":"Ask the owner to let one revision of your draft go to a destination. This sends nothing: the owner reads it and decides. 'practice' goes nowhere.","inputSchema":object(&["draft","revision","destination"], json!({"draft":id,"revision":id,"destination":places}))}),
+            json!({"name":"request.list","annotations":read,"description":"List your requests and what became of them.","inputSchema":object(&[], json!({}))}),
+            json!({"name":"request.cancel","annotations":drop,"description":"Take back a request that has not been used.","inputSchema":object(&["id"], json!({"id":id}))}),
+        ]);
+    }
     json!({ "tools": tools })
 }
 
@@ -90,6 +98,10 @@ fn whole(d: &Draft) -> Value {
 }
 fn task(t: &Task) -> Value {
     json!({"id":t.id,"title":t.title,"instruction":t.instruction,"repeats":t.repeats,"due_local":t.due})
+}
+
+fn request(r: &Request) -> Value {
+    json!({"id":r.id,"draft":r.draft,"revision":r.revision,"destination":r.destination,"state":r.state,"since_unix":r.since})
 }
 
 /// The arguments of a known tool, or nothing if one is missing, extra or of the wrong type.
@@ -169,6 +181,20 @@ fn run(s: &mut Session, name: &str, args: &Args) -> Option<Outcome<Value>> {
             args.only(&["id", "outcome"])?;
             s.done(args.number("id")?, args.text("outcome")?)
                 .map(|next| json!({ "next_local": next }))
+        }
+        "request.create" => {
+            args.only(&["draft", "revision", "destination"])?;
+            let (draft, revision) = (args.number("draft")?, args.number("revision")?);
+            s.request(draft, revision, args.text("destination")?)
+                .map(|r| request(&r))
+        }
+        "request.list" => {
+            args.only(&[])?;
+            s.requests().map(|all| all.iter().map(request).collect())
+        }
+        "request.cancel" => {
+            args.only(&["id"])?;
+            s.withdraw(args.number("id")?).map(|()| json!("cancelled"))
         }
         _ => return None,
     })

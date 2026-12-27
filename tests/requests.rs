@@ -1,0 +1,318 @@
+//! Requests and approvals as a library, with a clock that the test sets.
+use ridge_policy::assistant::*;
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+const ME: (&str, &str) = ("claude-code", "personal");
+const MARK: &str = "canary-93be";
+thread_local!(static TIME: Cell<i64> = const { Cell::new(1_798_000_000) });
+fn clock() -> i64 {
+    TIME.get()
+}
+fn pass(seconds: i64) {
+    TIME.set(TIME.get() + seconds)
+}
+
+struct Place(PathBuf);
+impl Place {
+    fn empty() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        Self(std::env::temp_dir().join(format!("ridge-requests-{}-{n}", std::process::id())))
+    }
+    fn new() -> Self {
+        let place = Self::empty();
+        Workspace::create(&place.folder()).unwrap();
+        let mut owner = place.owner();
+        owner.enroll(ME.0, ME.1).unwrap();
+        owner.allow(ME.0, ME.1, Group::Requests, true).unwrap();
+        place
+    }
+    fn folder(&self) -> PathBuf {
+        self.0.join("w")
+    }
+    fn file(&self) -> PathBuf {
+        self.folder().join("assistant.db")
+    }
+    fn owner(&self) -> Workspace {
+        Workspace::open_at(&self.folder(), clock).unwrap()
+    }
+    fn session(&self) -> Session {
+        self.owner().session(ME.0, ME.1).unwrap()
+    }
+    /// A new draft and a request for it.
+    fn ask(&self) -> Request {
+        let mut s = self.session();
+        let id = s.create("post", MARK, MARK).unwrap().id;
+        s.request(id, 1, "practice").unwrap()
+    }
+    fn approved(&self) -> i64 {
+        let r = self.ask();
+        self.owner().approve(r.id, &r.digest).unwrap();
+        r.id
+    }
+    fn state(&self, id: i64) -> String {
+        self.owner().request(id).unwrap().state
+    }
+    fn holds(&self, text: &str) -> bool {
+        let data = std::fs::read(self.file()).unwrap();
+        data.windows(text.len()).any(|w| w == text.as_bytes())
+    }
+}
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn an_approved_request_goes_once() {
+    let place = Place::new();
+    let mut s = place.session();
+    let draft = s.create("post", "News", "The first text").unwrap().id;
+    assert_eq!(s.request(draft, 2, "practice"), Err(Refusal::Changed));
+    assert_eq!(s.request(draft, 1, "linkedin"), Err(Refusal::Invalid));
+    let asked = s.request(draft, 1, "practice").unwrap();
+    // What the owner is shown stays as it was asked for.
+    let edit = Edit {
+        text: Some("Another text"),
+        ..Edit::default()
+    };
+    s.update(draft, 1, edit).unwrap();
+    let mut owner = place.owner();
+    let shown = owner.request(asked.id).unwrap();
+    assert_eq!(shown, asked);
+    assert_eq!(shown.text, "The first text");
+    assert_eq!(owner.claim(asked.id), Err(Refusal::Changed), "no yes yet");
+    assert_eq!(owner.approve(asked.id, &[0; 32]), Err(Refusal::Changed));
+    owner.approve(asked.id, &shown.digest).unwrap();
+    assert_eq!(owner.claim(asked.id).unwrap().text, "The first text");
+    assert_eq!(owner.claim(asked.id), Err(Refusal::Changed), "only once");
+    assert_eq!(owner.finish(asked.id, "perhaps"), Err(Refusal::Invalid));
+    owner.finish(asked.id, "sent").unwrap();
+    assert_eq!(owner.finish(asked.id, "failed"), Err(Refusal::Changed));
+    let after = s.requests().unwrap().pop().unwrap();
+    assert_eq!((after.state.as_str(), after.text.as_str()), ("sent", ""));
+    assert_eq!(after.digest, asked.digest);
+    assert!(!place.holds("The first text"));
+    let rows = format!("{:?}", owner.history(None, 100).unwrap());
+    assert!(rows.contains("request.approve") && !rows.contains("News"));
+}
+
+#[test]
+fn an_approval_ends_with_time_switch_and_permission() {
+    let place = Place::new();
+    let id = place.approved();
+    pass(599);
+    assert_eq!(place.state(id), "approved");
+    pass(1);
+    assert_eq!(place.owner().claim(id), Err(Refusal::Changed));
+    assert_eq!(place.state(id), "expired");
+    for stop in 0..3 {
+        let (id, waiting) = (place.approved(), place.ask());
+        let mut owner = place.owner();
+        match stop {
+            0 => owner.switch(None, true).unwrap(),
+            1 => owner.switch(Some(ME.0), true).unwrap(),
+            _ => owner.allow(ME.0, ME.1, Group::Requests, false).unwrap(),
+        }
+        assert_eq!(place.state(id), "expired", "{stop}");
+        let no = owner.approve(waiting.id, &waiting.digest).unwrap_err();
+        assert!([Refusal::Off, Refusal::NotAllowed].contains(&no));
+        owner.switch(None, false).unwrap();
+        owner.switch(Some(ME.0), false).unwrap();
+        owner.allow(ME.0, ME.1, Group::Requests, true).unwrap();
+        assert_eq!(owner.claim(id), Err(Refusal::Changed), "not alive again");
+    }
+    // A clock that was set back does not make an approval last longer.
+    let id = place.approved();
+    pass(-3600);
+    assert_eq!(place.state(id), "expired");
+    let waiting = place.ask().id;
+    pass(7 * 86_400);
+    assert_eq!(place.state(waiting), "expired");
+}
+
+#[test]
+fn a_claim_without_a_report_is_doubtful_and_never_repeated() {
+    let place = Place::new();
+    let id = place.approved();
+    place.owner().claim(id).unwrap(); // and the program ends here
+    pass(300);
+    let mut owner = place.owner();
+    let r = owner.request(id).unwrap();
+    // The text stays, so that the owner can compare.
+    assert_eq!((r.state.as_str(), r.text.as_str()), ("unknown", MARK));
+    assert_eq!(owner.claim(id), Err(Refusal::Changed));
+    assert_eq!(owner.finish(id, "sent"), Err(Refusal::Changed), "too late");
+    assert_eq!(owner.refuse(id), Err(Refusal::Changed));
+    owner.settle(id, "failed").unwrap();
+    let r = owner.request(id).unwrap();
+    assert_eq!((r.state.as_str(), r.text.as_str()), ("failed", ""));
+    let id = place.approved();
+    assert_eq!(owner.settle(id, "sent"), Err(Refusal::Changed));
+}
+
+#[test]
+fn two_programs_cannot_take_the_same_approval() {
+    let place = Place::new();
+    for _ in 0..5 {
+        let id = place.approved();
+        let folder = place.folder();
+        let taken = std::thread::scope(|scope| {
+            let all: Vec<_> = (0..4)
+                .map(|_| {
+                    let folder = &folder;
+                    scope.spawn(move || {
+                        let mut owner = Workspace::open_at(folder, clock).unwrap();
+                        match owner.claim(id) {
+                            Ok(_) => 1,
+                            Err(Refusal::Changed) => 0,
+                            Err(other) => panic!("{other:?}"),
+                        }
+                    })
+                })
+                .collect();
+            all.into_iter().map(|t| t.join().unwrap()).sum::<i32>()
+        });
+        assert_eq!(taken, 1);
+    }
+}
+
+#[test]
+fn requests_are_off_at_first_bounded_and_private() {
+    let place = Place::new();
+    let mut owner = place.owner();
+    owner.enroll("codex", "personal").unwrap();
+    let mut codex = place.owner().session("codex", "personal").unwrap();
+    let theirs = codex.create("note", "", "x").unwrap().id;
+    assert_eq!(
+        codex.request(theirs, 1, "practice"),
+        Err(Refusal::NotAllowed)
+    );
+    owner
+        .allow("codex", "personal", Group::Requests, true)
+        .unwrap();
+    let mine = place.ask();
+    assert!(codex.requests().unwrap().is_empty());
+    assert_eq!(codex.withdraw(mine.id), Err(Refusal::NotFound));
+    assert_eq!(
+        codex.request(mine.draft, 1, "practice"),
+        Err(Refusal::NotFound)
+    );
+    let mut s = place.session();
+    assert_eq!(s.request(mine.draft, 1, "practice"), Err(Refusal::Already));
+    s.withdraw(mine.id).unwrap();
+    assert_eq!(s.withdraw(mine.id), Err(Refusal::Changed));
+    let late = owner.approve(mine.id, &mine.digest);
+    assert_eq!(late, Err(Refusal::Changed), "taken back");
+    owner.limit(ME.0, ME.1, "requests", 22).unwrap();
+    let first = place.ask().id;
+    for _ in 1..20 {
+        place.ask();
+    }
+    let id = s.create("note", "", "x").unwrap().id;
+    assert_eq!(s.request(id, 1, "practice"), Err(Refusal::Full));
+    owner.refuse(first).unwrap();
+    s.request(id, 1, "practice").unwrap();
+    s.withdraw(first + 1).unwrap();
+    let id = s.create("note", "", "x").unwrap().id;
+    assert_eq!(s.request(id, 1, "practice"), Err(Refusal::Limit));
+}
+
+#[test]
+fn delete_all_leaves_no_text_in_requests() {
+    let place = Place::new();
+    let (waiting, approved, doubtful) = (place.ask().id, place.approved(), place.approved());
+    let mut owner = place.owner();
+    owner.claim(doubtful).unwrap();
+    owner.finish(doubtful, "unknown").unwrap();
+    assert!(place.holds(MARK));
+    assert_eq!(owner.delete(None), Ok(3));
+    assert!(!place.holds(MARK));
+    assert_eq!(place.state(waiting), "refused");
+    assert_eq!(place.state(approved), "refused");
+    assert_eq!(place.state(doubtful), "unknown", "still to be settled");
+}
+
+#[test]
+fn a_request_changed_in_the_file_is_not_let_go() {
+    let place = Place::new();
+    let db = rusqlite::Connection::open(place.file()).unwrap();
+    let change = |id: i64| {
+        let sql = "UPDATE request SET text = 'something else' WHERE id = ?1";
+        assert_eq!(db.execute(sql, [id]).unwrap(), 1);
+    };
+    let asked = place.ask();
+    change(asked.id);
+    let mut owner = place.owner();
+    let refused = owner.approve(asked.id, &asked.digest);
+    assert_eq!(refused, Err(Refusal::Changed));
+    let approved = place.approved();
+    change(approved);
+    assert_eq!(owner.claim(approved), Err(Refusal::Changed));
+}
+
+#[test]
+fn the_review_shows_what_is_hidden() {
+    let text = "Hi\u{200b} there\u{202e}\nTo: \u{1b}[2Jyou\u{a0}\u{e0041}";
+    assert_eq!(
+        for_review(text),
+        "| Hi<U+200B> there<U+202E>\n| To: <U+001B>[2Jyou<U+00A0><U+E0041>\n"
+    );
+    assert_eq!(for_review("నమస్తే é 漢"), "| నమస్తే é 漢\n");
+}
+
+#[test]
+fn a_workspace_of_the_first_version_is_upgraded() {
+    let place = Place::empty();
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(place.folder()).unwrap();
+    let old = |extra: &str| {
+        let _ = std::fs::remove_file(place.file());
+        let db = rusqlite::Connection::open(place.file()).unwrap();
+        db.execute_batch(include_str!("../src/sql/assistant_v1.sql"))
+            .unwrap();
+        db.execute_batch(
+            "INSERT INTO client(name, profile, off, tasks, pages, max_calls)
+                 VALUES ('claude-code', 'personal', 0, 0, 1, 7),
+                        ('codex', 'company', 1, 1, 0, 1000);
+             INSERT INTO usage(name, profile, day, calls, drafts)
+                 VALUES ('claude-code', 'personal', 20810, 5, 2);
+             INSERT INTO draft(name, profile, kind, title, text, updated)
+                 VALUES ('claude-code', 'personal', 'post', 'T', 'kept', 1),
+                        ('claude-code', 'personal', 'note', '', 'gone', 1);
+             DELETE FROM draft WHERE id = 2;
+             INSERT INTO task(name, profile, title, instruction, repeats, due)
+                 VALUES ('codex', 'company', 'T', 'Do it', 'daily', '2027-01-01 09:00');
+             INSERT INTO history(created, who, name, profile, action, outcome)
+                 VALUES (1798000000, 'owner', 'codex', 'company', 'enroll', 'ok');
+             PRAGMA application_id = 1380533313;
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        db.execute_batch(extra).unwrap();
+    };
+    old("");
+    let space = place.owner();
+    let all = space.clients().unwrap();
+    assert_eq!(all[0].allowed, [Group::Drafts, Group::Pages]);
+    assert_eq!(all[1].allowed, [Group::Drafts, Group::Tasks]);
+    assert!(!all[0].off && all[1].off);
+    assert_eq!(all[0].count("calls"), Ok((5, 7)));
+    assert_eq!(space.drafts().unwrap()[0].text, "kept");
+    assert_eq!(space.tasks().unwrap()[0].instruction, "Do it");
+    assert_eq!(space.history(None, 10).unwrap().len(), 1);
+    let next = place.session().create("note", "", "x").unwrap();
+    assert_eq!(next.id, 3, "a deleted number is not used again");
+    drop(space);
+    // One that is not quite the first version is left alone.
+    old("CREATE TABLE extra(x);");
+    let before = std::fs::read(place.file()).unwrap();
+    assert!(Workspace::open(&place.folder()).is_err());
+    assert!(before == std::fs::read(place.file()).unwrap());
+}

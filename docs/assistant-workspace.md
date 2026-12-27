@@ -30,15 +30,31 @@ ridge assistant deny claude-code personal tasks
 ridge assistant limit claude-code personal calls 200
 ridge assistant task add claude-code personal weekdays 09:00 "Update" "Draft a short update"
 ridge assistant task list                   task remove 2
+ridge assistant requests                    review 4, refuse 4, send 4, settle 4 sent
 ```
 
 `off` works at once, also for open sessions. `on`, `allow`, a higher limit, a new task and `delete all` ask you to type `yes` in a terminal.
+
+## Approving a text
+
+This is off until you run `ridge assistant allow NAME PROFILE requests`. An assistant can then ask you to let one draft go.
+
+1. `requests` lists what waits.
+2. `review ID` shows all of it, with hidden characters as codes, and asks you to type six characters. That approves exactly this text, for ten minutes and one use.
+3. `send ID` lets it go. `refuse ID` ends it, and `off` ends every approval.
+
+**For now the only destination is `practice`, which goes nowhere.** It lets you try the steps.
+
+If a program stops in the middle of sending, the request becomes `unknown` and is not sent again. Look at the destination yourself, then run `settle ID sent` or `settle ID failed`.
+
+The code protects against mistakes and against an assistant that has only these tools. An assistant that can run commands as you could type the code itself. Real destinations have to wait until approval runs as another system user or on a second device ([decision](approval-decision.md)).
 
 ## What is stored, and who can read it
 
 | What | Where | For how long |
 |---|---|---|
 | Drafts and tasks, **as plain text** | `~/.local/share/ridge/assistant/assistant.db`, or `%LOCALAPPDATA%\Ridge\assistant\` on Windows | Until you or the assistant deletes them |
+| The copy of a text in an open request, **as plain text** | The same file | Until the request ends. A digest of it stays for 90 days |
 | History: time, assistant, tool, result, number. No text, title or address | The same file | 90 days, at most 10,000 rows |
 
 Any program that runs as you can read the file, and so can an administrator. `ridge assistant delete ID` or `delete all` removes drafts and overwrites the space in the file; copies in your backups remain. To remove everything, run setup with `--remove` and delete the `assistant` folder. Never put a password or a code in a draft.
@@ -50,6 +66,7 @@ Any program that runs as you can read the file, and so can an administrator. `ri
 | Calls a day, for each assistant and profile | 1,000 |
 | New drafts a day | 100 |
 | Page checks a day | 100 |
+| Requests a day, and open at once | 20 each |
 | Drafts held | 200, each up to 16,384 bytes |
 | Tasks | 100 |
 
@@ -61,6 +78,6 @@ A day is a UTC day. Task times are local.
 
 ## What this does not do
 
-- It sends, posts and approves nothing, and starts nothing by itself. A task waits until a session asks for it.
+- It sends and posts nothing, and starts nothing by itself. No tool of an assistant approves. A task waits until a session asks for it.
 - It is no wall against an assistant that can run commands as you. Such a program can run `ridge assistant` or read the file. The typed confirmation stops accidents, and the history shows each change made through the command. A real wall needs a separate system account.
 - It cannot stop a model from believing a hostile text. It can only make sure that the text itself changes nothing.

@@ -1,5 +1,5 @@
 //! `ridge assistant`: what the owner types. Assistants have no tool for any of it.
-use ridge_policy::assistant::{printable, Group, Outcome, Refusal, Workspace};
+use ridge_policy::assistant::{for_review, printable, Group, Outcome, Refusal, Workspace};
 use std::io::{self, IsTerminal, Write};
 use std::path::PathBuf;
 
@@ -8,8 +8,10 @@ const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMA
   drafts | show ID | delete ID | delete all
   history [NAME]
   off [NAME] | on [NAME]
-  allow | deny NAME PROFILE drafts|tasks|pages
-  limit NAME PROFILE calls|drafts|pages NUMBER
+  requests | review ID | refuse ID | send ID
+  settle ID sent|failed                      after you have looked at the destination
+  allow | deny NAME PROFILE drafts|tasks|pages|requests
+  limit NAME PROFILE calls|drafts|pages|requests NUMBER
   task add NAME PROFILE once|daily|weekdays|weekly TIME TITLE INSTRUCTION
   task list | task remove ID
   enroll NAME PROFILE                        used by setup
@@ -34,20 +36,68 @@ fn folder() -> Option<PathBuf> {
 
 /// Stops a mistake, and a program that has no terminal. It does not stop a determined one.
 fn confirm(what: &str) -> Result<(), String> {
-    if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
-        return Err("This needs your confirmation in a terminal. Nothing was changed.".into());
+    terminal()?;
+    typed(&format!("{what}\nType yes to go on: "), "yes")
+}
+fn terminal() -> Result<(), String> {
+    if io::stdin().is_terminal() && io::stderr().is_terminal() {
+        return Ok(());
     }
-    eprint!("{what}\nType yes to go on: ");
+    Err("This needs your confirmation in a terminal. Nothing was changed.".into())
+}
+fn typed(question: &str, expected: &str) -> Result<(), String> {
+    eprint!("{question}");
     let _ = io::stderr().flush();
     let mut answer = String::new();
     io::stdin()
         .read_line(&mut answer)
         .map_err(|e| e.to_string())?;
-    if answer.trim() == "yes" {
+    if answer.trim() == expected {
         Ok(())
     } else {
         Err("Nothing was changed.".into())
     }
+}
+/// Six characters without look-alikes, new for each question.
+fn code() -> Result<String, String> {
+    const SIGNS: &[u8; 32] = b"abcdefghijkmnpqrstuvwxyz23456789";
+    let mut bytes = [0; 6];
+    getrandom::fill(&mut bytes).map_err(|_| "No random numbers.".to_owned())?;
+    Ok(bytes
+        .iter()
+        .map(|b| char::from(SIGNS[usize::from(b % 32)]))
+        .collect())
+}
+
+/// Shows the whole request and approves it if the owner types the code.
+fn review(space: &mut Workspace, id: i64) -> Result<(), Box<dyn std::error::Error>> {
+    let r = space.request(id)?;
+    if r.state != "waiting" {
+        return Err(Refusal::Changed.into());
+    }
+    terminal()?;
+    eprintln!(
+        "Request {} by {} / {}: draft {}, revision {}\nTo:    {}\nKind:  {}\nTitle:",
+        r.id, r.name, r.profile, r.draft, r.revision, r.destination, r.kind
+    );
+    eprint!("{}Text:\n{}", for_review(&r.title), for_review(&r.text));
+    let other = r.text.chars().filter(|c| !c.is_ascii()).count();
+    eprintln!(
+        "\n{} lines, {} characters, {other} outside plain English letters and signs.",
+        r.text.split('\n').count(),
+        r.text.chars().count()
+    );
+    if r.destination == "practice" {
+        eprintln!("This is practice: nothing leaves this computer.");
+    }
+    let code = code()?;
+    typed(
+        &format!("Read all of it. To approve exactly this, type {code}: "),
+        &code,
+    )?;
+    space.approve(id, &r.digest)?;
+    println!("Approved for ten minutes. To let it go: ridge assistant send {id}");
+    Ok(())
 }
 
 fn number(word: &str) -> Outcome<i64> {
@@ -61,7 +111,7 @@ fn yes_no(yes: bool) -> &'static str {
     }
 }
 
-fn status(space: &Workspace) -> Outcome<()> {
+fn status(space: &mut Workspace) -> Outcome<()> {
     println!("Assistants: {}", if space.is_off()? { "OFF" } else { "on" });
     let all = space.clients()?;
     if all.is_empty() {
@@ -75,17 +125,23 @@ fn status(space: &Workspace) -> Outcome<()> {
             if c.off { "  OFF" } else { "" }
         );
         println!(
-            "  allowed   drafts {}, tasks {}, pages {}",
-            yes_no(c.drafts),
-            yes_no(c.tasks),
-            yes_no(c.pages)
+            "  allowed   {}",
+            Group::ALL
+                .map(|g| format!("{} {}", g.word(), yes_no(c.allowed.contains(&g))))
+                .join(", ")
         );
-        println!(
-            "  today     calls {}/{}, new drafts {}/{}, page checks {}/{}",
-            c.calls.0, c.calls.1, c.new_drafts.0, c.new_drafts.1, c.page_checks.0, c.page_checks.1
-        );
+        let today = c
+            .today
+            .iter()
+            .map(|(w, used, most)| format!("{w} {used}/{most}"));
+        println!("  today     {}", today.collect::<Vec<_>>().join(", "));
     }
-    println!("\nTasks due: {}", space.tasks_due()?);
+    let waiting = space.requests()?;
+    let waiting = waiting.iter().filter(|r| r.state == "waiting").count();
+    println!(
+        "\nTasks due: {}. Requests waiting: {waiting}.",
+        space.tasks_due()?
+    );
     Ok(())
 }
 
@@ -115,7 +171,7 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
             println!("\n{}", printable(&d.text, true));
         }
         ["delete", "all"] => {
-            confirm("This deletes every draft of every assistant.")?;
+            confirm("This deletes every draft of every assistant, and ends every open request.")?;
             println!("Deleted {}.", space.delete(None)?);
         }
         ["delete", id] => println!("Deleted {}.", space.delete(Some(number(id)?))?),
@@ -137,6 +193,37 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
             space.switch(args.get(1).copied(), false)?;
             println!("On.");
         }
+        ["requests"] => {
+            for r in space.requests()? {
+                let label: String = for_review(&r.title).chars().skip(2).take(60).collect();
+                println!(
+                    "{:>5}  {:<9}  {:<9}  {} / {}  {}",
+                    r.id,
+                    r.state,
+                    r.destination,
+                    r.name,
+                    r.profile,
+                    label.trim_end()
+                );
+            }
+        }
+        ["review", id] => review(space, number(id)?)?,
+        ["refuse", id] => {
+            space.refuse(number(id)?)?;
+            println!("Refused.");
+        }
+        ["send", id] => {
+            let id = number(id)?;
+            // Only an approved request can be claimed, and only once.
+            space.claim(id)?;
+            // `practice` is the only destination, and it writes nowhere.
+            space.finish(id, "sent")?;
+            println!("Practice: request {id} went nowhere, as intended.");
+        }
+        ["settle", id, outcome] => {
+            space.settle(number(id)?, outcome)?;
+            println!("Recorded.");
+        }
         ["allow", name, profile, group] => {
             let group = Group::parse(group)?;
             confirm(&format!(
@@ -157,12 +244,7 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
                 .into_iter()
                 .find(|c| c.name == *name && c.profile == *profile)
                 .ok_or(Refusal::NotFound)?;
-            let now = match *what {
-                "calls" => now.calls.1,
-                "drafts" => now.new_drafts.1,
-                "pages" => now.page_checks.1,
-                _ => return Err(Refusal::Invalid.into()),
-            };
+            let now = now.count(what)?.1;
             if most > now {
                 confirm(&format!(
                     "This raises the daily limit from {now} to {most}."
