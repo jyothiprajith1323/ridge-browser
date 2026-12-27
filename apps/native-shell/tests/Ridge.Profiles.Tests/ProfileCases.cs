@@ -74,33 +74,6 @@ internal static class ProfileCases
             }
             store.Open(p.Id).Dispose();
         }));
-        yield return ("switching opens the next before closing the current", () => Scratch(folder =>
-        {
-            var store = Store(folder);
-            var a = store.Create("A", ProfileKind.Personal);
-            var b = store.Create("B", ProfileKind.Research);
-            var current = store.Open(a.Id);
-            var closed = 0;
-            var next = store.Switch(current, b.Id, () => { closed++; True(!current.Closed); });
-            Same(b.Id, next.Id);
-            Same(1, closed);
-            True(current.Closed);
-            True(ReferenceEquals(next, store.Switch(next, b.Id, () => closed++)));
-            Same(1, closed);
-            next.Dispose();
-        }));
-        yield return ("a failed switch keeps the current profile", () => Scratch(folder =>
-        {
-            var store = Store(folder);
-            var a = store.Create("A", ProfileKind.Personal);
-            var b = store.Create("B", ProfileKind.Research);
-            using var current = store.Open(a.Id);
-            using (store.Open(b.Id)) Refused(Problem.InUse, () => store.Switch(current, b.Id, () => throw new InvalidOperationException()));
-            try { store.Switch(current, b.Id, () => throw new TimeoutException()); True(false); } catch (TimeoutException) { }
-            True(!current.Closed);
-            Refused(Problem.InUse, () => store.Open(a.Id));
-            store.Open(b.Id).Dispose(); // the target was let go
-        }));
         yield return ("deletion needs the exact name", () => Scratch(folder =>
         {
             var store = Store(folder);

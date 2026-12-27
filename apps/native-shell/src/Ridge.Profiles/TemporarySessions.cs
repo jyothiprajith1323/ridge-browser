@@ -105,12 +105,19 @@ public sealed class TemporarySession : IDisposable
     public TemporaryKind Kind => owner.Kind;
     public Persistence Persistence => Persistence.Disposable;
     public string BrowserData { get; }
+    internal string Name => Path.GetFileName(folder);
 
+    /// <summary>Stop the engine first. Files it lets go of a moment later are tried again for a second.</summary>
     /// <returns>False when something is still using it; a later sweep tries again.</returns>
     public bool Close()
     {
         held.Dispose();
-        return owner.Remove(folder);
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            if (owner.Remove(folder)) return true;
+            Thread.Sleep(100);
+        }
+        return false;
     }
 
     public void Dispose() => Close();

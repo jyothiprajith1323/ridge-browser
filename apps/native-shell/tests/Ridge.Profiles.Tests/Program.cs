@@ -2,10 +2,13 @@
 // goes missing fails the run.
 using Ridge.Profiles.Tests;
 
-const int Expected = 43;
+// The crash case starts this program again and ends it part way.
+if (args is [ServiceCases.CrashWord, var root, var target]) return ServiceCases.CrashInSwitch(root, target);
+
+const int Expected = 63;
 var failed = 0;
 var ran = 0;
-foreach (var (name, body) in ProfileCases.All().Concat(MigrationCases.All()))
+foreach (var (name, body) in ProfileCases.All().Concat(MigrationCases.All()).Concat(ServiceCases.All()))
 {
     ran++;
     try { body(); Console.WriteLine($"PASS {name}"); }
