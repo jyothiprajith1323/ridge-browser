@@ -1,6 +1,6 @@
 # Ridge progress report
 
-27 December 2026, 19:35. Written by Session 1 (engine, Windows testing, speed, joining the work).
+27 December 2026, 19:32. Written by Session 1 (engine, Windows testing, speed, joining the work).
 
 ## In short
 
@@ -149,4 +149,4 @@ All are open drafts. GitHub's checks pass on the latest version of each.
 | `223729d` | Four-way speed test and the Rust window |
 | `447a4cf`, `3566ccd` | Joined Session 3's and Session 2's work (integration branch) |
 
-`3626b34` and this report are saved on this PC only. The rest is on GitHub.
+All of these commits and this report are on GitHub, in the branches `campaign/engine-s1` and `campaign/integration`.
