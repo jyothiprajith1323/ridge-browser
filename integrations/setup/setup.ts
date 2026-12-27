@@ -23,9 +23,9 @@ const windows = process.platform === "win32";
 const PROGRAM = windows ? "ridge.exe" : "ridge";
 /** What the page tools need, relative to the checkout. */
 const PAGE_FILES = ["integrations/package.json", "integrations/mcp.ts", "integrations/headless/headless.ts", "integrations/headless/site.ts", "integrations/experimental/ridge_browser_mcp.ts"];
-const PACK_FILES = [...PAGE_FILES, "integrations/register/register.ts", "integrations/setup/setup.ts"];
+const PACK_FILES = [...PAGE_FILES, "integrations/register/register.ts", "integrations/setup/setup.ts", "integrations/setup/upgrade.ts"];
 
-function found(): Client[] {
+export function found(): Client[] {
   return (["claude", "codex"] as const).filter((name) =>
     spawnSync(windows ? `${name}.exe` : name, ["--version"], { encoding: "utf8", timeout: 60_000, cwd: homedir() }).status === 0);
 }
@@ -42,7 +42,7 @@ function program(given: string): string {
 }
 
 /** One place that does not change with each build, for the owner's own commands. */
-function ownerCopy(ridge: string): string {
+export function ownerCopy(ridge: string): string {
   const target = join(home(), "bin", PROGRAM);
   const same = existsSync(target) && readFileSync(target).equals(readFileSync(ridge));
   if (!same) {
@@ -56,7 +56,7 @@ function ownerCopy(ridge: string): string {
 }
 
 /** Copies the page tools under a name made from their content, so a running session keeps its own. */
-function pageTools(): string {
+export function pageTools(): string {
   const hash = createHash("sha256");
   for (const file of PAGE_FILES) hash.update(readFileSync(join(ROOT, file)));
   const script = pageScript(hash.digest("hex").slice(0, 16));

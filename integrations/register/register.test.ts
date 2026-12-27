@@ -19,6 +19,7 @@ const space = process.argv.includes("--workspace");
 const tools = space ? ["help.list", "help.read", ...process.env.FAKE_EXTRA ? ["shell.run"] : []] : (process.env.FAKE_TOOLS ?? "draft.cancel,draft.create,draft.list,guide.read").split(",");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
+  if (m.method === "server/discover") return console.log(JSON.stringify(process.env.FAKE_OLD ? { id: 1, error: {} } : { id: 1, result: { supportedVersions: ["2026-07-28"] } }));
   if (m.id === 1) console.log(JSON.stringify({ id: 1, result: { serverInfo: { name: space ? "ridge-workspace" : "ridge-fixture" } } }));
   if (m.id === 2) console.log(JSON.stringify({ id: 2, result: { tools: tools.map((name) => ({ name })) } }));
 });
@@ -189,6 +190,63 @@ test("setup registers what it finds, repeats without a change, and removes only 
   assert.equal(out.status, 0, out.stdout + out.stderr);
 });
 
+const upgradeProgram = join(import.meta.dirname, "../setup/upgrade.ts");
+test("an upgrade keeps what an entry is, can be repeated, and can be taken back", posix, (t) => {
+  const { base, call, server, config } = setup(t);
+  const run = (args: string[], env = {}) => spawnSync(process.execPath, [upgradeProgram, ...args], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), ...env } });
+  const read = () => JSON.parse(readFileSync(config, "utf8"));
+  writeFileSync(config, seed);
+  assert.match(run(["--binary", server]).stderr, /nothing to upgrade/);
+  call(["install", "claude", "--binary", server]);
+  const old = read();
+  const newer = join(base, "newer");
+  writeFileSync(newer, SERVER + "// a newer build\n", { mode: 0o700 });
+
+  assert.match(run(["--check", "--binary", newer]).stdout, /claude, ridge: keeps nothing\. It would get the new build\./);
+  assert.match(run(["--binary", newer], { FAKE_OLD: "1" }).stderr, /does not answer in version/);
+  assert.match(run(["--rollback"]).stderr, /no upgrade to take back/);
+  assert.deepEqual(read(), old);
+
+  // The client breaks half way: the old entry is back.
+  const broken = run(["--binary", newer], { FAKE_BREAK: join(base, "broken") });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /Everything was taken back/);
+  assert.deepEqual(read(), old);
+
+  const done = run(["--binary", newer]);
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /upgraded, and claude connected to it \(keeps nothing\)/);
+  const now = read();
+  assert.notEqual(now.mcpServers.ridge.command, old.mcpServers.ridge.command);
+  assert.deepEqual(now.mcpServers.ridge.args, ["mcp"], "drafts are not kept without being asked");
+  assert.match(run(["--binary", newer]).stdout, /Already at this build/);
+  assert.deepEqual(read(), now);
+
+  assert.match(run(["--rollback"]).stdout, /earlier build is registered again/);
+  assert.deepEqual(read(), old);
+  assert.equal(run(["--rollback"]).status, 1);
+
+  // Keeping drafts is a choice of its own, and goes back too.
+  assert.equal(run(["--binary", newer, "--keep-drafts", "company"]).status, 0);
+  assert.equal(read().mcpServers.ridge.args.at(-1), "company");
+  assert.deepEqual(read().mcpServers.other, old.mcpServers.other);
+  // An entry that someone changed since is not overwritten.
+  for (const [at, value] of [[6, "research"], [4, "somebody"]] as const) {
+    const changed = read();
+    changed.mcpServers.ridge.args[at] = value;
+    writeFileSync(config, JSON.stringify(changed));
+    assert.match(run(["--rollback"]).stderr, /changed after the upgrade/);
+    assert.deepEqual(read(), changed);
+  }
+  // A program that was altered is no way back, so nothing starts.
+  writeFileSync(config, JSON.stringify(old));
+  writeFileSync(old.mcpServers.ridge.command, SERVER + "// altered\n");
+  assert.match(run(["--binary", newer]).stderr, /missing or was changed/);
+  assert.deepEqual(read(), old);
+  assert.equal(run(["--binary", newer, "--keep-drafts", "other"]).status, 2);
+});
+
 test("key order is not a change, and a value or list order is", () => {
   const text = (v: unknown) => JSON.stringify(sorted(v));
   assert.equal(text({ a: { x: "1", y: "2" }, b: [1, 2] }), text({ b: [1, 2], a: { y: "2", x: "1" } }));
@@ -295,3 +353,38 @@ for (const name of ["claude", "codex"] as const) {
     } else assert.equal(readFileSync(toml, "utf8").trim(), before.trim());
   });
 }
+
+// With the installed clients, an earlier Ridge in RIDGE_OLD_BINARY and this one in RIDGE_BINARY.
+test("the installed clients go from the earlier Ridge to this one and back, with their drafts", { skip: real.skip || !process.env.RIDGE_OLD_BINARY }, (t) => {
+  const [older, newer] = [process.env.RIDGE_OLD_BINARY!, process.env.RIDGE_BINARY!];
+  const { base, call, config } = setup(t, newer);
+  const run = (...args: string[]) => {
+    const out = spawnSync(process.execPath, [upgradeProgram, ...args], { encoding: "utf8", env: { ...process.env, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex") } });
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    out.stdout.trim().split("\n").forEach((line) => t.diagnostic(line));
+    return out.stdout;
+  };
+  const toml = join(base, "codex", "config.toml");
+  writeFileSync(config, seed);
+  writeFileSync(toml, '# mine\nmodel = "x"\n\n[mcp_servers.other]\ncommand = "other"\n');
+  for (const name of ["claude", "codex"]) assert.match(call(["install", name, "--binary", older, "--profile", "company"]).stdout, /^Registered/);
+  const space = join(base, "home", "assistant");
+  const talk = (program: string, name: string, args: object) => {
+    const say = (o: object) => JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n";
+    const out = spawnSync(program, ["mcp", "--workspace", space, "--as", "claude-code", "--profile", "company"], { encoding: "utf8", input:
+      say({ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } })
+      + say({ method: "notifications/initialized" }) + say({ id: 2, method: "tools/call", params: { name, arguments: args } }) });
+    return out.stdout.trim().split("\n").at(-1)!;
+  };
+  assert.match(talk(older, "draft.create", { text: "kept across" }), /"isError":false/);
+  const before = [JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge.command, readFileSync(toml, "utf8")];
+  assert.match(run("--binary", newer), /claude connected[\s\S]*codex connected/);
+  assert.match(talk(newer, "draft.read", { id: 1 }), /kept across/);
+  assert.match(run("--binary", newer), /Already at this build/);
+  assert.match(run("--rollback"), /earlier build is registered again/);
+  assert.match(talk(older, "draft.read", { id: 1 }), /kept across/);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge.command, before[0]);
+  assert.equal(readFileSync(toml, "utf8").trim(), before[1].trim());
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")).mcpServers.other, JSON.parse(seed).mcpServers.other);
+  for (const name of ["claude", "codex"]) assert.match(call(["verify", name]).stdout, /connected|answers/);
+});

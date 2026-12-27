@@ -1389,8 +1389,11 @@ impl Event<'_> {
         if let Some((id, etag)) = self.change {
             let sign = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
             let known = (5..=1024).contains(&id.len()) && id.bytes().all(sign);
-            let tagged =
-                (1..=200).contains(&etag.len()) && etag.bytes().all(|b| b.is_ascii_graphic());
+            // As the service writes it, in quotes. A weak one ("W/") cannot protect a change.
+            let inner = etag.strip_prefix('"').and_then(|e| e.strip_suffix('"'));
+            let tagged = inner.is_some_and(|e| {
+                (1..=200).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_graphic() && b != b'"')
+            });
             if !known || !tagged {
                 return Err(Refusal::Invalid);
             }

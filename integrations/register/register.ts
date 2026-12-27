@@ -26,7 +26,7 @@ const TOOLS = ["draft.cancel", "draft.create", "draft.list", "guide.read"];
 /** The most each server may offer. What the owner allows can be less. */
 const MOST: Record<string, string[]> = {
   "ridge-fixture": TOOLS,
-  "ridge-workspace": ["draft.cancel", "draft.create", "draft.list", "draft.read", "draft.update", "help.list", "help.read", "task.done", "task.due"],
+  "ridge-workspace": ["draft.cancel", "draft.create", "draft.list", "draft.read", "draft.update", "help.list", "help.read", "request.cancel", "request.create", "request.list", "task.done", "task.due"],
   "ridge-pages": ["page.check", "page.list", "page.screenshot"],
 };
 export const PROFILES = ["personal", "development", "research", "company"];
@@ -65,6 +65,13 @@ function client(name: Client, args: string[], timeout = 120_000) { // longer tha
   return out;
 }
 
+/** The entry under one of our names, whoever wrote it. */
+export const current = (name: Client, server: Server) => entry(servers(name), server);
+/** Our entry as it is now, or nothing. */
+export function registered(name: Client, server: Server): Entry | undefined {
+  const now = current(name, server);
+  return now && ours(server, now) ? now : undefined;
+}
 /** Every server the client has for this user. Values can hold secrets: compare them, never print them. */
 function servers(name: Client): Map<string, unknown> {
   if (name === "claude") {
