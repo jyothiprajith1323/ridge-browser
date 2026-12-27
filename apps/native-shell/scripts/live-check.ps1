@@ -253,7 +253,8 @@ public static class Shot {
         $p.Refresh()
         if ($p.MainWindowHandle -eq 0) { return $false }
         $bitmap = Snapshot $p
-        $c = $bitmap.GetPixel([Math]::Min(60, $bitmap.Width - 1), [int]($bitmap.Height / 2)); $bitmap.Dispose()
+        # Near the right edge: Ridge has its tab list on the left.
+        $c = $bitmap.GetPixel([int]($bitmap.Width * 0.92), [int]($bitmap.Height / 2)); $bitmap.Dispose()
         $c.R -eq 0x17 -and $c.G -eq 0x18 -and $c.B -eq 0x1b
     }
     function Measure-One([string]$kind, [switch]$Warmup) {
@@ -312,6 +313,7 @@ public static class Shot {
         # Fixed names and integers only, so the line is safe to keep in the results.
         $line = if (Test-Path $marks) { Get-Content $marks | Where-Object { $_ -match '^ridge-startup-ms( [a-z0-9]+=[0-9]+)+$' } | Select-Object -First 1 }
         $row | Add-Member startup_marks $(if ($line) { $line.Substring(17) } else { "" })
+        $ended = if (Test-Path $marks) { Get-Content $marks | Where-Object { $_ -match '^ridge-close-ms( [a-z]+=[0-9]+)+$' } | ForEach-Object { $_.Substring(15) } }
         # Columns added on 2026-12-27, after the older ones so that earlier results stay comparable.
         # requested: pages opened. loaded: pages known to have finished; blank means not known.
         if ($kind -eq "edge") {
@@ -330,6 +332,7 @@ public static class Shot {
         $row | Add-Member pages_evidence $evidence
         $row | Add-Member renderers $renderers
         $row | Add-Member other_engine_processes_at_start $others
+        $row | Add-Member close_marks ("$($ended -join ' ')")
         Remove-Item $marks -ErrorAction SilentlyContinue
         if ($profile) { Start-Sleep 2; Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue }
         $row

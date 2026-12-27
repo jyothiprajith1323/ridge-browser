@@ -35,6 +35,7 @@ Ridge ends with a number that says why. In PowerShell: `$p = Start-Process .\Rid
 | 11 | WebView2 is missing or too old |
 | 12 | Its temporary folder could not be made safely |
 | 13 | The browser engine did not start |
+| 14 | Closing took longer than 15 seconds, so it was cut short. The next start cleans up |
 
 ## Build it yourself
 

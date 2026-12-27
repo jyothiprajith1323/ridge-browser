@@ -374,7 +374,8 @@ function Shown($launch) {
     $dc = $draw.GetHdc()
     [Win]::PrintWindow($launch.handle, $dc, 2) | Out-Null
     $draw.ReleaseHdc($dc); $draw.Dispose()
-    $c = $bitmap.GetPixel(60, [int]($bitmap.Height / 2)); $bitmap.Dispose()
+    # Near the right edge: Ridge has its tab list on the left.
+    $c = $bitmap.GetPixel([int]($bitmap.Width * 0.92), [int]($bitmap.Height / 2)); $bitmap.Dispose()
     $launch.colour = "{0:x2}{1:x2}{2:x2}" -f $c.R, $c.G, $c.B
     $c.R -eq 0x17 -and $c.G -eq 0x18 -and $c.B -eq 0x1b
 }

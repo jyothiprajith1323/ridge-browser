@@ -14,7 +14,8 @@ namespace Ridge.Shell;
 /// <remarks><paramref name="LoopbackForTests"/> lets the live harness's 127.0.0.1 servers answer their own
 /// tabs. The application never sets it, so every request it makes is answered by the host.</remarks>
 internal sealed record ShellSetup(
-    Policy.Session Session, string Runtime, IReadOnlyList<FixtureTab> Tabs, string FixtureRoot, bool LoopbackForTests = false);
+    Policy.Session Session, string Runtime, IReadOnlyList<FixtureTab> Tabs, string FixtureRoot, bool LoopbackForTests = false,
+    bool SplitForTests = false);
 
 /// <summary>
 /// Ridge's window: the chrome, the engine behind it, and an orderly start and end. It decides nothing about
@@ -26,6 +27,10 @@ internal sealed class ShellWindow : Window
     private readonly ShellSetup setup;
     private readonly List<Tab> first = [];
     private readonly TextBlock strip;
+    private readonly WindowChrome frame = new()
+    {
+        CaptionHeight = 48, ResizeBorderThickness = new(6), GlassFrameThickness = new(0), CornerRadius = new(0), UseAeroCaptionButtons = false,
+    };
     private bool closing;
     private bool closed;
 
@@ -51,10 +56,7 @@ internal sealed class ShellWindow : Window
         WindowStyle = WindowStyle.None;
         (UseLayoutRounding, SnapsToDevicePixels) = (true, true);
         SetResourceReference(BackgroundProperty, "Bg");
-        WindowChrome.SetWindowChrome(this, new WindowChrome
-        {
-            CaptionHeight = 48, ResizeBorderThickness = new(6), GlassFrameThickness = new(0), CornerRadius = new(0), UseAeroCaptionButtons = false,
-        });
+        WindowChrome.SetWindowChrome(this, frame);
         SourceInitialized += (_, _) => System.Windows.Interop.HwndSource
             .FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle)!.AddHook(WorkArea.Hook);
 
@@ -67,6 +69,10 @@ internal sealed class ShellWindow : Window
         }
         Shell = new ShellModel(new Experience.Session(workspaces), Pages, new SettingValues());
         Chrome = new BrowserShell(Shell);
+        // The part to drag the window by is as tall as the top row, whatever the size of the interface.
+        void Tall() => frame.CaptionHeight = 48 * double.Parse(Shell.Settings["accessibility.scale"], System.Globalization.CultureInfo.InvariantCulture) / 100;
+        Shell.Settings.Changed += _ => Tall();
+        Tall();
         Pages.Place = Chrome.Stage.Add;
         Pages.Unplace = Chrome.Stage.Remove;
         Pages.Said += (text, alert) => Shell.Say(text, alert);
@@ -101,17 +107,22 @@ internal sealed class ShellWindow : Window
             closing = true;
             // The window goes at once and the cleanup follows, bounded. Neither Hide() nor Close() may be
             // called from inside the Closing handler itself.
+            var close = new CloseMarks(() => ExitCode);
             await Dispatcher.Yield(DispatcherPriority.Normal);
             try
             {
                 Hide();
-                await Pages.Shutdown();
+                close.Mark("hidden");
+                await Pages.Shutdown(close.Mark);
+                close.Mark("browser");
                 LeftBehind = setup.Session.Close();
+                close.Mark("data");
             }
             finally
             {
                 // Whatever went wrong, a window nobody can see must not keep the process alive.
                 closed = true;
+                close.Finished(programEnds: !setup.LoopbackForTests);
                 _ = Dispatcher.BeginInvoke(Close);
             }
         };

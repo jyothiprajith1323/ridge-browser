@@ -99,8 +99,9 @@ internal sealed class WebEngine : IEngine
     // IEngine
 
     public bool Simulated => false;
-    // Two pages at once work here, but Split is not reported until it has passed the live checks.
-    public Ability Abilities => Ability.Navigate | Ability.History | Ability.Reload | Ability.Mute | Ability.Suspend;
+    /// <summary>Split view is offered only to the live checks until it has passed them.</summary>
+    public Ability Abilities => Ability.Navigate | Ability.History | Ability.Reload | Ability.Mute | Ability.Suspend | Ability.Zoom
+        | (setup.SplitForTests ? Ability.Split : Ability.None);
     /// <summary>The only one there is: a folder made for this run and removed on close.</summary>
     public Experience.ProfileContext Profile { get; } = new("temporary", "Temporary", true);
     public event Action<Guid, EngineReport>? Reported;
@@ -177,6 +178,13 @@ internal sealed class WebEngine : IEngine
 
     public void SetMuted(Guid tab, bool muted) => Ask(tab, core => core.IsMuted = muted);
     public void Suspend(Guid tab) => _ = Sleep(tab, asked: true);
+
+    /// <summary>The engine keeps the size while the view lives. A new view starts at 100 %.</summary>
+    public void Zoom(Guid tab, int step)
+    {
+        if (!pages.TryGetValue(tab, out var page) || page.View is not { } view || page.Asleep) return;
+        Try(page, _ => view.ZoomFactor = step == 0 ? 1 : Math.Clamp(view.ZoomFactor * (step > 0 ? 1.1 : 1 / 1.1), 0.5, 3));
+    }
 
     public void Close(Guid tab)
     {
@@ -539,7 +547,7 @@ internal sealed class WebEngine : IEngine
 
     /// <summary>Close every view and wait a bounded time for each browser process to exit.</summary>
     /// <returns>Whether they have all gone.</returns>
-    public async Task<bool> Shutdown()
+    public async Task<bool> Shutdown(Action<string> mark)
     {
         closing = true;
         nap.Stop();
@@ -554,6 +562,7 @@ internal sealed class WebEngine : IEngine
             page.View?.Dispose();
         }
         pages.Clear();
+        mark("views");
         if (browsers.Count == 0 && unknown == 0) return true;
         return await Task.WhenAny(quiet.Task, Task.Delay(BrowserExitDeadline)) == quiet.Task;
     }
