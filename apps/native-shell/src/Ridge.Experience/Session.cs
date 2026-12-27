@@ -79,6 +79,17 @@ public sealed class Session : Observable
         return tab;
     }
 
+    /// <summary>Put a tab that was in no list after the active one, and open it.</summary>
+    public bool Adopt(Tab tab)
+    {
+        if (Current.Tabs.Count >= MaxTabs || Home(tab) is not null) return false;
+        if (!Active.Pinned) tab.Group = Active.Group;
+        Current.Tabs.Insert(Current.Tabs.IndexOf(Active) + 1, tab);
+        Current.Active = tab;
+        Done(Current, active: true);
+        return true;
+    }
+
     public void Select(Tab tab)
     {
         if (Home(tab) is not { } home) return;

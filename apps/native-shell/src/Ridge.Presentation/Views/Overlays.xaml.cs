@@ -37,13 +37,17 @@ public partial class Overlays : UserControl
         var open = shell!.Overlay;
         Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
         Visibility = If(open != Overlay.None);
-        Finder.Visibility = If(open is Overlay.Palette or Overlay.TabSearch);
+        Finder.Visibility = If(open is Overlay.Palette or Overlay.TabSearch or Overlay.Beside);
         Editor.Visibility = If(open == Overlay.WorkspaceEditor);
         Question.Visibility = If(open == Overlay.DeleteWorkspace);
         switch (open)
         {
-            case Overlay.Palette or Overlay.TabSearch:
-                Query.Tag = open == Overlay.TabSearch ? "Search open tabs in every workspace" : "Search tabs, saved pages, notes and commands";
+            case Overlay.Palette or Overlay.TabSearch or Overlay.Beside:
+                Query.Tag = open switch
+                {
+                    Overlay.TabSearch => "Search open tabs in every workspace", Overlay.Beside => "Choose the tab to open beside this page",
+                    _ => "Search tabs, saved pages, notes and commands",
+                };
                 AutomationProperties.SetName(Query, (string)Query.Tag);
                 Query.Text = shell.Seed;
                 Query.CaretIndex = Query.Text.Length;
@@ -80,7 +84,7 @@ public partial class Overlays : UserControl
         UpdateLayout();
         switch (shell!.Overlay)
         {
-            case Overlay.Palette or Overlay.TabSearch: Query.Focus(); break;
+            case Overlay.Palette or Overlay.TabSearch or Overlay.Beside: Query.Focus(); break;
             case Overlay.WorkspaceEditor: WorkspaceName.Focus(); WorkspaceName.SelectAll(); break;
             // The safe answer has focus, so Enter by habit keeps the workspace.
             case Overlay.DeleteWorkspace: Keep.Focus(); break;
@@ -91,7 +95,8 @@ public partial class Overlays : UserControl
 
     private void Find()
     {
-        var hits = Palette.Find(Query.Text, shell!, shell!.Overlay == Overlay.TabSearch);
+        var hits = Palette.Find(Query.Text, shell!, shell!.Overlay is Overlay.TabSearch or Overlay.Beside);
+        if (shell.Overlay == Overlay.Beside) hits = [.. hits.Where(h => h.Target is Tab tab && shell.Partners.Contains(tab))];
         Hits.ItemsSource = hits;
         Hits.SelectedIndex = hits.Count > 0 ? 0 : -1;
         if (hits.Count > 0) Hits.ScrollIntoView(hits[0]); else Foot.Text = "Esc closes";
@@ -110,7 +115,7 @@ public partial class Overlays : UserControl
 
     private void OnQuery(object sender, TextChangedEventArgs e)
     {
-        if (shell?.Overlay is not (Overlay.Palette or Overlay.TabSearch)) return;
+        if (shell?.Overlay is not (Overlay.Palette or Overlay.TabSearch or Overlay.Beside)) return;
         Find();
         Speak(Hits.Items.Count == 0 ? "No results" : $"{Hits.Items.Count} results. {((Hit)Hits.SelectedItem).Spoken}");
     }
@@ -176,6 +181,6 @@ public partial class Overlays : UserControl
     /// <summary>A click outside closes the palette. A form or a question needs an answer.</summary>
     private void OnOutside(object sender, MouseButtonEventArgs e)
     {
-        if (shell!.Overlay is Overlay.Palette or Overlay.TabSearch) shell.Leave();
+        if (shell!.Overlay is Overlay.Palette or Overlay.TabSearch or Overlay.Beside) shell.Leave();
     }
 }

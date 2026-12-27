@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using Ridge.Experience;
 
 namespace Ridge.Presentation.Controls;
 
@@ -18,7 +19,8 @@ public sealed class PageStage : Panel
     private const double Outside = -10000;
     private readonly Dictionary<Guid, FrameworkElement> views = [];
     private readonly Dictionary<FrameworkElement, Size> sizes = [];
-    private Guid? placed;
+    private Guid? first, second;
+    private Func<Size, PaneLayout> layout = size => PaneLayout.One(size.Width, size.Height);
 
     /// <summary>Adding a second view for the same tab is a mistake in the host, so it throws.</summary>
     public void Add(Guid tab, FrameworkElement view)
@@ -36,29 +38,38 @@ public sealed class PageStage : Panel
         Children.Remove(view);
     }
 
-    /// <summary>The tab that is open gets the whole area, before its view exists and whatever state it is in.</summary>
-    internal void Place(Guid? tab)
+    /// <summary>The open pages get their places, before their views exist and whatever state they are in.</summary>
+    internal void Place(Guid? one, Guid? other, Func<Size, PaneLayout> places)
     {
-        if (placed == tab) return;
-        placed = tab;
+        (first, second, layout) = (one, other, places);
         InvalidateMeasure();
         InvalidateArrange();
     }
 
-    /// <summary>Put the focus in the page that is on screen.</summary>
+    /// <summary>Put the focus in a page that is on screen: the given one, or the first.</summary>
     /// <returns>False when there is none, or it did not take the focus.</returns>
-    public bool FocusPage() => placed is { } tab && views.TryGetValue(tab, out var view) && view.IsVisible && view.Focus();
+    public bool FocusPage(Guid? tab = null) =>
+        (tab ?? first) is { } id && (id == first || id == second) && views.TryGetValue(id, out var view) && view.IsVisible && view.Focus();
 
-    private bool Placed(UIElement view) => placed is { } tab && views.TryGetValue(tab, out var open) && ReferenceEquals(open, view);
+    /// <summary>Whether the focus is in this tab's view.</summary>
+    internal bool Holds(Guid tab) => views.TryGetValue(tab, out var view) && view.IsKeyboardFocusWithin;
 
-    private Size SizeOf(UIElement view, Size whole) =>
-        !Placed(view) && sizes.TryGetValue((FrameworkElement)view, out var last) ? last : whole;
+    private bool Is(UIElement view, Guid? tab) => tab is { } id && views.TryGetValue(id, out var open) && ReferenceEquals(open, view);
+
+    /// <summary>The view's place, or one outside the window with its last size.</summary>
+    private Rect PlaceOf(UIElement view, Size whole)
+    {
+        var at = layout(whole);
+        var box = Is(view, first) ? at.First : Is(view, second) ? at.Second : (Box?)null;
+        if (box is { } b) return new(b.X, b.Y, b.Width, b.Height);
+        return new(new Point(Outside, 0), sizes.TryGetValue((FrameworkElement)view, out var last) ? last : whole);
+    }
 
     protected override Size MeasureOverride(Size available)
     {
         // The stage fills its cell and asks for nothing, so a page can never make the window larger.
         var whole = new Size(double.IsInfinity(available.Width) ? 0 : available.Width, double.IsInfinity(available.Height) ? 0 : available.Height);
-        foreach (UIElement view in InternalChildren) view.Measure(SizeOf(view, whole));
+        foreach (UIElement view in InternalChildren) view.Measure(PlaceOf(view, whole).Size);
         return default;
     }
 
@@ -66,9 +77,9 @@ public sealed class PageStage : Panel
     {
         foreach (UIElement view in InternalChildren)
         {
-            var size = SizeOf(view, final);
-            view.Arrange(new(new Point(Placed(view) ? 0 : Outside, 0), size));
-            sizes[(FrameworkElement)view] = size;
+            var place = PlaceOf(view, final);
+            view.Arrange(place);
+            sizes[(FrameworkElement)view] = place.Size;
         }
         return final;
     }

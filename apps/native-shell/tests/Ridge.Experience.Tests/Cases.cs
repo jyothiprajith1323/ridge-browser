@@ -37,6 +37,18 @@ internal static class Cases
         "a form is not lost to a key", "a question is about one thing until it is answered", "a message stays with its tab",
         "the workspace editor", "an engine with one view needs no more",
 
+        "two places never overlap",
+        "two tabs side by side",
+        "a split view needs a reason to say no",
+        "either side of a split view can close",
+        "another tab can be opened from a split view",
+        "a split view ends with its workspace",
+        "one page of two can stop",
+        "too narrow shows one page",
+        "quick look is not a tab until it is kept",
+        "quick look closes its view",
+        "quick look opens only what it may",
+
         "the palette ranks titles", "the palette has a limit", "the palette shows refused addresses", "a refused row gives its reason once",
         "the palette follows the history setting", "the palette opens with the given text", "an empty palette offers what can be done",
 
@@ -112,7 +124,7 @@ internal static class Cases
         Same(session.Current, session.Workspaces.Single(w => w.Current));
     }
 
-    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Search(), .. Files()];
+    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Two(), .. Search(), .. Files()];
 
     private static IEnumerable<(string Name, Action Body)> Text()
     {
@@ -754,6 +766,232 @@ internal static class Cases
 
             var alone = new ShellModel(new Session(), new NoEngine(), new SettingValues());
             True(!alone.Go("a.example") && alone.Tab.IsHome && alone.Alert, "no engine opens nothing");
+        });
+    }
+
+    /// <summary>Two loaded tabs side by side, and a third one alone.</summary>
+    private static (ShellModel Shell, FakeEngine Engine, Tab A, Tab B, Tab C) Pair()
+    {
+        var (shell, engine) = Shell(Space("One", "a", "b", "c"), Space("Two", "d"));
+        engine.Abilities |= Ability.Split | Ability.Peek;
+        var tabs = shell.Session.Current.Tabs;
+        shell.Wake();
+        engine.Ready(tabs[0]);
+        shell.Beside(tabs[1]);
+        engine.Ready(tabs[1]);
+        return (shell, engine, tabs[0], tabs[1], tabs[2]);
+    }
+
+    private static IEnumerable<(string Name, Action Body)> Two()
+    {
+        yield return ("two places never overlap", () =>
+        {
+            foreach (var scale in new[] { 1, 1.15, 1.3 })
+                foreach (var width in new double[] { 0, 5, 200, 647, 648, 900, 1366, 2560 })
+                    foreach (var share in new[] { 0, 0.25, 0.5, 0.61, 1, double.PositiveInfinity })
+                        foreach (var heads in new[] { true, false })
+                        {
+                            var at = PaneLayout.Two(width, 500, share, scale, heads);
+                            var all = new[] { at.FirstHead, at.First, at.Gutter, at.SecondHead, at.Second };
+                            for (var i = 0; i < all.Length; i++)
+                                for (var j = i + 1; j < all.Length; j++) True(!all[i].Overlaps(all[j]), $"{width} {share} {scale}: {i} and {j}");
+                            True(all.All(b => b.Width >= 0 && b.Height >= 0 && b.Right <= Math.Max(width, at.Gutter.Width) + 0.001), $"inside at {width}");
+                            if (PaneLayout.Fits(width, scale)) True(at.First.Width >= PaneLayout.Least * scale - 1 && at.Second.Width >= PaneLayout.Least * scale - 1, $"room at {width}");
+                        }
+            Same(new Box(0, 0, 800, 600), PaneLayout.One(800, 600).First);
+        });
+
+        yield return ("two tabs side by side", () =>
+        {
+            var (shell, engine, a, b, _) = Pair();
+            True(shell.Split && shell.First == a && shell.Second == b && shell.Other == b && shell.Tab == a);
+            Same<(Guid?, Guid?)>((a.Id, b.Id), engine.Pairs[^1]);
+            Same("https://b.example", b.Origin);
+            True(shell.Run("split.other") && shell.Tab == b && shell.First == a, "the sides stay");
+            engine.Enter(a);
+            Same(a, shell.Tab);
+            engine.Enter(a);
+            Same(a, shell.Tab);
+            True(shell.Run("split.swap") && shell.First == b && shell.Second == a && shell.Tab == a);
+            Same<(Guid?, Guid?)>((b.Id, a.Id), engine.Pairs[^1]);
+            foreach (var id in new[] { "view.palette", "view.settings", "workspace.edit" })
+            {
+                shell.Run(id);
+                Same<(Guid?, Guid?)>((null, null), engine.Pairs[^1]);
+                shell.Leave();
+                Same<(Guid?, Guid?)>((b.Id, a.Id), engine.Pairs[^1]);
+            }
+            shell.Share = 7;
+            Same(PaneLayout.MaxShare, shell.Share);
+            True(shell.Run("split.end") && !shell.Split && shell.Second is null && shell.Tab == a);
+            Same<(Guid?, Guid?)>((a.Id, null), engine.Pairs[^1]);
+            Same(0, engine.Closed.Count);
+            Same(2, engine.Opened.Count);
+        });
+
+        yield return ("a split view needs a reason to say no", () =>
+        {
+            var (shell, engine) = Shell(Space("One", "a"));
+            Same("The page engine cannot do this", shell.WhyNot("split.open"));
+            shell.Beside(shell.Tab);
+            True(!shell.Split);
+            engine.Abilities |= Ability.Split;
+            Same("Open another page in this workspace first", shell.WhyNot("split.open"));
+            shell.NewTab();
+            Same("Open a page first", shell.WhyNot("split.open"));
+            shell.Pick(shell.Session.Current.Tabs[0]);
+            shell.Session.NewTab("https://b.example/");
+            shell.Fits = false;
+            Same("The window is too narrow for two pages", shell.WhyNot("split.open"));
+            shell.Fits = true;
+            True(shell.Run("split.open") && shell.Split && shell.Overlay == Overlay.None, "the only other tab needs no choice");
+            Same("Two pages are already open", shell.WhyNot("split.open"));
+            shell.Run("split.end");
+            shell.Session.NewTab("https://c.example/");
+            shell.Run("split.open");
+            Same(Overlay.Beside, shell.Overlay);
+            shell.Choose(Palette.Find("a", shell, tabsOnly: true).First(h => h.Title == "a"));
+            True(shell.Split && shell.Second!.Title == "a" && shell.Overlay == Overlay.None);
+        });
+
+        yield return ("either side of a split view can close", () =>
+        {
+            foreach (var first in new[] { true, false })
+                foreach (var active in new[] { true, false })
+                {
+                    var (shell, engine, a, b, _) = Pair();
+                    var (gone, stays) = first ? (a, b) : (b, a);
+                    shell.Enter(active ? gone : stays);
+                    shell.Dismiss(gone);
+                    True(!shell.Split && shell.Tab == stays && shell.Second is null, $"{first} {active}");
+                    Same<(Guid?, Guid?)>((stays.Id, null), engine.Pairs[^1]);
+                    Same(gone.Id, engine.Closed.Single());
+                    Same(2, engine.Opened.Count);
+                }
+        });
+
+        yield return ("another tab can be opened from a split view", () =>
+        {
+            var (shell, engine, a, b, c) = Pair();
+            shell.Pick(c);
+            engine.Ready(c);
+            True(!shell.Split && shell.Second is null);
+            Same<(Guid?, Guid?)>((c.Id, null), engine.Pairs[^1]);
+            engine.Asleep(a);
+            shell.Pick(b);
+            True(shell.Split && a.State == PageState.Loading, "the sleeping page beside it wakes too");
+            Same<(Guid?, Guid?)>((null, b.Id), engine.Pairs[^1]);
+            shell.Session.Close(c);
+            True(shell.Split);
+        });
+
+        yield return ("a split view ends with its workspace", () =>
+        {
+            var (shell, engine, a, b, _) = Pair();
+            var (one, two) = (shell.Session.Workspaces[0], shell.Session.Workspaces[1]);
+            shell.Switch(two);
+            True(!shell.Split);
+            shell.Switch(one);
+            True(shell.Split, "back with its workspace");
+            shell.Session.MoveTo(b, two);
+            True(!shell.Split && shell.Tab == a, "tabs of two workspaces are not a pair");
+            shell.Beside(shell.Session.Current.Tabs[1]);
+            shell.AskDelete(one);
+            shell.ConfirmDelete();
+            True(!shell.Split && shell.Second is null && engine.Pairs[^1].Second is null);
+        });
+
+        yield return ("one page of two can stop", () =>
+        {
+            var (shell, engine, a, b, _) = Pair();
+            engine.Failed(b, "It stopped.");
+            Same<(Guid?, Guid?)>((a.Id, null), engine.Pairs[^1]);
+            True(shell.ShowsPageOf(a) && shell.ShowsStateOf(b) && !shell.ShowsStateOf(a));
+            var opened = engine.Opened.Count;
+            shell.Enter(b);
+            shell.Enter(a);
+            Same(opened, engine.Opened.Count);
+            shell.Retry(b);
+            Same(b.Id, engine.OpenedIn[^1]);
+            Same("", b.Origin);
+            shell.Sleep(a);
+            engine.Asleep(a);
+            True(shell.ShowsStateOf(a) && !shell.ShowsPageOf(a));
+        });
+
+        yield return ("too narrow shows one page", () =>
+        {
+            var (shell, engine, a, b, _) = Pair();
+            shell.Run("split.other");
+            shell.Fits = false;
+            True(!shell.Split && shell.First == b && shell.Second is null && shell.Status.Contains("narrow"));
+            Same<(Guid?, Guid?)>((b.Id, null), engine.Pairs[^1]);
+            shell.Fits = true;
+            Same<(Guid?, Guid?)>((a.Id, b.Id), engine.Pairs[^1]);
+        });
+
+        yield return ("quick look is not a tab until it is kept", () =>
+        {
+            var (shell, engine, a, _, _) = Pair();
+            shell.Run("split.end");
+            var (tabs, visits) = (shell.Session.Current.Tabs.Count, shell.Session.History.Count);
+            engine.Peek(a.Id, "https://x.example/");
+            var peek = shell.Peek!;
+            True(shell.Second == peek && shell.Tab == a && !shell.Split && shell.Session.Find(peek.Id) is null);
+            Same<(Guid?, Guid?)>((a.Id, null), engine.Pairs[^1]);
+            engine.Ready(peek, "X");
+            Same<(Guid?, Guid?)>((a.Id, peek.Id), engine.Pairs[^1]);
+            Same("https://x.example", peek.Origin);
+            Same(visits, shell.Session.History.Count);
+            var opened = engine.Opened.Count;
+            True(shell.Run("peek.keep") && shell.Tab == peek && shell.Peek is null && shell.Session.Current.Tabs.Count == tabs + 1);
+            Same(opened, engine.Opened.Count);
+            True(!engine.Closed.Contains(peek.Id) && shell.Session.History.Count == visits + 1);
+            Same<(Guid?, Guid?)>((peek.Id, null), engine.Pairs[^1]);
+        });
+
+        yield return ("quick look closes its view", () =>
+        {
+            var ends = new (string Name, Action<ShellModel, FakeEngine> End)[]
+            {
+                ("escape", (s, _) => True(s.Leave())), ("command", (s, _) => s.Run("peek.end")), ("button", (s, _) => s.Dismiss(s.Peek!)),
+                ("another tab", (s, _) => s.Session.Cycle(1)), ("a workspace", (s, _) => s.Switch(s.Session.Workspaces[1])), ("its page closed", (s, _) => s.Close(s.Tab)),
+                ("narrow", (s, _) => s.Fits = false), ("beside", (s, _) => s.Beside(s.Partners[0])), ("another link", (s, e) => e.Peek(s.Peek!.Id, "https://y.example/")),
+            };
+            foreach (var (name, end) in ends)
+            {
+                var (shell, engine, a, _, _) = Pair();
+                shell.Run("split.end");
+                engine.Peek(a.Id, "https://x.example/");
+                var peek = shell.Peek!;
+                engine.Ready(peek);
+                end(shell, engine);
+                Same(1, engine.Closed.Count(id => id == peek.Id));
+                True(shell.Peek != peek && engine.Pairs[^1].First != peek.Id && engine.Pairs[^1].Second != peek.Id, name);
+                engine.Ready(peek);
+                True(engine.Pairs[^1].Second != peek.Id, $"late after {name}");
+            }
+        });
+
+        yield return ("quick look opens only what it may", () =>
+        {
+            var (shell, engine, a, b, _) = Pair();
+            engine.Peek(a.Id, "https://x.example/");
+            True(shell.Peek is null && shell.Status.Contains("beside two pages"));
+            shell.Run("split.end");
+            engine.Peek(b.Id, "https://x.example/");
+            True(shell.Peek is null, "a page that is not on screen");
+            shell.Run("view.settings");
+            engine.Peek(a.Id, "https://x.example/");
+            True(shell.Peek is null, "under settings");
+            shell.Leave();
+            engine.Refuse = "No.";
+            engine.Peek(a.Id, "https://x.example/");
+            True(shell.Peek is null && shell.Status == "No." && shell.Alert);
+            engine.Refuse = null;
+            engine.Abilities &= ~Ability.Peek;
+            engine.Peek(a.Id, "https://x.example/");
+            True(shell.Peek is null, "an engine that does not promise it");
         });
     }
 

@@ -21,7 +21,16 @@ internal sealed class FakeEngine : IEngine
     public ProfileContext Profile { get; } = new("fake", "Fake", true);
 
     public string? Refusal(string address) { Asked.Add(address); return Refuse; }
-    public void Show(Guid? tab) { Shown.Add(tab); Calls.Add("show"); }
+    public void Show(Guid? tab) { Shown.Add(tab); Pairs.Add((tab, null)); Calls.Add("show"); }
+    /// <summary>Only an engine that reports two pages is ever asked for them.</summary>
+    public void Show(Guid? first, Guid? second)
+    {
+        if ((Abilities & (Ability.Split | Ability.Peek)) == 0) { Show(first); return; }
+        Pairs.Add((first, second));
+        Calls.Add("show");
+    }
+    /// <summary>What may be on screen after each call.</summary>
+    public List<(Guid? First, Guid? Second)> Pairs { get; } = [];
     public void Open(Guid tab, string address) { Opened.Add(address); OpenedIn.Add(tab); Calls.Add("open"); }
     public void Close(Guid tab) { Closed.Add(tab); Calls.Add("close"); }
     public void Back(Guid tab) => Calls.Add("back");
@@ -33,6 +42,11 @@ internal sealed class FakeEngine : IEngine
 
     public event Action<Guid, EngineReport>? Reported;
     public event Action<Guid, string>? Refused;
+
+    public event Action<Guid>? Focused;
+    public event Action<Guid, string>? PeekWanted;
+    public void Enter(Tab tab) => Focused?.Invoke(tab.Id);
+    public void Peek(Guid from, string address) => PeekWanted?.Invoke(from, address);
 
     public void Report(Guid tab, EngineReport report) => Reported?.Invoke(tab, report);
     public void SayRefused(Guid tab, string sentence) => Refused?.Invoke(tab, sentence);

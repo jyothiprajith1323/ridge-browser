@@ -128,6 +128,8 @@ internal static class Menus
         Add(Item(tab.Pinned ? "Unpin" : "Pin", "pin", () => session.SetPinned(tab, !tab.Pinned), shell.Settings.Keys["tab.pin"]));
         Add(Item(tab.Muted ? "Unmute" : "Mute", tab.Muted ? "sound" : "muted", () => shell.Mute(tab), shell.Settings.Keys["tab.mute"], able.HasFlag(Ability.Mute) && !tab.IsHome));
         Add(Item("Put to sleep", "asleep", () => shell.Sleep(tab), "", able.HasFlag(Ability.Suspend) && !tab.IsHome && !tab.Suspended));
+        if (able.HasFlag(Ability.Split))
+            Add(Item("Open beside this page", "split", () => shell.Beside(tab), "", shell.WhyNot("split.open") is null && shell.Partners.Contains(tab)));
         Add(new Separator());
 
         var groups = new MenuItem { Header = "Group", Icon = new Controls.Icon { Kind = "group" } };
@@ -147,7 +149,7 @@ internal static class Menus
         Add(Item("Move earlier", shell.Across ? "back" : "up", () => session.Step(tab, -1), shell.Settings.Keys["tab.up"]));
         Add(Item("Move later", shell.Across ? "forward" : "down", () => session.Step(tab, 1), shell.Settings.Keys["tab.down"]));
         Add(new Separator());
-        Add(Item("Close", "close", () => session.Close(tab), shell.Settings.Keys["tab.close"]));
+        Add(Item("Close", "close", () => shell.Close(tab), shell.Settings.Keys["tab.close"]));
         Add(Item("Close other tabs", "", () => session.CloseOthers(tab)));
         return menu;
     }

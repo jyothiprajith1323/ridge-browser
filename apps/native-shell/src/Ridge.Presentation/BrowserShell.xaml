@@ -18,23 +18,8 @@
         <Grid x:Name="Cell">
           <!-- First, so that WPF draws the rest above it. Always visible: the engine shows and hides each view. -->
           <c:PageStage x:Name="Pages"/>
-          <!-- One element for every tab, for a host without web views. Hidden, not collapsed, so that it keeps its size. -->
-          <ContentControl x:Name="PageHost" Focusable="False" Visibility="Hidden"/>
+          <v:Panes x:Name="PanesPart"/>
           <v:HomeView x:Name="HomePart" r:Motion.Enters="True" Visibility="{Binding ShowsHome, Converter={StaticResource Shown}}"/>
-          <Border x:Name="StatePart" Background="{DynamicResource Bg}" Visibility="{Binding ShowsState, Converter={StaticResource Shown}}">
-            <ScrollViewer>
-              <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="440" Margin="32">
-                <c:DotGlyph x:Name="StateGlyph" Width="56" Height="56" HorizontalAlignment="Center"/>
-                <TextBlock x:Name="StateTitle" Style="{StaticResource Title}" Margin="0,24,0,8" TextAlignment="Center" TextWrapping="Wrap"/>
-                <TextBlock x:Name="StateText" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap"/>
-                <TextBlock x:Name="StateHost" FontFamily="{DynamicResource Mono}" FontSize="{DynamicResource Size.Small}" Margin="0,12,0,0" TextAlignment="Center" TextWrapping="Wrap"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,24,0,0">
-                  <Button x:Name="StateRetry" Style="{StaticResource Primary}" MinWidth="104" r:Act.Id="go.reload"/>
-                  <Button x:Name="StateClose" Style="{StaticResource Secondary}" Margin="8,0,0,0" r:Act.Id="tab.close" Content="Close tab"/>
-                </StackPanel>
-              </StackPanel>
-            </ScrollViewer>
-          </Border>
           <v:SettingsView x:Name="SettingsPart" r:Motion.Enters="True" Visibility="{Binding Surface, Converter={StaticResource Is}, ConverterParameter=Settings}"/>
           <v:LibraryView x:Name="LibraryPart" r:Motion.Enters="True" Visibility="{Binding Surface, Converter={StaticResource Is}, ConverterParameter=Bookmarks|Reading|History|Downloads|Closed}"/>
           <v:Overlays x:Name="Over"/>

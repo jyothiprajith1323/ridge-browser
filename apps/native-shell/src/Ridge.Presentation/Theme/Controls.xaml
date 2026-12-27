@@ -262,6 +262,25 @@
     <Setter Property="Focusable" Value="False"/>
   </Style>
 
+  <!-- Between two pages. The line widens under the pointer and with the focus. -->
+  <Style x:Key="PaneDivider" TargetType="Thumb">
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Thumb">
+          <Grid Background="{DynamicResource Bg}">
+            <Border x:Name="Line" Width="1" HorizontalAlignment="Center" Background="{DynamicResource Edge}"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Line" Property="Width" Value="2"/><Setter TargetName="Line" Property="Background" Value="{DynamicResource Ink}"/></Trigger>
+            <Trigger Property="IsDragging" Value="True"><Setter TargetName="Line" Property="Width" Value="2"/><Setter TargetName="Line" Property="Background" Value="{DynamicResource Ink}"/></Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Line" Property="Width" Value="4"/><Setter TargetName="Line" Property="Background" Value="{DynamicResource Ink}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <!-- Tooltips and menus -->
   <Style TargetType="ToolTip">
     <Setter Property="LayoutTransform" Value="{DynamicResource Larger}"/>

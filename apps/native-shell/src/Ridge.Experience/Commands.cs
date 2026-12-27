@@ -55,6 +55,13 @@ public static class Commands
         new("view.downloads", "Downloads", "View", "Ctrl+J"),
         new("view.closed", "Recently closed tabs", "View"),
 
+        new("split.open", "Open another tab beside this page", "Two pages", "Ctrl+Shift+B", Ability.Split),
+        new("split.other", "Go to the other page", "Two pages", "Ctrl+Alt+Right", Ability.Split),
+        new("split.swap", "Swap the two pages", "Two pages", "", Ability.Split),
+        new("split.end", "Show only this page", "Two pages", "", Ability.Split),
+        new("peek.keep", "Open as tab from Quick Look", "Two pages", "", Ability.Peek),
+        new("peek.end", "Close Quick Look", "Two pages", "", Ability.Peek),
+
         new("save.bookmark", "Bookmark this page", "Save", "Ctrl+D"),
         new("save.reading", "Add to reading list", "Save", "Ctrl+Shift+S"),
         new("save.shortcut", "Add to workspace shortcuts", "Save"),
@@ -68,7 +75,7 @@ public static class Commands
         ("Ctrl+1 to Ctrl+8", "Go to tab by position"), ("Ctrl+9", "Go to last tab"),
         ("F5", "Reload"), ("F2", "Rename the focused group"),
         ("Esc", "Close what is open on top, or stop editing the address"),
-        ("F6", "Move between sidebar, toolbar and page"),
+        ("F6", "Move between sidebar, toolbar and pages"),
         ("Shift+F10", "Open the menu of the focused tab or workspace"),
         ("Delete", "Close the focused tab"),
     ];

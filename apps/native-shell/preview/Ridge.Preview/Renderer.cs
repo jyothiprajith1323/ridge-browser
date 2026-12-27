@@ -125,6 +125,22 @@ internal static class Renderer
         yield return new("workspace-edit-200", 1366, 768, 2, Run("workspace.edit"));
         yield return new("workspace-delete", 1366, 768, 1, Run("workspace.delete"));
         foreach (var section in SettingsSchema.Sections) yield return new($"settings-{section.Id}", 1366, 768, 1, s => s.ShowSettings(section.Id));
+        static void Two(ShellModel s) { On("https://docs.example/guides/layout")(s); s.Beside(s.Session.Current.Tabs.First(t => t.Host == "code.example")); }
+        static Action<ShellModel> Look(string address) => s => { On("https://docs.example/guides")(s); ((SyntheticEngine)s.Engine).Peek(s.Tab.Id, address); };
+        yield return new("split", 1366, 768, 1, Two);
+        yield return new("split-1920x1080", 1920, 1080, 1, Two);
+        yield return new("split-150", 1920, 1080, 1.5, Two);
+        yield return new("split-right-active", 1366, 768, 1, s => { Two(s); s.Run("split.other"); s.Share = 0.3; });
+        yield return new("split-size-130", 1920, 1080, 1, s => { s.Settings["accessibility.scale"] = "130"; Two(s); });
+        yield return new("split-narrow", 800, 600, 1, s => { Two(s); s.Run("split.swap"); });
+        yield return new("split-too-narrow", 640, 480, 1, Two);
+        yield return new("split-one-stopped", 1366, 768, 1, s => { Two(s); s.OpenIn("https://crash.example/"); var gone = s.Tab; s.Pick(s.Session.Current.Tabs.First(t => t.Host == "docs.example" && !t.Pinned)); s.Run("split.end"); s.Beside(gone); });
+        yield return new("split-across", 1366, 768, 1, Across(Two));
+        yield return new("split-palette", 1366, 768, 1, s => { Two(s); s.Run("view.palette"); });
+        yield return new("split-choose", 1366, 768, 1, s => { On("https://docs.example/guides")(s); s.Run("split.open"); });
+        yield return new("quick-look", 1366, 768, 1, Look("https://papers.example/quiet"));
+        yield return new("quick-look-narrow", 900, 600, 1, Look("https://papers.example/quiet"));
+        yield return new("quick-look-loading", 1366, 768, 1, Look("https://slow.example/"));
         // What a host that saves nothing says, as the 0.11 prototype does.
         foreach (var section in new[] { "startup", "tabs", "privacy" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
         yield return new("settings-1920x1080", 1920, 1080, 1, s => s.ShowSettings("appearance"));
