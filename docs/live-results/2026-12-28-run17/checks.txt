@@ -1,0 +1,13 @@
+PASS event matrix harness
+PASS engine exits after its host is killed
+PASS the Beta tab is reachable by accessibility
+PASS focus settles after selecting Beta by accessibility (2 focus changes)
+PASS focus settles after clicking Alpha with the mouse (1 focus changes)
+PASS the refused link is reachable by accessibility
+PASS next start removes a killed host's folder
+PASS simultaneous launches are separate
+PASS no session folder remains
+FAIL window closed when asked: ridge measurement
+FAIL every measured run showed the fixture
+PASS Ridge and Edge opened the same number of pages (1 each)
+NOTE some rows could not confirm how many pages finished loading; see pages_evidence
