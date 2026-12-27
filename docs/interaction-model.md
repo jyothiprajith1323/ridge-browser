@@ -35,7 +35,7 @@ Both are unavailable, with the reason, until the page engine reports `Split` and
 
 Settings > Tabs > Tab layout chooses, and so does "Switch between vertical and horizontal tabs" in Ctrl+K. Vertical is the default. It is the same list in both: order, groups, pins, dragging, menus and keys do not change.
 
-- Horizontal tabs share the row, from 208 units down to 140 each. The open tab has at least 184, so that its site can be read beside its buttons. After that the row scrolls, with the wheel or by moving through the tabs, and a line at either end says that more tabs are out of view. New tab and the button for searching all tabs stay at its end. Tabs keep their width while the pointer is on the row, so the next close button comes under it.
+- Horizontal tabs share the row, from 208 units down to 140 each. The open tab, and one that plays sound, has at least 184, so that its site can be read beside its buttons. After that the row scrolls, with the wheel or by moving through the tabs, and a line at either end says that more tabs are out of view. New tab and the button for searching all tabs stay at its end. Tabs keep their width while the pointer is on the row, so the next close button comes under it.
 - A line under a group's name and its tabs shows where the group ends. The open tab has its bar on top.
 - The lists at the sidebar's foot are in one button in the toolbar. Collapsing the sidebar is unavailable, with that reason.
 - Under 1100 units the wordmark and the workspace's name go. The workspace's picture stays.

@@ -11,7 +11,7 @@ namespace Ridge.Presentation.Controls;
 public sealed class Strip : Panel
 {
     private const double Least = 140, Most = 208;
-    /// <summary>The open tab also has a close button and signs, and its site must stay readable beside them.</summary>
+    /// <summary>The open tab and one with sound have more buttons, and their site must stay readable beside them.</summary>
     private const double Open = 184;
     private double each = Most, open = Most;
     private int before;
@@ -26,7 +26,8 @@ public sealed class Strip : Panel
         new FrameworkPropertyMetadata(double.PositiveInfinity, FrameworkPropertyMetadataOptions.AffectsMeasure));
     public double View { get => (double)GetValue(ViewProperty); set => SetValue(ViewProperty, value); }
 
-    private double Wide(UIElement child) => (child as FrameworkElement)?.DataContext is Tab { Current: true } ? open : each;
+    internal static bool NeedsMore(object? data) => data is Tab tab && (tab.Current || tab.ShowsSound);
+    private double Wide(UIElement child) => NeedsMore((child as FrameworkElement)?.DataContext) ? open : each;
 
     /// <summary>Tabs keep their width while the pointer is here, so that the next close button comes under it.</summary>
     protected override void OnMouseLeave(System.Windows.Input.MouseEventArgs e)
@@ -55,8 +56,8 @@ public sealed class Strip : Panel
             double Share(double room, int among) => among == 0 || double.IsInfinity(room) ? Most : Math.Floor(Math.Clamp(room / among, least, Most));
             each = open = Share(Room - used, tabs);
             var wanted = Math.Clamp(View, 92, Open);
-            if (each < wanted && InternalChildren.OfType<FrameworkElement>().Any(c => c.DataContext is Tab { Current: true }))
-                (open, each) = (wanted, Share(Room - used - wanted, tabs - 1));
+            var more = InternalChildren.OfType<FrameworkElement>().Count(c => NeedsMore(c.DataContext));
+            if (each < wanted && more > 0) (open, each) = (wanted, Share(Room - used - (more * wanted), tabs - more));
         }
         var along = used;
         foreach (UIElement child in InternalChildren)

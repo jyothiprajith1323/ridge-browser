@@ -167,8 +167,8 @@
         <!-- A short tab has no room to keep free for a button that is not showing, so it goes over the title. -->
         <MultiDataTrigger>
           <MultiDataTrigger.Conditions><Condition Binding="{Binding IsCurrent, ElementName=Button}" Value="False"/><Condition Binding="{Binding Across, ElementName=Self}" Value="True"/>
-            <!-- Beside a sign it keeps its own place, or the two would change places when the tab is opened. -->
-            <Condition Binding="{Binding ShowsSound}" Value="False"/><Condition Binding="{Binding Suspended}" Value="False"/><Condition Binding="{Binding Paired}" Value="False"/></MultiDataTrigger.Conditions>
+            <!-- Beside the sound button it keeps its own place, or the two would change places when the tab is opened. -->
+            <Condition Binding="{Binding ShowsSound}" Value="False"/></MultiDataTrigger.Conditions>
           <Setter TargetName="Close" Property="Grid.Column" Value="1"/>
           <Setter TargetName="Close" Property="HorizontalAlignment" Value="Right"/>
           <Setter TargetName="Close" Property="Background" Value="{DynamicResource Hover}"/>

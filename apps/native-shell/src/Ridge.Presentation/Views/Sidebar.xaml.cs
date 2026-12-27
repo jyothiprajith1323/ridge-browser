@@ -96,6 +96,9 @@ public partial class Sidebar : UserControl
         }
         wanted.AddRange(w.Tabs.Where(t => !t.Pinned && !t.Grouped));
         Sync(rows, wanted);
+        var sounds = rows.Count(Strip.NeedsMore);
+        if (sounds != wide) FindIn<Strip>(Rows)?.InvalidateMeasure();
+        wide = sounds;
         // Moved, pinned or grouped: it can be out of view now. The engine's reports come here too and move nothing.
         var open = shell.Tab;
         var now = (open, pins.IndexOf(open), rows.IndexOf(open));
@@ -105,6 +108,8 @@ public partial class Sidebar : UserControl
     }
 
     private (Tab, int, int) placed;
+    /// <summary>How many tabs in the row need more room than the others.</summary>
+    private int wide;
 
     /// <summary>Tab comes in at the open tab, not at the first row or the one that had the focus last.</summary>
     private void OnEnter(object sender, KeyboardFocusChangedEventArgs e)
