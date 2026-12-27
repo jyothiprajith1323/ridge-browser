@@ -11,12 +11,16 @@ export const REAL_ACCOUNTS: boolean = false;
 
 /** Fixed words only. They reach the history; the address and the server's words do not. */
 export type Code = "real_off" | "address" | "not_listed" | "private_address" | "redirects" | "not_text" | "http_error"
-  | "network" | "timeout" | "cancelled" | "too_large" | "bad_answer" | "signed_out" | "not_found" | "doubtful" | "invalid";
+  | "network" | "timeout" | "cancelled" | "too_large" | "bad_answer" | "signed_out" | "not_found" | "doubtful" | "invalid"
+  // Only from publishing. Ridge does not know these as the result of a tool.
+  | "stopped" | "changed" | "shared_event" | "picture_changed" | "not_jpeg";
 export class FetchError extends Error {
   readonly code: Code;
   /** True when the server may have acted on the request although no clear answer came. */
   readonly doubtful: boolean;
-  constructor(code: Code, doubtful = false) { super(code); this.code = code; this.doubtful = doubtful; }
+  /** What a service answered, if it said no. */
+  readonly status: number | undefined;
+  constructor(code: Code, doubtful = false, status?: number) { super(code); this.code = code; this.doubtful = doubtful; this.status = status; }
 }
 
 /** How to reach a host. Tests pass their own; the program has no way to. */
@@ -57,7 +61,7 @@ export const isHost = (host: string) => host.length <= 253
   && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/.test(host);
 
 export interface Ask {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PATCH";
   headers?: Record<string, string>;
   body?: string;
   most: number;
@@ -85,7 +89,7 @@ export async function ask(network: Network, url: URL, hosts: readonly string[], 
     // A new agent for each request: no proxy, no reused connection, no session.
     const agent = new Agent({ keepAlive: false, maxCachedSessions: 0 });
     let sent = false;
-    const fail = (code: Code) => { reject(new FetchError(code, sent && how.method === "POST")); call.destroy(); agent.destroy(); };
+    const fail = (code: Code) => { reject(new FetchError(code, sent && (how.method ?? "GET") !== "GET")); call.destroy(); agent.destroy(); };
     const call = request({
       agent, host: url.hostname, servername: url.hostname, port: to.port, path: url.pathname + url.search, method: how.method ?? "GET",
       ca: network.ca as string | string[], rejectUnauthorized: true, minVersion: "TLSv1.2", signal: how.signal, maxHeaderSize: 32_768,

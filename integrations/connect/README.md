@@ -11,16 +11,43 @@ Programs that reach outside this computer. **They are finished against pretend s
 | `research.ts` | Reads one page of a listed website |
 | `server.ts` | The MCP side, and the question to `ridge assistant` before each call |
 | `ridge_connect_mcp.ts` | The program an assistant would start |
-| `pretend.ts` | The pretend server for the tests |
+| `pretend.ts`, `pretend_ridge.ts` | The pretend servers and a stand-in for Ridge, for the tests |
 | `service.ts` | A signed-in call to one service, and what counts as doubtful |
 | `mail.ts` | Search and read mail, and put a draft into Drafts |
-| `social.ts` | Publishes one approved text once, on LinkedIn or Instagram. No tool reaches it, and `ridge assistant send` is not connected to it yet |
 | `google.ts` | Reads the calendar and files in picked Drive folders |
+| `social.ts` | `deliver`: uses one approval once, for LinkedIn, Instagram or the calendar. No tool reaches it |
+| `calendar.ts` | Creates or changes the one approved event |
+| `desk.ts` | Asks `ridge assistant` to `claim`, `still` and `finish` |
+| `publish.ts` | The owner's program that puts these together |
+
+## Publishing one approval
+
+```sh
+node publish.ts --ridge /absolute/ridge --workspace /absolute/folder ID
+```
+
+It claims the request, publishes it and tells Ridge what became of it. It prints one line and ends with 0 for sent, 1 for failed, 2 for wrong use, 3 if Ridge refused, and 4 for unknown. **For now nothing goes out and no network is used.** Ridge refuses the claim with `refused real_off`. If it did not, the program would end as `failed real_off`.
+
+- Nothing is repeated. An answer that is not clear is `unknown`, and the owner looks at the service.
+- Right before the step that others can see, Ridge is asked whether the request may still go out. Ridge holds no lock after that, so a stop in the same moment comes too late.
+- Nothing goes out later than 240 seconds after the start. Ridge gives up after 300.
+- A program killed after the claim reports nothing. Ridge turns that request into `unknown`.
+
+**Pictures.** The picture for Instagram is loaded before the container is made and again before publishing: public address, no redirect, JPEG by its first bytes, 8 MB at most, and exactly the approved SHA-256. A gap is left. Instagram loads the picture itself and never says what it got, so a host that answers Instagram differently, or swaps the picture for a moment, is not noticed. Use a host you control.
+
+**Events.** No guests, and Google is asked to tell nobody.
+
+- The ID of a new event comes from the digest of the approval, so a repeat cannot make a second event. After an unclear answer the event is looked up once, and only an exact match counts as sent.
+- A change goes through only for the version that was approved. An event with guests, or a whole series, is refused as `shared_event`.
+- A change replaces the notes of the event with the approved text. If no place is given, the old one stays.
+- Notes with HTML in them are refused, because Google would show them differently from what the owner read.
 
 ## Calendar and files
 
-- `calendar.list` reads title, time and place. Guests and notes are left out. New or changed events are not built: an invitation reaches other people, so they need the approval step.
-- `files.search` and `files.read` read plain text and Google documents that lie directly in a folder added with `ridge assistant folder add PROFILE ID`. No upload, sharing or deletion.
+- `calendar.list` reads title, time and place, and the `id` and `etag` that a change needs. Guests and notes are left out.
+- `files.search` and `files.read` read plain text and Google documents that lie directly in a folder the owner picked. No upload, sharing or deletion.
+- For a folder picked together with its subfolders they go five levels down, through at most 100 folders and 10 requests to find them. `more` says that something may have been left out. Before a file is read, the way up from it to the picked folder is checked, folder by folder.
+- Shortcuts are never followed, and shared drives are not covered.
 - Google's permission `drive.readonly` covers the whole Drive. **The limit to picked folders is kept by Ridge, not by Google.**
 
 ## Mail
@@ -45,6 +72,10 @@ The owner lists each website with `ridge assistant site add PROFILE HOST` and al
 - Hidden text is left out where the page's own attributes show it. Text hidden by a style sheet is not recognised.
 - The history holds the tool and a fixed word such as `not_listed`, never the address.
 
+## Tests
+
 ```sh
 node --test "integrations/connect/*.test.ts"
 ```
+
+`end_to_end.test.ts` runs only if `RIDGE_PRETEND` names a program that prepares approved requests. The file says how it is called.
