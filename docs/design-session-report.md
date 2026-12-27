@@ -13,18 +13,18 @@ The new Ridge layout is designed, built and tested, but the real Ridge window do
 
 ## For a reviewer checking this work
 
-This report is on `main`, but the work it describes is not. The code is on the branch `campaign/ridge-experience`, and the links below go there.
+Everything below is on the branch `campaign/ridge-experience`, not on `main`.
 
 | Claim | Where to check it |
 |---|---|
-| The rules pass 90 of 90 tests | [`Cases.cs`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/apps/native-shell/tests/Ridge.Experience.Tests/Cases.cs), and the `native-build` checks on pull request 21 |
-| 89 screens were drawn with no failed checks | [`Renderer.cs`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/apps/native-shell/preview/Ridge.Preview/Renderer.cs) draws and checks them. This ran on the owner's Windows PC, not on GitHub; 22 of the pictures are in [`native-design`](https://github.com/jyothiprajith1323/ridge-browser/tree/campaign/ridge-experience/docs/screenshots/native-design) |
-| The rules have no network code | [`Ridge.Experience`](https://github.com/jyothiprajith1323/ridge-browser/tree/campaign/ridge-experience/apps/native-shell/src/Ridge.Experience) |
-| Without an engine every address is refused | `NoEngine` in [`Engine.cs`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/apps/native-shell/src/Ridge.Experience/Engine.cs) |
-| Colours meet the contrast limits | `node scripts/check_tokens.mjs`, with [`tokens.json`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/design/tokens.json) |
-| Behaviour matches the description | [Interaction model](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/docs/interaction-model.md) against [`ShellModel.cs`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/apps/native-shell/src/Ridge.Experience/ShellModel.cs) and [`Ridge.Presentation`](https://github.com/jyothiprajith1323/ridge-browser/tree/campaign/ridge-experience/apps/native-shell/src/Ridge.Presentation) |
+| The rules pass 90 of 90 tests | [`Cases.cs`](../apps/native-shell/tests/Ridge.Experience.Tests/Cases.cs), and the `native-build` checks on pull request 21 |
+| 89 screens were drawn with no failed checks | [`Renderer.cs`](../apps/native-shell/preview/Ridge.Preview/Renderer.cs) draws and checks them. This ran on the owner's Windows PC, not on GitHub; 22 of the pictures are in [`native-design`](screenshots/native-design) |
+| The rules have no network code | [`Ridge.Experience`](../apps/native-shell/src/Ridge.Experience) |
+| Without an engine every address is refused | `NoEngine` in [`Engine.cs`](../apps/native-shell/src/Ridge.Experience/Engine.cs) |
+| Colours meet the contrast limits | `node scripts/check_tokens.mjs`, with [`tokens.json`](../design/tokens.json) |
+| Behaviour matches the description | [Interaction model](interaction-model.md) against [`ShellModel.cs`](../apps/native-shell/src/Ridge.Experience/ShellModel.cs) and [`Ridge.Presentation`](../apps/native-shell/src/Ridge.Presentation) |
 
-Where a second opinion helps most: the horizontal tabs in [`Sidebar.xaml.cs`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/apps/native-shell/src/Ridge.Presentation/Views/Sidebar.xaml.cs), changing shortcuts in [`KeyChoices.cs`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/apps/native-shell/src/Ridge.Experience/KeyChoices.cs), undo in `ShellModel.cs`, and reading the saved file in [`StateFile.cs`](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/apps/native-shell/src/Ridge.Experience/StateFile.cs).
+Where a second opinion helps most: the horizontal tabs in [`Sidebar.xaml.cs`](../apps/native-shell/src/Ridge.Presentation/Views/Sidebar.xaml.cs), changing shortcuts in [`KeyChoices.cs`](../apps/native-shell/src/Ridge.Experience/KeyChoices.cs), undo in `ShellModel.cs`, and reading the saved file in [`StateFile.cs`](../apps/native-shell/src/Ridge.Experience/StateFile.cs).
 
 ## Pending: tasks that can be assigned
 
@@ -94,11 +94,11 @@ The screens cover 1366 × 768, 1920 × 1080 and 2560 × 1440, and scaling at 100
 
 ### Documents
 
-- [Design system](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/docs/design-system.md): colours, type, spacing and parts
-- [Interaction model](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/docs/interaction-model.md): how everything behaves
-- [Keyboard shortcuts](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/docs/keyboard-shortcuts.md)
-- [Visual acceptance](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/docs/visual-acceptance.md): pictures, before and after, what the reviews found, and how to build and start the preview
-- [Recommendations](https://github.com/jyothiprajith1323/ridge-browser/blob/campaign/ridge-experience/docs/experience-recommendations.md): the research on other browsers and MCP servers
+- [Design system](design-system.md): colours, type, spacing and parts
+- [Interaction model](interaction-model.md): how everything behaves
+- [Keyboard shortcuts](keyboard-shortcuts.md)
+- [Visual acceptance](visual-acceptance.md): pictures, before and after, what the reviews found, and how to build and start the preview
+- [Recommendations](experience-recommendations.md): the research on other browsers and MCP servers
 
 ## The 22 recommendations
 
