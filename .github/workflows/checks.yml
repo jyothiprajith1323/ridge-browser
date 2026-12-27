@@ -128,7 +128,7 @@ jobs:
           global-json-file: apps/native-shell/global.json
       - name: Locked restore and build
         run: |
-          $projects = "tests/Ridge.Shell.Tests", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live"
+          $projects = "tests/Ridge.Shell.Tests", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live", "bench/Ridge.Shell.Bench"
           foreach ($project in $projects) {
             dotnet restore $project --locked-mode
             if ($LASTEXITCODE -ne 0) { throw "restore $project" }

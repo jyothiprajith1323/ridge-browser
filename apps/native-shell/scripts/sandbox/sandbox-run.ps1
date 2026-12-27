@@ -34,7 +34,8 @@ UNVERIFIED (each needs a first real run to confirm):
   U4 loopback (127.0.0.1) works with Networking=Disable;
   U5 resolved: live-check.ps1 has -BinDir since 0.11.
 #>
-param([switch]$Accessibility)
+# -Bench takes scenario names for bench.ps1, such as "tabs,window", and runs only that (ridge-bench.wsb).
+param([switch]$Accessibility, [string]$Bench = "")
 $ErrorActionPreference = "Stop"
 $In = "C:\RidgeLive\input"
 $Out = "C:\RidgeLive\results"
@@ -184,6 +185,27 @@ if ($Accessibility) {
     Get-Process Narrator -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
     Finish $worst "accessibility trace copied; close the sandbox to discard everything else"
+}
+if ($Bench) {
+    # Only the measurements against Edge. The raw rows are copied out every minute, so that a stopped or
+    # closed Sandbox loses nothing already measured.
+    $benchScript = Join-Path $Work "native-shell\scripts\bench.ps1"
+    if (-not (Test-Path $benchScript)) { Finish 2 "BLOCKED: this input has no bench.ps1" }
+    $benchResults = Join-Path $userResults "bench"
+    Note "starting bench.ps1 -Scenario $Bench as the throwaway user"
+    $p = Start-Process $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $userResults -PassThru `
+        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$benchScript`"", "-BinDir", "`"$Work\bin`"", "-Results", "`"$benchResults`"", "-Scenario", $Bench `
+        -RedirectStandardOutput (Join-Path $userResults "console.txt") -RedirectStandardError (Join-Path $userResults "console-error.txt")
+    $null = $p.Handle
+    $deadline = (Get-Date).AddMinutes(90)
+    while (-not $p.WaitForExit(60000) -and (Get-Date) -lt $deadline) {
+        Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run -ErrorAction SilentlyContinue
+    }
+    if ($p.HasExited) { $code = $p.ExitCode } else { Note "bench stopped after 90 minutes"; Stop-Process -Id $p.Id -Force; $code = 3 }
+    if ("$code" -eq "") { Note "bench exit code unavailable"; $code = 2 }
+    Note "bench exit $code (0 complete, 2 blocked, 3 stopped early or some rows not complete)"
+    Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
+    Finish $code "measurements copied; close the sandbox to discard everything else"
 }
 $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"", "-Isolated",
     "-Results", "`"$userResults\live-results`"", "-BinDir", "`"$Work\bin`"")

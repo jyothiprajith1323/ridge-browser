@@ -1,0 +1,160 @@
+// Opens the application's own window with a chosen number of synthetic tabs, for scripts/bench.ps1 to
+// measure from outside. The application itself has no command-line options, so this is a separate
+// program. It uses the same startup checks as the application, and there is no way past them.
+//
+//   Ridge.Shell.Bench <fixture folder> --tabs N --load N
+//                     [--churn N --block N --delay N --hold N --period N --rest N]
+//
+// The folder holds tab1, tab2 and so on, each with index.html and style.css. Times are in seconds.
+// Output is lines of "ridge-bench name=milliseconds since the process started": fixed names and
+// integers only, never a path. The window stays open until it is asked to close.
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using Ridge.Shell.Policy;
+
+namespace Ridge.Shell.Bench;
+
+internal static class BenchProgram
+{
+    private const int BadArguments = 2;
+    private const int Incomplete = 20;
+
+    private static readonly DateTime Started = Process.GetCurrentProcess().StartTime;
+
+    [STAThread]
+    private static int Main(string[] args)
+    {
+        // Before the startup checks, so that a mistake leaves no session folder behind.
+        if (Scenario.Parse(args) is not { } scenario)
+        {
+            Mark("badarguments");
+            return BadArguments;
+        }
+        var code = Program.Start(out var session, out var runtime);
+        if (code != Program.Ok)
+        {
+            Mark("refused");
+            return code;
+        }
+        var tabs = Enumerable.Range(1, scenario.Tabs).Select(n => new FixtureTab(
+            $"Tab {n}", $"https://tab{n}.ridge.invalid/index.html", [$"https://tab{n}.ridge.invalid/style.css"])).ToList();
+        var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
+        var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, scenario.Fixtures));
+        var run = new Run(window, scenario);
+        window.Ready += async () => await run.Go();
+        app.Run(window);
+        return window.ExitCode != Program.Ok ? window.ExitCode : run.Failed ? Incomplete : Program.Ok;
+    }
+
+    public static void Mark(string name)
+    {
+        Console.Out.WriteLine($"ridge-bench {name}={(long)(DateTime.Now - Started).TotalMilliseconds}");
+        Console.Out.Flush();
+    }
+}
+
+/// <summary>What to open. Tabs beyond <paramref name="Load"/> stay unstarted until a churn cycle uses them.</summary>
+internal sealed record Scenario(
+    string Fixtures, int Tabs, int Load, int Churn, int Block, TimeSpan Delay, TimeSpan Hold, TimeSpan Period, TimeSpan Rest)
+{
+    private const int MostTabs = 100;
+
+    /// <returns>Null when anything is unknown, missing or out of range.</returns>
+    public static Scenario? Parse(string[] args)
+    {
+        if (args.Length % 2 == 0 || !Directory.Exists(args[0])) return null;
+        var values = new Dictionary<string, int>
+        {
+            ["--tabs"] = 0, ["--load"] = 0, ["--churn"] = 0, ["--block"] = 1,
+            ["--delay"] = 0, ["--hold"] = 0, ["--period"] = 0, ["--rest"] = 0,
+        };
+        for (var i = 1; i < args.Length; i += 2)
+        {
+            if (!values.ContainsKey(args[i]) || !int.TryParse(args[i + 1], out var value) || value is < 0 or > 3600) return null;
+            values[args[i]] = value;
+        }
+        var (tabs, load, churn, block) = (values["--tabs"], values["--load"], values["--churn"], values["--block"]);
+        if (tabs is < 1 or > MostTabs || load < 1 || load + churn > tabs || block < 1) return null;
+        var folder = Path.GetFullPath(args[0]);
+        for (var n = 1; n <= tabs; n++)
+            if (!File.Exists(Path.Combine(folder, $"tab{n}", "index.html"))) return null;
+        return new Scenario(folder, tabs, load, churn, block, TimeSpan.FromSeconds(values["--delay"]),
+            TimeSpan.FromSeconds(values["--hold"]), TimeSpan.FromSeconds(values["--period"]), TimeSpan.FromSeconds(values["--rest"]));
+    }
+}
+
+internal sealed class Run(ShellWindow window, Scenario scenario)
+{
+    private static readonly TimeSpan LoadDeadline = TimeSpan.FromSeconds(120);
+
+    public bool Failed { get; private set; }
+
+    /// <summary>Called when the first tab has started. After the last line nothing here runs, so an idle
+    /// measurement sees the application only.</summary>
+    public async Task Go()
+    {
+        try
+        {
+            BenchProgram.Mark("ready");
+            // All at once, as Edge opens the pages it is given. A started tab that is not selected stays hidden.
+            for (var tab = 1; tab < scenario.Load; tab++) _ = window.StartTab(tab);
+            if (!await Until(() => window.Gates.Take(scenario.Load).All(g => g.Visible))) { Fail(); return; }
+            BenchProgram.Mark("allloaded");
+            if (scenario.Churn > 0 && !await Churn()) { Fail(); return; }
+            BenchProgram.Mark("done");
+        }
+        catch (Exception)
+        {
+            // Not described: a message or a stack trace could contain a path.
+            Fail();
+        }
+    }
+
+    /// <summary>
+    /// Open a tab, hold it, close it, again and again. The application cannot close a tab, so this
+    /// removes and disposes the view itself: it measures the engine and the control, not a feature.
+    /// The window keeps its reference to each disposed control, which adds a little managed memory.
+    /// </summary>
+    private async Task<bool> Churn()
+    {
+        await Task.Delay(scenario.Delay);
+        for (var cycle = 1; cycle <= scenario.Churn; cycle++)
+        {
+            var clock = Stopwatch.StartNew();
+            // A tab starts once, so every cycle uses a new one.
+            var tab = scenario.Load + cycle - 1;
+            window.Select(tab);
+            if (!await Until(() => window.Gates[tab].Visible)) return false;
+            await Task.Delay(scenario.Hold);
+            // Hidden before it goes. The window goes on setting it to hidden, which is no change.
+            window.Select(0);
+            if (window.Views[tab] is not { } view) return false;
+            window.ViewHost.Children.Remove(view);
+            view.Dispose();
+            var left = scenario.Period - clock.Elapsed;
+            if (left > TimeSpan.Zero) await Task.Delay(left);
+            if (cycle % scenario.Block != 0) continue;
+            BenchProgram.Mark($"cycle{cycle}");
+            await Task.Delay(scenario.Rest); // quiet while the script takes its sample
+        }
+        return true;
+    }
+
+    private void Fail()
+    {
+        Failed = true;
+        BenchProgram.Mark("failed");
+    }
+
+    private static async Task<bool> Until(Func<bool> what)
+    {
+        var clock = Stopwatch.StartNew();
+        while (!what())
+        {
+            if (clock.Elapsed > LoadDeadline) return false;
+            await Task.Delay(20);
+        }
+        return true;
+    }
+}

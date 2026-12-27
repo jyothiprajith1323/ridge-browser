@@ -78,11 +78,14 @@ try {
 
     function Sessions { @(Get-ChildItem $data -Directory -Filter "session-*" -ErrorAction SilentlyContinue | ForEach-Object Name) }
     function Tree([int]$id) {
-        $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId
+        $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CreationDate
+        $born = @{}; foreach ($q in $all) { $born[[int]$q.ProcessId] = $q.CreationDate }
         $found = @($id); $queue = @($id)
         while ($queue.Count) {
-            $next = @($all | Where-Object { $queue -contains $_.ParentProcessId } | ForEach-Object { [int]$_.ProcessId } |
-                Where-Object { $found -notcontains $_ })
+            # Windows reuses process ids and never clears a parent id. A process older than its supposed
+            # parent belongs to another tree, and must be neither counted nor stopped.
+            $next = @($all | Where-Object { $queue -contains $_.ParentProcessId -and $_.CreationDate -ge $born[[int]$_.ParentProcessId] } |
+                ForEach-Object { [int]$_.ProcessId } | Where-Object { $found -notcontains $_ })
             $found += $next; $queue = $next
         }
         $found
@@ -211,7 +214,29 @@ public static class Shot {
         Add-Content (Join-Path $Results "checks.txt") "BLOCKED measurements: Edge not found"
         exit $(if ($script:failed) { 1 } else { 2 })
     }
-    $fixture = ([Uri](Join-Path $(if ($BinDir) { Split-Path $bin.shell } else { Join-Path $root "src/Ridge.Shell" }) "Fixtures/alpha/index.html")).AbsoluteUri
+    $pages = @(foreach ($page in "alpha", "beta") {
+        ([Uri](Join-Path $(if ($BinDir) { Split-Path $bin.shell } else { Join-Path $root "src/Ridge.Shell" }) "Fixtures/$page/index.html")).AbsoluteUri
+    })
+    # Edge opens as many pages as this Ridge build starts by itself. The uncounted Ridge warm-up says how
+    # many: two in builds that start every tab, one in builds that start a tab when it is selected.
+    $script:edgePages = 1
+    $script:edgeLoaded = ""
+
+    # How many fixture pages Edge has loaded, read from its tab titles: a tab has its page's title only
+    # once the page has loaded. Used in the warm-up only, because accessibility changes what it measures.
+    function Edge-Loaded($p) {
+        $tab = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::ControlTypeProperty), ([System.Windows.Automation.ControlType]::TabItem)
+        $count = 0; $end = (Get-Date).AddSeconds(10)
+        do {
+            try {
+                $window = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+                $count = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $tab) | Where-Object { $_.Current.Name -match '(Alpha|Beta) fixture' }).Count
+            } catch { $count = 0 }
+            if ($count -ge $script:edgePages) { break }
+            Start-Sleep -Milliseconds 500
+        } while ((Get-Date) -lt $end)
+        if ($count) { $count } else { "" } # none readable is unknown, not zero: the fixture was drawn
+    }
 
     function Fixture-Shown($p) {
         $p.Refresh()
@@ -220,8 +245,10 @@ public static class Shot {
         $c = $bitmap.GetPixel([Math]::Min(60, $bitmap.Width - 1), [int]($bitmap.Height / 2)); $bitmap.Dispose()
         $c.R -eq 0x17 -and $c.G -eq 0x18 -and $c.B -eq 0x1b
     }
-    function Measure-One([string]$kind) {
+    function Measure-One([string]$kind, [switch]$Warmup) {
         $profile = $null
+        # Edge or WebView2 processes left by an earlier row compete with this one, so they are recorded.
+        $others = @(Get-Process msedge, msedgewebview2 -ErrorAction SilentlyContinue).Count
         # Free memory changes the result on a small machine, so every row records it.
         $free = [Math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
         $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -234,7 +261,8 @@ public static class Shot {
             $profile = Join-Path ([IO.Path]::GetTempPath()) "ridge-edge-baseline-$([guid]::NewGuid().ToString('N'))"
             $p = Start-Process $edge -PassThru -ArgumentList "--user-data-dir=`"$profile`"", "--inprivate",
                 "--no-first-run", "--no-default-browser-check", "--disable-sync",
-                "--disable-features=msImplicitSignin", "--disable-background-networking", "--window-size=1100,720", "`"$fixture`""
+                "--disable-features=msImplicitSignin", "--disable-background-networking", "--window-size=1100,720",
+                (($pages | Select-Object -First $script:edgePages | ForEach-Object { "`"$_`"" }) -join " ")
         }
         # The same two milestones for both: a top-level window exists, then the fixture's colour is drawn.
         $windowed = Until { $p.Refresh(); $p.MainWindowHandle -ne 0 } 60
@@ -262,12 +290,35 @@ public static class Shot {
             processes = $processes.Count
             free_mib_at_start = $free
         }
+        # Renderer processes, extensions apart. Not a page count: engines keep spares and may share one.
+        $ids = @($processes | ForEach-Object Id)
+        $renderers = @(Get-CimInstance Win32_Process -Property ProcessId, CommandLine | Where-Object {
+            $ids -contains [int]$_.ProcessId -and $_.CommandLine -match '--type=renderer' -and $_.CommandLine -notmatch '--extension-process' }).Count
+        if ($Warmup -and $kind -eq "edge") { $script:edgeLoaded = Edge-Loaded $p }
         $closing = [Diagnostics.Stopwatch]::StartNew()
         Close-Own $p "$kind measurement"
         $row | Add-Member close_s ([Math]::Round($closing.Elapsed.TotalSeconds, 2))
         # Fixed names and integers only, so the line is safe to keep in the results.
         $line = if (Test-Path $marks) { Get-Content $marks | Where-Object { $_ -match '^ridge-startup-ms( [a-z0-9]+=[0-9]+)+$' } | Select-Object -First 1 }
         $row | Add-Member startup_marks $(if ($line) { $line.Substring(17) } else { "" })
+        # Columns added on 2026-12-27, after the older ones so that earlier results stay comparable.
+        # requested: pages opened. loaded: pages known to have finished; blank means not known.
+        if ($kind -eq "edge") {
+            $requested = $script:edgePages; $loaded = $script:edgeLoaded
+            $evidence = if ("$loaded") { "tab titles, in the warm-up" } else { "tab titles not readable" }
+        }
+        elseif ($line) {
+            $requested = [regex]::Matches($line, ' navigate[0-9]+=').Count
+            # shown0 proves the first page only. A second page's start is recorded, its end is not.
+            $loaded = if ($shown -and $requested -eq 1) { 1 } else { "" }
+            $evidence = "startup marks"
+        }
+        else { $requested = ""; $loaded = ""; $evidence = "this build reports no marks" }
+        $row | Add-Member pages_requested $requested
+        $row | Add-Member pages_loaded $loaded
+        $row | Add-Member pages_evidence $evidence
+        $row | Add-Member renderers $renderers
+        $row | Add-Member other_engine_processes_at_start $others
         Remove-Item $marks -ErrorAction SilentlyContinue
         if ($profile) { Start-Sleep 2; Remove-Item -Recurse -Force $profile -ErrorAction SilentlyContinue }
         $row
@@ -275,7 +326,11 @@ public static class Shot {
 
     $kinds = @("ridge", "edge") + @(if ($BaselineExe) { "baseline" })
     if ($BaselineExe -and -not (Test-Path $BaselineExe)) { throw "the baseline build was not found" }
-    foreach ($kind in $kinds) { Measure-One $kind | Out-Null }
+    # Ridge is first in $kinds, so Edge's page count is settled before Edge's own warm-up.
+    foreach ($kind in $kinds) {
+        $warm = Measure-One $kind -Warmup
+        if ($kind -eq "ridge" -and $warm.pages_requested) { $script:edgePages = [Math]::Min($pages.Count, [int]$warm.pages_requested) }
+    }
     $rows = foreach ($n in 1..$Runs) {
         # The order rotates each run, so no build is always first.
         $shift = $n % $kinds.Count
@@ -295,6 +350,17 @@ public static class Shot {
     $summary | Export-Csv (Join-Path $Results "summary.csv") -NoTypeInformation
     $summary | Format-Table | Out-String | Write-Host
     Record "every measured run showed the fixture" (-not ($rows | Where-Object { -not $_.shown }))
+    # A memory or process comparison means something only when both sides opened the same number of pages.
+    $compared = @($rows | Where-Object { $_.kind -in "ridge", "edge" })
+    $unequal = @($compared | Where-Object { "$($_.pages_requested)" -ne "$script:edgePages" -or
+        ("$($_.pages_loaded)" -and "$($_.pages_loaded)" -ne "$script:edgePages") })
+    Record "Ridge and Edge opened the same number of pages" ($unequal.Count -eq 0) "($script:edgePages each)"
+    if ($compared | Where-Object { "$($_.pages_loaded)" -eq "" }) {
+        Add-Content (Join-Path $Results "checks.txt") "NOTE some rows could not confirm how many pages finished loading; see pages_evidence"
+    }
+    if ($rows | Where-Object { $_.kind -eq "baseline" -and "$($_.pages_requested)" -ne "$script:edgePages" }) {
+        Add-Content (Join-Path $Results "checks.txt") "NOTE the baseline build's page count is unknown or different; do not compare its memory or processes"
+    }
 
     Write-Host "Results are in the '$(Split-Path $Results -Leaf)' folder. Check the screenshots by eye."
     # 3 when nothing failed but event rows were not run: an incomplete matrix is not a pass.

@@ -13,5 +13,7 @@
     <Content Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />
     <!-- The live harness drives the same window. It is a separate program, never part of this one. -->
     <InternalsVisibleTo Include="Ridge.Shell.Live" />
+    <!-- So does the benchmark, for the same reason: the application itself has no options. -->
+    <InternalsVisibleTo Include="Ridge.Shell.Bench" />
   </ItemGroup>
 </Project>

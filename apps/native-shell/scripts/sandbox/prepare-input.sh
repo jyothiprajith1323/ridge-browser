@@ -17,7 +17,10 @@ trap 'rm -rf -- "$work"' EXIT
 git -C "$repo" archive "$commit" apps/native-shell | tar -x -C "$work"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 mkdir -p "$out/bin"
-for pair in Preflight:src/Ridge.Preflight Shell:src/Ridge.Shell Live:live/Ridge.Shell.Live; do
+pairs=(Preflight:src/Ridge.Preflight Shell:src/Ridge.Shell Live:live/Ridge.Shell.Live)
+# Older commits, such as a baseline, do not have the measurement program.
+if [ -d "$work/apps/native-shell/bench/Ridge.Shell.Bench" ]; then pairs+=(Bench:bench/Ridge.Shell.Bench); fi
+for pair in "${pairs[@]}"; do
   dotnet publish "$work/apps/native-shell/${pair#*:}" -c Release -r win-x64 --self-contained \
     -p:RestoreLockedMode=false -m:2 -o "$out/bin/${pair%%:*}" >/dev/null
 done
