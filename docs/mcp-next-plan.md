@@ -204,4 +204,18 @@ An item counts as done only when its tests above pass. If one cannot be tested, 
 
 ## 14. What was built
 
-Not started.
+All ten items, on 2026-12-27, in pull request 15. First complete run: CI run 52097926864 at `055d3d3`, nine of nine jobs.
+
+| Item | Proven in CI |
+|---|---|
+| Drafts, help, history, switch, limits, permissions, tasks | Linux and Windows, as a library and as the real program |
+| Page checks, one ordinary page and eight hostile ones | Linux, with a real Chromium and listeners that must stay silent |
+| Setup | Stand-in clients on Linux only |
+
+Three things differed from the plan or were found by the first runs:
+
+- On Windows, four sessions writing at once could wait longer than two seconds for the disk. A session now waits up to eight and empties the journal instead of deleting it.
+- A page that tries to leave at once never reports that it has loaded. The check now also accepts that loading has stopped.
+- The switches that widen access need a terminal, so their success is tested through the library and only their refusal through the program.
+
+**Not proven yet:** setup with the real Claude Code and Codex, the setup folder on Windows, the Python SDK against the workspace, and whether a model picks the right tool. The owner's own registrations still use the four-tool server.
