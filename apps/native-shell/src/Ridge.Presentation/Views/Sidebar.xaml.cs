@@ -97,7 +97,8 @@ public partial class Sidebar : UserControl
         wanted.AddRange(w.Tabs.Where(t => !t.Pinned && !t.Grouped));
         Sync(rows, wanted);
         // Moved, pinned or grouped: it can be out of view now. The engine's reports come here too and move nothing.
-        var now = (w.Active, pins.IndexOf(w.Active), rows.IndexOf(w.Active));
+        var open = shell.Tab;
+        var now = (open, pins.IndexOf(open), rows.IndexOf(open));
         if (now == placed) return;
         placed = now;
         Reveal();
