@@ -20,7 +20,7 @@ Then **start a new session**. A running one does not see the server, and `/mcp` 
 4. Runs `claude mcp add-json ridge … --scope user`.
 5. Checks that every other server, the account entry and the settings file, which holds your hooks, are unchanged. If not, it takes its own entry back, or puts the earlier one back.
 
-Running it again changes nothing. A server called `ridge` that the script did not add is left alone.
+Running it again changes nothing. With a newer build it replaces its own entry, unless you added settings to that entry by hand: then it stops and says so, because the replacement would drop them. A server called `ridge` that the script did not add is left alone.
 
 ## Going back
 

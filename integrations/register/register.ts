@@ -77,6 +77,22 @@ export const sorted = (value: unknown): unknown => Array.isArray(value) ? value.
     ? Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, sorted(v)]) : value;
 const others = (all: Map<string, unknown>) => digest(JSON.stringify(sorted(Object.fromEntries([...all].filter(([n]) => n !== NAME)))));
 
+const OUR_TABLE = /^\s*\[\s*mcp_servers\.(ridge|"ridge")\s*[\].]/;
+
+/** Whether a person added something to our entry, such as an approval rule. An update would drop it. */
+function customised(name: Client, all: Map<string, unknown>): boolean {
+  if (name === "claude") {
+    const { type, command, args, timeout, env, ...more } = all.get(NAME) as any;
+    return Object.keys(more).length > 0 || timeout !== 10_000 || Object.keys(env ?? {}).length > 0;
+  }
+  let mine = false;
+  const lines = readFileSync(configFile(name), "utf8").split("\n").filter((line) => {
+    if (/^\s*\[/.test(line)) mine = OUR_TABLE.test(line);
+    return mine && line.trim() !== "" && !/^\s*#/.test(line);
+  }).map((line) => line.replace(/\s/g, "").split("=")[0]);
+  return lines.join() !== "[mcp_servers.ridge],command,args"; // exactly what `codex mcp add` writes
+}
+
 /** What a person would miss besides servers: for Claude Code the settings file, which holds hooks, and the account. */
 function rest(name: Client): string {
   const file = configFile(name);
@@ -90,7 +106,7 @@ function rest(name: Client): string {
   // Codex: every line outside our own tables, comments included.
   let mine = false;
   return digest(text.split("\n").filter((line) => {
-    if (/^\s*\[/.test(line)) mine = /^\s*\[mcp_servers\.ridge[\].]/.test(line);
+    if (/^\s*\[/.test(line)) mine = OUR_TABLE.test(line);
     return line.trim() !== "" && (!mine || /^\s*#/.test(line)); // a comment there belongs to what follows
   }).join("\n"));
 }
@@ -169,6 +185,9 @@ export function install(name: Client, binary: string, dry = false): string {
   if (now && !ours(now)) throw new Stop(`${name} already has a server called "${NAME}" that this script did not add. Nothing was changed.`);
   const target = place(binary, dry);
   if (now?.command === target) return "Already registered with this build. Nothing was changed.";
+  if (now && customised(name, before)) {
+    throw new Stop(`The entry "${NAME}" has settings that were added by hand, and an update would drop them. Nothing was changed. Note them, run uninstall and install, then add them again.`);
+  }
   if (dry) return `Would register "${NAME}" with ${name}, running ${target} mcp.`;
   const was = { others: others(before), rest: rest(name) };
   const copy = backup(name);

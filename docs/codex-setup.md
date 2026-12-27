@@ -20,5 +20,6 @@ Differences:
 approval_mode = "prompt"
 ```
 
+  An update stops when it finds such a rule, so that the rule is not lost. Note it, uninstall, install, and add it again.
 - Going back: `node integrations/register/register.ts uninstall codex`, or `codex mcp remove ridge`.
 - On Windows the file is `%USERPROFILE%\.codex\config.toml`. **Not tested on Windows.**

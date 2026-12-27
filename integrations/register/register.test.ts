@@ -100,6 +100,19 @@ test("a failed update keeps the earlier registration", posix, (t) => {
   assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), JSON.parse(before));
 });
 
+test("an update does not drop settings added by hand", posix, (t) => {
+  const { call, server, config } = setup(t);
+  call(["install", "claude", "--binary", server]);
+  const mine = JSON.parse(readFileSync(config, "utf8"));
+  mine.mcpServers.ridge.alwaysLoad = true;
+  writeFileSync(config, JSON.stringify(mine));
+  writeFileSync(server, SERVER + "// a newer build\n");
+  const out = call(["install", "claude", "--binary", server]);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /added by hand/);
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), mine);
+});
+
 test("key order is not a change, and a value or list order is", () => {
   const text = (v: unknown) => JSON.stringify(sorted(v));
   assert.equal(text({ a: { x: "1", y: "2" }, b: [1, 2] }), text({ b: [1, 2], a: { y: "2", x: "1" } }));
@@ -161,6 +174,23 @@ for (const name of ["claude", "codex"] as const) {
     const out = call(["install", name, "--binary", server]);
     assert.match(out.stdout, /no configuration before/, out.stderr);
     assert.match(call(["uninstall", name]).stdout, /^Removed/);
+  });
+  test(`an update of the installed ${name} works, and stops at settings added by hand`, real, (t) => {
+    const { base, call, server, config } = setup(t, process.env.RIDGE_BINARY);
+    const file = name === "claude" ? config : join(base, "codex", "config.toml");
+    // The same program with a byte added at the end counts as another build and still runs.
+    const build = (n: number) => { const path = join(base, `build${n}`); writeFileSync(path, Buffer.concat([readFileSync(server), Buffer.alloc(n)])); chmodSync(path, 0o700); return path; };
+    call(["install", name, "--binary", server]);
+    const update = call(["install", name, "--binary", build(1)]);
+    assert.match(update.stdout, /^Registered\./, update.stderr);
+    if (name === "claude") {
+      const c = JSON.parse(readFileSync(file, "utf8"));
+      c.mcpServers.ridge.alwaysLoad = true;
+      writeFileSync(file, JSON.stringify(c));
+    } else writeFileSync(file, readFileSync(file, "utf8") + '\n[mcp_servers.ridge.tools."draft.create"]\napproval_mode = "prompt"\n');
+    const before = readFileSync(file, "utf8");
+    assert.match(call(["install", name, "--binary", build(2)]).stderr, /added by hand/);
+    assert.equal(readFileSync(file, "utf8"), before);
   });
   test(`the installed ${name} accepts, connects and lets go`, real, (t) => {
     const { base, call, server, config } = setup(t, process.env.RIDGE_BINARY);
