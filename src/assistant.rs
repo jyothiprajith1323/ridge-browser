@@ -4,7 +4,7 @@
 //! the switch, the permission and the limit, do the work, write the history row. The name and the
 //! profile of an assistant come from its registration, never from a tool argument.
 use crate::store::{connect, definitions, reserve};
-use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use std::path::{Path, PathBuf};
 
 const APP_ID: i64 = 0x52494441; // RIDA
