@@ -15,7 +15,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Site } from "../headless/site.ts";
 import {
-  AS, enroll, home, install, NAME, PAGES, pageScript, place, PROFILES, put, status, Stop, uninstall, verify, workspace, type Client,
+  AS, enroll, home, install, NAME, PAGES, pageScript, place, profileOf, PROFILES, put, status, Stop, uninstall, verify, workspace, type Client,
 } from "../register/register.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -90,9 +90,9 @@ async function main(args: string[]): Promise<number> {
     return value;
   };
   const flag = (option: string) => { const at = args.indexOf(option); return at !== -1 && args.splice(at, 1).length === 1; };
-  const [binary, profile, pages, packed] = [take("--binary") ?? "", take("--profile") ?? "personal", take("--pages"), take("--pack")];
+  const [binary, profile, pages, packed] = [take("--binary") ?? "", take("--profile") ?? "", take("--pages"), take("--pack")];
   const [check, remove] = [flag("--check"), flag("--remove")];
-  if (args.length || (check && remove) || !PROFILES.includes(profile)) {
+  if (args.length || (check && remove) || (profile && !PROFILES.includes(profile))) {
     console.error(`usage: setup.ts [--profile ${PROFILES.join("|")}] [--binary PROGRAM] [--pages FOLDER] | --check | --remove | --pack NEWFOLDER --binary PROGRAM`);
     return 2;
   }
@@ -128,19 +128,24 @@ async function main(args: string[]): Promise<number> {
   const source = program(binary);
   if (!isAbsolute(source) || !existsSync(source)) throw new Stop("The program was not found.");
   const mine = ownerCopy(place(source, false));
+  const chosen = new Map<Client, string>();
   for (const name of clients) {
-    await step(name, () => install(name, source, false, profile));
+    // An update keeps the profile that is registered. Only `--profile` changes it.
+    let use = profile;
+    try { use ||= profileOf(name) || "personal"; } catch { use = "personal"; } // the next step says why it fails
+    chosen.set(name, use);
+    await step(name, () => install(name, source, false, use));
     await step(`${name}, connection`, () => verify(name));
     if (!folder) continue;
     await step(`${name}, page checks`, () => put(name, PAGES, () => {
       const ridge = place(source, false);
       const script = pageTools();
-      return { command: process.execPath, args: [script, "--enable-experimental", "--pages", folder, "--ridge", ridge, ...enroll(ridge, name, profile)] };
+      return { command: process.execPath, args: [script, "--enable-experimental", "--pages", folder, "--ridge", ridge, ...enroll(ridge, name, use)] };
     }));
   }
   const say = windows ? `& "${mine}"` : `"${mine}"`;
   console.log(`\nStart a new session to see the tools.\nYour own command:  ${say} assistant status`);
-  if (folder) for (const name of clients) console.log(`To allow page checks:  ${say} assistant allow ${AS[name]} ${profile} pages`);
+  if (folder) for (const name of clients) console.log(`To allow page checks:  ${say} assistant allow ${AS[name]} ${chosen.get(name)} pages`);
   return failures ? 1 : 0;
 }
 

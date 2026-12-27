@@ -332,10 +332,11 @@ fn an_event_is_checked_and_approved_as_a_whole() {
     let mut s = pretend().session(ME.0, ME.1).unwrap();
     let draft = s.create("note", "Lunch", "Bring the plan").unwrap().id;
     let bare = s.create("note", "", "No title").unwrap().id;
+    let html = s.create("note", "T", "<b>Bold</b>").unwrap().id;
     let event = |start, end| Event {
         start,
         end,
-        place: MARK,
+        place: Some(MARK),
         change: None,
     };
     let day = event("2027-02-28", "2027-03-01");
@@ -343,6 +344,15 @@ fn an_event_is_checked_and_approved_as_a_whole() {
         (draft, "calendar", None),
         (draft, "practice", Some(day)),
         (bare, "calendar", Some(day)),
+        (html, "calendar", Some(day)),
+        (
+            draft,
+            "calendar",
+            Some(Event {
+                change: Some(("abc123", "W/\"1\"")),
+                ..day
+            }),
+        ),
         (draft, "calendar", Some(event("2027-02-28", "2027-02-28"))),
         (draft, "calendar", Some(event("2027-02-29", "2027-03-01"))),
         (

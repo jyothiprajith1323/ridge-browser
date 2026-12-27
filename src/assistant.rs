@@ -4,10 +4,12 @@
 //! the switch, the permission and the limit, do the work, write the history row. The name and the
 //! profile of an assistant come from its registration, never from a tool argument.
 mod live;
-use crate::store::{connect, definitions, reserve};
+use crate::store::{connect, connect_with, definitions, reserve};
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 pub use live::{CATALOGUE, PROGRAMS};
 
@@ -313,6 +315,15 @@ pub struct Request {
     pub since: i64,
 }
 impl Request {
+    /// What the sending program gets, in one line.
+    pub fn for_sender(&self) -> Outcome<serde_json::Value> {
+        let details: serde_json::Value =
+            serde_json::from_str(&self.details).map_err(|_| Refusal::Unavailable)?;
+        Ok(
+            serde_json::json!({"id":self.id,"destination":self.destination,"title":self.title,
+            "text":self.text,"details":details,"digest":hex(&self.digest)}),
+        )
+    }
     /// A domain word, then each field with its length before it, in a fixed order.
     fn sum(&self) -> Vec<u8> {
         let mut h = Sha256::new();
@@ -481,11 +492,22 @@ pub struct Workspace {
     real: bool,
 }
 
-/// Waits for another session's write. SQLite's own wait asks ten times a second and is not fair, so
-/// one session could lose to busy ones for many seconds. This asks more often, for 20 seconds or more.
+/// The longest wait for other programs: for one lock, or for opening the file as a whole. The clients
+/// wait longer (register.ts and ridge_browser_mcp.ts), so none gives up on a call that is then done.
+const PATIENCE: Duration = Duration::from_secs(10);
+thread_local! {
+    static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+    static OPENING: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+/// SQLite's own wait asks ten times a second and is not fair, so one session could lose to busy ones
+/// for many seconds. This asks more often.
 fn wait(tries: i32) -> bool {
-    std::thread::sleep(std::time::Duration::from_millis(10));
-    tries < 2000
+    if tries == 0 {
+        STARTED.set(Some(Instant::now()));
+    }
+    std::thread::sleep(Duration::from_millis(10));
+    let since = OPENING.get().or(STARTED.get());
+    since.is_some_and(|since| since.elapsed() < PATIENCE)
 }
 
 fn private(folder: &Path) -> Outcome<()> {
@@ -606,12 +628,18 @@ impl Workspace {
         Self::open_at(folder, now)
     }
     pub fn open_at(folder: &Path, clock: Clock) -> Outcome<Self> {
+        OPENING.set(Some(Instant::now()));
+        let space = Self::open_now(folder, clock);
+        OPENING.set(None);
+        space
+    }
+    fn open_now(folder: &Path, clock: Clock) -> Outcome<Self> {
         let path = file(folder)?;
         private(folder)?;
-        let mut db = connect(&path).map_err(|_| Refusal::Unavailable)?;
+        let mut db = connect_with(&path, |db| db.busy_handler(Some(wait)))
+            .map_err(|_| Refusal::Unavailable)?;
         // Several sessions may write at once, and each write waits for the disk. Emptying the journal
         // is quicker on Windows than deleting it, and no other program can hold it open meanwhile.
-        db.busy_handler(Some(wait))?;
         db.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=TRUNCATE;")?;
         checked(&db)?;
         if [1, 2].contains(&version(&db)?) {
@@ -633,8 +661,8 @@ impl Workspace {
         if !to.is_absolute() {
             return Err(Refusal::Invalid);
         }
-        let db = connect(&file(folder)?).map_err(|_| Refusal::Unavailable)?;
-        db.busy_handler(Some(wait))?;
+        let db = connect_with(&file(folder)?, |db| db.busy_handler(Some(wait)))
+            .map_err(|_| Refusal::Unavailable)?;
         checked(&db)?;
         reserve(to).map_err(|_| Refusal::Unavailable)?;
         let made = connect(to)
@@ -706,7 +734,8 @@ impl Workspace {
         Ok(value)
     }
 
-    /// Adds an assistant with the first permissions, or leaves an existing one as it is.
+    /// Adds an assistant with the first permissions, or leaves an existing one as it is. One that the
+    /// owner has switched off by name stays off in a new profile too.
     pub fn enroll(&mut self, name: &str, profile: &str) -> Outcome<()> {
         check_client(name, profile)?;
         if known(&self.db, name, Some(profile))? {
@@ -714,7 +743,8 @@ impl Workspace {
         }
         self.change("enroll", name, profile, |tx| {
             tx.execute(
-                "INSERT OR IGNORE INTO client(name, profile) VALUES (?1, ?2)",
+                "INSERT OR IGNORE INTO client(name, profile, off)
+                 VALUES (?1, ?2, (SELECT coalesce(max(off), 0) FROM client WHERE name = ?1))",
                 [name, profile],
             )?;
             Ok(((), None))
@@ -1315,7 +1345,8 @@ pub struct Event<'a> {
     /// Both a day, `YYYY-MM-DD`, with the end not included, or both a moment with its offset.
     pub start: &'a str,
     pub end: &'a str,
-    pub place: &'a str,
+    /// Without one, a changed event keeps the place it has.
+    pub place: Option<&'a str>,
     /// The ID and the etag of the event to change, as the assistant read them.
     pub change: Option<(&'a str, &'a str)>,
 }
@@ -1351,7 +1382,10 @@ impl Event<'_> {
             return Err(Refusal::Invalid);
         }
         let mut details = serde_json::json!({"calendar":"primary","start":self.start,
-            "end":self.end,"place":title(self.place)?});
+            "end":self.end});
+        if let Some(place) = self.place {
+            details["place"] = title(place)?.into();
+        }
         if let Some((id, etag)) = self.change {
             let sign = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
             let known = (5..=1024).contains(&id.len()) && id.bytes().all(sign);
@@ -1764,7 +1798,10 @@ impl Session {
                 return Err(Refusal::Invalid);
             }
             let details = match (destination, event) {
-                ("calendar", Some(event)) if !d.title.is_empty() => event.details(tx)?,
+                // The service shows the text as HTML, so what looks like it would not show as approved.
+                ("calendar", Some(event)) if !d.title.is_empty() && !d.text.contains(['<', '&']) => {
+                    event.details(tx)?
+                }
                 ("calendar", _) | (_, Some(_)) => return Err(Refusal::Invalid),
                 _ => "{}".to_owned(),
             };

@@ -366,6 +366,10 @@ fn programs_at_the_same_time_lose_nothing() {
     let place = Place::new();
     place.owner().limit(ME.0, ME.1, "drafts", 1000).unwrap();
     let mut clients: Vec<_> = (0..6).map(|_| place.start()).collect();
+    // The first answer comes after a program has joined.
+    for client in &mut clients {
+        client.call("help.list", json!({}));
+    }
     for client in &mut clients {
         for n in 0..EACH {
             client.send(json!(n), "draft.create", json!({"text":"x"}));

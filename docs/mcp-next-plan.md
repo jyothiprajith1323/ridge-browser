@@ -214,7 +214,7 @@ All ten items, on 2026-12-27, in pull request 15. First complete run: CI run 520
 
 Three things differed from the plan or were found by the first runs:
 
-- On Windows, four sessions writing at once could wait longer than two seconds for the disk. A session now waits up to eight and empties the journal instead of deleting it.
+- On Windows, four sessions writing at once could wait longer than two seconds for the disk. A session now waits up to ten and empties the journal instead of deleting it. Claude Code is told to wait 45, so it does not give up on a call that is done later.
 - A page that tries to leave at once never reports that it has loaded. The check now also accepts that loading has stopped.
 - The switches that widen access need a terminal, so their success is tested through the library and only their refusal through the program.
 

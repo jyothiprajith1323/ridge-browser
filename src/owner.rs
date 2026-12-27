@@ -1,7 +1,5 @@
 //! `ridge assistant`: what the owner types. Assistants have no tool for any of it.
-use ridge_policy::assistant::{
-    for_review, hex, printable, Group, Outcome, Picture, Refusal, Workspace,
-};
+use ridge_policy::assistant::{for_review, printable, Group, Outcome, Picture, Refusal, Workspace};
 use sha2::{Digest, Sha256};
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -139,6 +137,9 @@ fn review(space: &mut Workspace, id: i64) -> Result<(), Box<dyn std::error::Erro
         eprintln!("This is practice: nothing leaves this computer.");
     } else {
         eprint!("Details:\n{}", for_review(&r.details));
+        if r.destination == "calendar" && r.details.contains("\"change\"") {
+            eprintln!("This replaces the title and the notes that the event has now.");
+        }
     }
     let code = code()?;
     typed(
@@ -412,14 +413,7 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
         }
         // The next eight are for the tools that run as separate programs, and for the sender.
         ["claim", id] => {
-            let r = space.claim(number(id)?)?;
-            let details: serde_json::Value =
-                serde_json::from_str(&r.details).map_err(|_| Refusal::Unavailable)?;
-            println!(
-                "{}",
-                serde_json::json!({"id":r.id,"destination":r.destination,"title":r.title,
-                    "text":r.text,"details":details,"digest":hex(&r.digest)})
-            );
+            println!("{}", space.claim(number(id)?)?.for_sender()?);
         }
         ["still", id] => {
             space.still(number(id)?)?;
