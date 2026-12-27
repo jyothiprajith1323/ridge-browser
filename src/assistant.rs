@@ -501,14 +501,16 @@ const PATIENCE: Duration = Duration::from_secs(10);
 thread_local! {
     static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
     static OPENING: Cell<Option<Instant>> = const { Cell::new(None) };
+    static WROTE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
-/// SQLite's own wait asks ten times a second and is not fair, so one session could lose to busy ones
-/// for many seconds. This asks more often.
+/// How often a program that waits looks again. SQLite's own wait looks ten times a second.
+const LOOK: Duration = Duration::from_millis(10);
+/// SQLite gives the file to whoever looks at the right moment, not to who waited longest.
 fn wait(tries: i32) -> bool {
     if tries == 0 {
         STARTED.set(Some(Instant::now()));
     }
-    std::thread::sleep(Duration::from_millis(10));
+    std::thread::sleep(LOOK);
     let since = OPENING.get().or(STARTED.get());
     since.is_some_and(|since| since.elapsed() < PATIENCE)
 }
@@ -763,10 +765,17 @@ impl Workspace {
     pub fn folder(&self) -> &Path {
         &self.folder
     }
+    /// A program that writes one time after the other leaves a gap in which all that wait look at
+    /// least once. Without it, one of them could miss every gap until its time was over.
     fn begin(&mut self) -> Outcome<Transaction<'_>> {
-        Ok(self
+        if WROTE.get().is_some_and(|at| at.elapsed() < PATIENCE) {
+            std::thread::sleep(LOOK * 2);
+        }
+        let tx = self
             .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?)
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        WROTE.set(Some(Instant::now()));
+        Ok(tx)
     }
 
     /// An owner's change and its history row, together or not at all.
