@@ -51,6 +51,7 @@ internal static class Cases
 
         "the window can only take away",
         "a command to copy is only a command",
+        "an earlier setup can still be stopped",
         "nothing is offered that is not connected",
         "profile names are checked",
         "a profile form waits for its answer",
@@ -798,6 +799,27 @@ internal static class Cases
         return (shell, engine, tabs[0], tabs[1], tabs[2]);
     }
 
+    /// <summary>Set up by an earlier Ridge: nothing can be read, and only the stop works.</summary>
+    private sealed class OlderAssistants : IAssistants
+    {
+        public bool Stopped { get; private set; }
+        public string? Unavailable => "Set up by an earlier Ridge. Upgrade it to see it here.";
+        public bool CanStop => true;
+        public bool Off => Stopped;
+        public IReadOnlyList<AssistantRow> All => [];
+        public IReadOnlyList<Activity> History => [];
+        public event Action? Changed { add { } remove { } }
+        public bool Watched { set { } }
+        private Task<string?> No => Task.FromResult(Unavailable);
+        public Task<string?> Stop() { Stopped = true; return Task.FromResult<string?>(null); }
+        public Task<string?> SwitchOff(string name) => No;
+        public Task<string?> Disconnect(string name, string profile) => No;
+        public Task<string?> MakeReadOnly(string name, string profile) => No;
+        public Task<string?> Deny(string name, string profile, string permission) => No;
+        public Task<string?> ToolOff(string name, string profile, string tool) => No;
+        public Task<string?> Lower(string name, string profile, string limit, int most) => No;
+    }
+
     private sealed class FakeProfiles : IProfiles
     {
         public ProfileAbility Abilities { get; set; } = ProfileAbility.Create | ProfileAbility.Rename;
@@ -824,11 +846,22 @@ internal static class Cases
 
         yield return ("a command to copy is only a command", () =>
         {
-            Same("ridge assistant allow claude-code personal mail", Widening.Allow("claude-code", "personal", "mail"));
-            Same("ridge assistant read-only a_b work.1 off", Widening.Write("a_b", "work.1"));
-            Same("ridge assistant tool a b draft.create on", Widening.Tool("a", "b", "draft.create"));
+            const string path = @"C:\Users\A Person\Ridge\bin\ridge.exe";
+            Same($"& '{path}' assistant allow claude-code personal mail", Widening.Allow(path, "claude-code", "personal", "mail"));
+            Same($"& '{path}' assistant read-only a_b work.1 off", Widening.Write(path, "a_b", "work.1"));
+            Same($"& '{path}' assistant tool a b draft.create on", Widening.Tool(path, "a", "b", "draft.create"));
+            foreach (var bad in new[] { null, "", "ridge", "ridge.exe", @"\\server\ridge.exe", @"C:\it's\ridge.exe", "C:\\a\u2019; b\\ridge.exe", "C:\\a\u201Bb\\ridge.exe", "C:\\a\nb\\ridge.exe", "C:\\a\"b\\ridge.exe" })
+                True(Widening.On(bad, "a") is null, bad ?? "null");
             foreach (var bad in new[] { "", " ", "a b", "a;b", "a|b", "a&b", "$(a)", "`a`", "a\nb", "a\"b", "a'b", "-all", "--yes", "é", "a>b", "%PATH%", new string('a', 65) })
-                True(Widening.On(bad) is null && Widening.Allow("a", bad, "mail") is null && Widening.Tool("a", "b", bad) is null, bad);
+                True(Widening.On(path, bad) is null && Widening.Allow(path, "a", bad, "mail") is null && Widening.Tool(path, "a", "b", bad) is null, bad);
+        });
+
+        yield return ("an earlier setup can still be stopped", () =>
+        {
+            var older = new OlderAssistants();
+            var shell = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Assistants = older };
+            True(shell.WhyNot("assistant.stop") is null && shell.Run("assistant.stop") && older.Stopped);
+            True(shell.SettingList.All(s => s.Key != "ai.manage"), "it is connected, only not readable");
         });
 
         yield return ("nothing is offered that is not connected", () =>

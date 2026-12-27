@@ -61,6 +61,7 @@ internal sealed class SampleAssistants : IAssistants
     }
 
     public string? Unavailable => null;
+    public string? Program => @"C:\Sample\ridge.exe";
     public bool Off => all.All(a => a.State == AssistantState.Off);
     public IReadOnlyList<AssistantRow> All => all;
     public IReadOnlyList<Activity> History => history;
