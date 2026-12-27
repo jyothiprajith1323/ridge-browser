@@ -7,6 +7,13 @@ use std::io::{self, BufRead, Read, Write};
 
 const VERSION: &str = "2025-11-25";
 const MAX_FRAME: u64 = 65536;
+/// Read by assistants when they decide whether this server fits a task. It is advice to a model, not
+/// a control: what the server cannot do is decided by the tools it does not have.
+const INSTRUCTIONS: &str = "Ridge local fixture tools. Use them only for synthetic Ridge tasks: \
+reading the built-in guide, or staging, listing and cancelling short test drafts for a person to \
+look at. Drafts live in this process and are lost when it ends. This server cannot open a browser \
+or a web page, use an account, approve or publish a draft, run commands or read files. For ordinary \
+coding or web tasks use other tools.";
 
 #[derive(PartialEq)]
 enum Phase {
@@ -30,11 +37,15 @@ fn invalid() -> Value {
 fn tools() -> Value {
     let empty = json!({"type":"object","properties":{},"additionalProperties":false});
     let id = json!({"type":"object","required":["id"],"properties":{"id":{"type":"string"}},"additionalProperties":false});
+    // Hints for the client's own approval prompts. Nothing here reaches outside this process.
+    let read = json!({"readOnlyHint":true,"openWorldHint":false});
+    let add = json!({"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false});
+    let drop = json!({"readOnlyHint":false,"destructiveHint":true,"openWorldHint":false});
     json!({"tools":[
-    {"name":"guide.read","description":"Read the built-in public fixture guide.","inputSchema":empty},
-    {"name":"draft.create","description":"Stage a synthetic edit in memory for this process only. No publication.","inputSchema":{"type":"object","required":["text"],"properties":{"text":{"type":"string","maxLength":4096}},"additionalProperties":false}},
-    {"name":"draft.list","description":"List this session's pending draft IDs.","inputSchema":empty},
-    {"name":"draft.cancel","description":"Delete one pending draft in this session.","inputSchema":id}
+    {"name":"guide.read","annotations":read,"description":"Read the built-in Ridge fixture guide. Takes no arguments and opens no browser.","inputSchema":empty},
+    {"name":"draft.create","annotations":add,"description":"Stage one synthetic single-line Ridge draft in memory, for this session only. It is never published or approved. At most 32 are held.","inputSchema":{"type":"object","required":["text"],"properties":{"text":{"type":"string","maxLength":4096}},"additionalProperties":false}},
+    {"name":"draft.list","annotations":read,"description":"List the IDs of this session's pending Ridge drafts, not their text.","inputSchema":empty},
+    {"name":"draft.cancel","annotations":drop,"description":"Delete one pending Ridge draft of this session by its ID, such as draft-1.","inputSchema":id}
     ]})
 }
 impl Server {
@@ -110,7 +121,7 @@ impl Server {
                 }
                 self.phase = Phase::Negotiated;
                 Ok(
-                    json!({"protocolVersion":VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"ridge-fixture","version":env!("CARGO_PKG_VERSION")}}),
+                    json!({"protocolVersion":VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"ridge-fixture","version":env!("CARGO_PKG_VERSION")},"instructions":INSTRUCTIONS}),
                 )
             }
             "ping" => Ok(json!({})),
