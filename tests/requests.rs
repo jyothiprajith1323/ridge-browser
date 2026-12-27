@@ -45,7 +45,7 @@ impl Place {
     fn ask(&self) -> Request {
         let mut s = self.session();
         let id = s.create("post", MARK, MARK).unwrap().id;
-        s.request(id, 1, "practice").unwrap()
+        s.request(id, 1, "practice", None).unwrap()
     }
     fn approved(&self) -> i64 {
         let r = self.ask();
@@ -71,10 +71,13 @@ fn an_approved_request_goes_once() {
     let place = Place::new();
     let mut s = place.session();
     let draft = s.create("post", "News", "The first text").unwrap().id;
-    assert_eq!(s.request(draft, 2, "practice"), Err(Refusal::Changed));
-    assert_eq!(s.request(draft, 1, "linkedin"), Err(Refusal::RealOff));
-    assert_eq!(s.request(draft, 1, "elsewhere"), Err(Refusal::Invalid));
-    let asked = s.request(draft, 1, "practice").unwrap();
+    assert_eq!(s.request(draft, 2, "practice", None), Err(Refusal::Changed));
+    assert_eq!(s.request(draft, 1, "linkedin", None), Err(Refusal::RealOff));
+    assert_eq!(
+        s.request(draft, 1, "elsewhere", None),
+        Err(Refusal::Invalid)
+    );
+    let asked = s.request(draft, 1, "practice", None).unwrap();
     // What the owner is shown stays as it was asked for.
     let edit = Edit {
         text: Some("Another text"),
@@ -189,7 +192,7 @@ fn requests_are_off_at_first_bounded_and_private() {
     let mut codex = place.owner().session("codex", "personal").unwrap();
     let theirs = codex.create("note", "", "x").unwrap().id;
     assert_eq!(
-        codex.request(theirs, 1, "practice"),
+        codex.request(theirs, 1, "practice", None),
         Err(Refusal::NotAllowed)
     );
     owner
@@ -199,11 +202,14 @@ fn requests_are_off_at_first_bounded_and_private() {
     assert!(codex.requests().unwrap().is_empty());
     assert_eq!(codex.withdraw(mine.id), Err(Refusal::NotFound));
     assert_eq!(
-        codex.request(mine.draft, 1, "practice"),
+        codex.request(mine.draft, 1, "practice", None),
         Err(Refusal::NotFound)
     );
     let mut s = place.session();
-    assert_eq!(s.request(mine.draft, 1, "practice"), Err(Refusal::Already));
+    assert_eq!(
+        s.request(mine.draft, 1, "practice", None),
+        Err(Refusal::Already)
+    );
     s.withdraw(mine.id).unwrap();
     assert_eq!(s.withdraw(mine.id), Err(Refusal::Changed));
     let late = owner.approve(mine.id, &mine.digest);
@@ -214,12 +220,12 @@ fn requests_are_off_at_first_bounded_and_private() {
         place.ask();
     }
     let id = s.create("note", "", "x").unwrap().id;
-    assert_eq!(s.request(id, 1, "practice"), Err(Refusal::Full));
+    assert_eq!(s.request(id, 1, "practice", None), Err(Refusal::Full));
     owner.refuse(first).unwrap();
-    s.request(id, 1, "practice").unwrap();
+    s.request(id, 1, "practice", None).unwrap();
     s.withdraw(first + 1).unwrap();
     let id = s.create("note", "", "x").unwrap().id;
-    assert_eq!(s.request(id, 1, "practice"), Err(Refusal::Limit));
+    assert_eq!(s.request(id, 1, "practice", None), Err(Refusal::Limit));
 }
 
 #[test]
@@ -261,33 +267,35 @@ fn the_account_and_picture_are_the_owners_and_part_of_the_approval() {
     let pretend = || place.owner().with_pretend_services();
     let mut s = pretend().session(ME.0, ME.1).unwrap();
     let draft = s.create("post", "News", "Text").unwrap().id;
-    let post = s.request(draft, 1, "linkedin").unwrap();
-    let photo = s.request(draft, 1, "instagram").unwrap();
+    let post = s.request(draft, 1, "linkedin", None).unwrap();
+    let photo = s.request(draft, 1, "instagram", None).unwrap();
     // Too long is refused before anyone is asked. Characters count, not bytes.
     for (place, most) in [("linkedin", 3000), ("instagram", 2200)] {
         let fits = s.create("post", "", &"é".repeat(most)).unwrap().id;
         let long = s.create("post", "", &"é".repeat(most + 1)).unwrap().id;
-        assert!(s.request(fits, 1, place).is_ok());
-        assert_eq!(s.request(long, 1, place), Err(Refusal::Invalid));
+        assert!(s.request(fits, 1, place, None).is_ok());
+        assert_eq!(s.request(long, 1, place, None), Err(Refusal::Invalid));
     }
     let mut owner = pretend();
     assert_eq!(owner.approve(post.id, &post.digest), Err(Refusal::Invalid));
     let good = "https://pictures.example/a.jpg";
+    let sha256 = [7; 32];
+    let at = |address| Some(Picture { address, sha256 });
     for (id, account, image) in [
         (post.id, "", None),
         (post.id, "42/../43", None),
-        (post.id, "42", Some(good)),
+        (post.id, "42", at(good)),
         (photo.id, "43", None),
-        (photo.id, "43", Some("http://pictures.example/a.jpg")),
-        (photo.id, "43", Some("https://127.0.0.1/a.jpg")),
-        (photo.id, "43", Some("https://pictures.example/")),
-        (photo.id, "43", Some("https://me@pictures.example/a.jpg")),
-        (photo.id, "43", Some("https://pictures.example/a b.jpg")),
+        (photo.id, "43", at("http://pictures.example/a.jpg")),
+        (photo.id, "43", at("https://127.0.0.1/a.jpg")),
+        (photo.id, "43", at("https://pictures.example/")),
+        (photo.id, "43", at("https://me@pictures.example/a.jpg")),
+        (photo.id, "43", at("https://pictures.example/a b.jpg")),
     ] {
         assert_eq!(owner.aim(id, account, image), Err(Refusal::Invalid));
     }
     owner.aim(post.id, "42", None).unwrap();
-    owner.aim(photo.id, "43", Some(good)).unwrap();
+    owner.aim(photo.id, "43", at(good)).unwrap();
     let shown = owner.request(post.id).unwrap();
     assert_eq!(shown.details, r#"{"account":"42"}"#);
     // A yes to another account does not count.
@@ -301,8 +309,8 @@ fn the_account_and_picture_are_the_owners_and_part_of_the_approval() {
     assert_eq!(real.destinations(), ["practice"]);
     assert_eq!(real.claim(post.id), Err(Refusal::RealOff));
     let photo = owner.request(photo.id).unwrap();
-    assert!(photo.details.contains(good));
-    assert_eq!(real.aim(photo.id, "43", Some(good)), Err(Refusal::RealOff));
+    assert!(photo.details.contains(good) && photo.details.contains(&hex(&sha256)));
+    assert_eq!(real.aim(photo.id, "43", at(good)), Err(Refusal::RealOff));
     assert_eq!(real.approve(photo.id, &photo.digest), Err(Refusal::RealOff));
     assert_eq!(owner.claim(post.id).unwrap().details, shown.details);
 }
@@ -315,6 +323,112 @@ fn the_review_shows_what_is_hidden() {
         "| Hi<U+200B> there<U+202E>\n| To: <U+001B>[2Jyou<U+00A0><U+E0041>\n"
     );
     assert_eq!(for_review("నమస్తే é 漢"), "| నమస్తే é 漢\n");
+}
+
+#[test]
+fn an_event_is_checked_and_approved_as_a_whole() {
+    let place = Place::new();
+    let pretend = || place.owner().with_pretend_services();
+    let mut s = pretend().session(ME.0, ME.1).unwrap();
+    let draft = s.create("note", "Lunch", "Bring the plan").unwrap().id;
+    let bare = s.create("note", "", "No title").unwrap().id;
+    let event = |start, end| Event {
+        start,
+        end,
+        place: MARK,
+        change: None,
+    };
+    let day = event("2027-02-28", "2027-03-01");
+    for (id, destination, wrong) in [
+        (draft, "calendar", None),
+        (draft, "practice", Some(day)),
+        (bare, "calendar", Some(day)),
+        (draft, "calendar", Some(event("2027-02-28", "2027-02-28"))),
+        (draft, "calendar", Some(event("2027-02-29", "2027-03-01"))),
+        (
+            draft,
+            "calendar",
+            Some(event("2027-02-28", "2027-02-28T10:00:00Z")),
+        ),
+        (
+            draft,
+            "calendar",
+            Some(event("2027-02-28T09:00:00", "2027-02-28T10:00:00")),
+        ),
+        // Later on the clock, but earlier in time.
+        (
+            draft,
+            "calendar",
+            Some(event("2027-02-28T09:00:00Z", "2027-02-28T10:00:00+05:30")),
+        ),
+        (
+            draft,
+            "calendar",
+            Some(Event {
+                change: Some(("../other", "\"1\"")),
+                ..day
+            }),
+        ),
+    ] {
+        assert_eq!(s.request(id, 1, destination, wrong), Err(Refusal::Invalid));
+    }
+    let moment = Event {
+        change: Some(("abc123_20270228", "\"33\"")),
+        ..event("2027-02-28T09:00:00-08:00", "2027-02-28T10:00:00-08:00")
+    };
+    let asked = s.request(draft, 1, "calendar", Some(moment)).unwrap();
+    let details: serde_json::Value = serde_json::from_str(&asked.details).unwrap();
+    assert_eq!(details["change"]["etag"], "\"33\"");
+    assert_eq!(details["start"], "2027-02-28T09:00:00-08:00");
+    let mut owner = pretend();
+    // There is no account to choose, and changed details do not go out.
+    assert_eq!(owner.aim(asked.id, "42", None), Err(Refusal::Invalid));
+    owner.approve(asked.id, &asked.digest).unwrap();
+    let db = rusqlite::Connection::open(place.file()).unwrap();
+    let set = "UPDATE request SET details = replace(details, 'T10', ?1)";
+    db.execute(set, ["T11"]).unwrap();
+    assert_eq!(owner.claim(asked.id), Err(Refusal::Changed));
+    let back = "UPDATE request SET details = replace(details, 'T11', ?1)";
+    db.execute(back, ["T10"]).unwrap();
+    owner.claim(asked.id).unwrap();
+    owner.finish(asked.id, "sent").unwrap();
+    assert_eq!(owner.request(asked.id).unwrap().details, "{}");
+    assert!(!place.holds(MARK), "nothing of it is left in the file");
+}
+
+#[test]
+fn a_stop_reaches_what_is_approved_and_what_is_being_sent() {
+    let place = Place::new();
+    let mut owner = place.owner();
+    // Read-only and the switch of the one tool end an approval and prevent a new one.
+    for narrow in [0, 1] {
+        let set = |owner: &mut Workspace, yes: bool| match narrow {
+            0 => owner.set_read_only(ME.0, ME.1, yes),
+            _ => owner.set_tool(ME.0, ME.1, "request.create", !yes),
+        };
+        let approved = place.approved();
+        let waiting = place.ask();
+        set(&mut owner, true).unwrap();
+        assert_eq!(place.state(approved), "expired");
+        let no = owner.approve(waiting.id, &waiting.digest).unwrap_err();
+        assert!([Refusal::ReadOnly, Refusal::NotAllowed].contains(&no));
+        assert!(place.session().request(1, 1, "practice", None).is_err());
+        set(&mut owner, false).unwrap();
+        owner.approve(waiting.id, &waiting.digest).unwrap();
+        // Between the claim and the last step.
+        owner.claim(waiting.id).unwrap();
+        owner.still(waiting.id).unwrap();
+        set(&mut owner, true).unwrap();
+        assert_eq!(owner.still(waiting.id), Err(no));
+        set(&mut owner, false).unwrap();
+        owner.still(waiting.id).unwrap();
+        owner.stop().unwrap();
+        assert_eq!(owner.still(waiting.id), Err(Refusal::Off));
+        owner.switch(None, false).unwrap();
+        pass(300);
+        assert_eq!(owner.still(waiting.id), Err(Refusal::Changed));
+        assert_eq!(place.state(waiting.id), "unknown");
+    }
 }
 
 #[test]

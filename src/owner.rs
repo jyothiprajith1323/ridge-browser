@@ -1,6 +1,9 @@
 //! `ridge assistant`: what the owner types. Assistants have no tool for any of it.
-use ridge_policy::assistant::{for_review, printable, Group, Outcome, Refusal, Workspace};
-use std::io::{self, IsTerminal, Write};
+use ridge_policy::assistant::{
+    for_review, hex, printable, Group, Outcome, Picture, Refusal, Workspace,
+};
+use sha2::{Digest, Sha256};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
 
 const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMAND
@@ -8,6 +11,11 @@ const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMA
   drafts | show ID | delete ID | delete all
   history [NAME]
   off [NAME] | on [NAME]
+  stop                                       everything off, and every session ended
+  disconnect ID | disconnect NAME PROFILE    end running sessions; drafts stay
+  read-only NAME PROFILE on|off
+  tool NAME PROFILE TOOL on|off              one tool, such as draft.create
+  page | page history [NAME]                 the same facts for a program, as JSON
   requests | review ID | refuse ID | send ID
   settle ID sent|failed                      after you have looked at the destination
   allow | deny NAME PROFILE drafts|tasks|pages|requests|research|mail|calendar|files
@@ -15,10 +23,12 @@ const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMA
   site add | remove PROFILE HOST             websites that may be read
   site list PROFILE
   folder add | remove PROFILE ID             Drive folders whose files may be read
-  folder list PROFILE
+  tree add | remove PROFILE ID               the same, with every folder below
+  folder list | tree list PROFILE
   task add NAME PROFILE once|daily|weekdays|weekly TIME TITLE INSTRUCTION
   task list | task remove ID
   enroll NAME PROFILE                        used by setup
+  copy FILE | put-back FILE                  used by the upgrade; FILE is a full path
 PROFILE is personal, development, research or company. TIME is 09:00 or \"2027-01-31 09:00\".";
 
 /// Where setup keeps Ridge's data for this user.
@@ -76,6 +86,18 @@ fn code() -> Result<String, String> {
         .collect())
 }
 
+/// The file that the owner chose, by its SHA-256. The service must later find the same bytes.
+fn picture_sum(path: &str) -> Result<[u8; 32], Box<dyn std::error::Error>> {
+    const MOST: u64 = 8 * 1024 * 1024;
+    let file = std::fs::File::open(path).map_err(|_| "The file cannot be opened.")?;
+    let mut bytes = Vec::new();
+    file.take(MOST + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MOST || !bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return Err("It must be a JPEG picture of at most 8 MB.".into());
+    }
+    Ok(Sha256::digest(&bytes).into())
+}
+
 /// Shows the whole request and approves it if the owner types the code.
 fn review(space: &mut Workspace, id: i64) -> Result<(), Box<dyn std::error::Error>> {
     let mut r = space.request(id)?;
@@ -86,13 +108,20 @@ fn review(space: &mut Workspace, id: i64) -> Result<(), Box<dyn std::error::Erro
         return Err(Refusal::RealOff.into());
     }
     terminal()?;
-    if r.destination != "practice" {
+    if ["linkedin", "instagram"].contains(&r.destination.as_str()) {
         let account = asked(&format!("Number of the {} account: ", r.destination))?;
         let image = match r.destination.as_str() {
-            "instagram" => Some(asked("Web address of the picture (https, JPEG): ")?),
+            "instagram" => Some((
+                asked("Web address of the picture (https, JPEG): ")?,
+                picture_sum(&asked("The same picture on this computer (full path): ")?)?,
+            )),
             _ => None,
         };
-        space.aim(id, &account, image.as_deref())?;
+        let image = image.as_ref().map(|(address, sha256)| Picture {
+            address,
+            sha256: *sha256,
+        });
+        space.aim(id, &account, image)?;
         r = space.request(id)?;
     }
     eprintln!(
@@ -109,7 +138,7 @@ fn review(space: &mut Workspace, id: i64) -> Result<(), Box<dyn std::error::Erro
     if r.destination == "practice" {
         eprintln!("This is practice: nothing leaves this computer.");
     } else {
-        eprint!("Account and picture:\n{}", for_review(&r.details));
+        eprint!("Details:\n{}", for_review(&r.details));
     }
     let code = code()?;
     typed(
@@ -214,6 +243,42 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
             space.switch(args.get(1).copied(), false)?;
             println!("On.");
         }
+        ["stop"] => {
+            let told = space.stop()?;
+            println!("Everything is off. {told} running sessions end within about two seconds.");
+        }
+        ["disconnect", id] => {
+            space.disconnect(number(id)?)?;
+            println!("It ends within about two seconds. Its drafts stay.");
+        }
+        ["disconnect", name, profile] => {
+            let told = space.disconnect_all(name, profile)?;
+            println!("{told} sessions end within about two seconds. The drafts stay.");
+        }
+        ["read-only", name, profile, "on"] => {
+            space.set_read_only(name, profile, true)?;
+            println!("Read-only from the next call.");
+        }
+        ["read-only", name, profile, "off"] => {
+            confirm(&format!(
+                "This lets {name} / {profile} change things again."
+            ))?;
+            space.set_read_only(name, profile, false)?;
+            println!("No longer read-only.");
+        }
+        ["tool", name, profile, tool, "off"] => {
+            space.set_tool(name, profile, tool, false)?;
+            println!("Off from the next call.");
+        }
+        ["tool", name, profile, tool, "on"] => {
+            confirm(&format!("This lets {name} / {profile} use {tool} again."))?;
+            space.set_tool(name, profile, tool, true)?;
+            println!("On, as far as the permission and read-only allow it.");
+        }
+        ["page"] => println!("{}", space.page()?),
+        ["page", "history"] | ["page", "history", _] => {
+            println!("{}", space.page_history(args.get(2).copied())?);
+        }
         ["requests"] => {
             for r in space.requests()? {
                 let label: String = for_review(&r.title).chars().skip(2).take(60).collect();
@@ -302,20 +367,24 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
             space.choose(profile, "site", host, false)?;
             println!("Removed.");
         }
-        ["folder", "add", profile, id] => {
+        [what @ ("folder" | "tree"), "add", profile, id] => {
+            let depth = match *what {
+                "tree" => "what lies in it and in every folder below",
+                _ => "what lies directly in it",
+            };
             confirm(&format!(
-                "Assistants of {profile} that may use files can then read what lies in folder {}.",
+                "Folder {}: assistants of {profile} that may use files can then read {depth}.",
                 printable(id, false)
             ))?;
-            space.choose(profile, "folder", id, true)?;
+            space.choose(profile, what, id, true)?;
             println!("Added.");
         }
-        ["folder", "remove", profile, id] => {
-            space.choose(profile, "folder", id, false)?;
+        [what @ ("folder" | "tree"), "remove", profile, id] => {
+            space.choose(profile, what, id, false)?;
             println!("Removed.");
         }
-        ["folder", "list", profile] => {
-            for id in space.choices(profile, "folder")? {
+        [what @ ("folder" | "tree"), "list", profile] => {
+            for id in space.choices(profile, what)? {
                 println!("{id}");
             }
         }
@@ -341,7 +410,31 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
             space.remove_task(number(id)?)?;
             println!("Removed.");
         }
-        // The next five are for the tools that run as separate programs.
+        // The next eight are for the tools that run as separate programs, and for the sender.
+        ["claim", id] => {
+            let r = space.claim(number(id)?)?;
+            let details: serde_json::Value =
+                serde_json::from_str(&r.details).map_err(|_| Refusal::Unavailable)?;
+            println!(
+                "{}",
+                serde_json::json!({"id":r.id,"destination":r.destination,"title":r.title,
+                    "text":r.text,"details":details,"digest":hex(&r.digest)})
+            );
+        }
+        ["still", id] => {
+            space.still(number(id)?)?;
+            println!("ok");
+        }
+        ["finish", id, outcome] => {
+            space.finish(number(id)?, outcome)?;
+            println!("ok");
+        }
+        ["offered", name, profile] => {
+            for tool in reopen(space)?.session(name, profile)?.offered()? {
+                println!("{tool}");
+            }
+        }
+        ["attend", name, profile, kind] => attend(space, name, profile, kind)?,
         ["allowed", name, profile, group] => {
             let session = reopen(space)?.session(name, profile)?;
             println!(
@@ -374,8 +467,41 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
     }
     Ok(())
 }
+/// Shows as connected for as long as standard input stays open. Ends with 3 when the owner ends it.
+fn attend(space: &Workspace, name: &str, profile: &str, kind: &str) -> Outcome<()> {
+    let mut session = reopen(space)?.session(name, profile)?;
+    println!("{}", session.join(kind)?);
+    let _ = io::stdout().flush();
+    let (sender, closed) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+        drop(sender);
+    });
+    let second = std::time::Duration::from_secs(1);
+    while closed.recv_timeout(second) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+        if session.ended() {
+            return Err(Refusal::Ended);
+        }
+    }
+    Ok(())
+}
 fn reopen(space: &Workspace) -> Outcome<Workspace> {
     Workspace::open(space.folder())
+}
+
+fn put_back(
+    place: &std::path::Path,
+    from: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let newer = Workspace::open(place)?.drafts_since(from)?;
+    if newer > 0 {
+        confirm(&format!(
+            "{newer} drafts were made or changed since that copy. They are lost if you go on."
+        ))?;
+    }
+    Workspace::put_back(place, from)?;
+    println!("Put back.");
+    Ok(())
 }
 
 /// The exit code. 3 is a refusal, with its fixed word alone on standard output.
@@ -395,6 +521,11 @@ pub fn main(args: &[String]) -> i32 {
             .and_then(|mut space| space.enroll(name, profile))
             .map(|()| println!("Ready."))
             .map_err(Into::into),
+        // Before anything opens the file, because opening brings it to this version.
+        ["copy", to] => Workspace::copy(&place, to.as_ref())
+            .map(|()| println!("Copied."))
+            .map_err(Into::into),
+        ["put-back", from] => put_back(&place, from.as_ref()),
         _ => Workspace::open(&place)
             .map_err(Into::into)
             .and_then(|mut space| command(&mut space, args)),

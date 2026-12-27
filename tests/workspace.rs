@@ -250,6 +250,9 @@ fn widening_needs_a_terminal() {
         &["task", "add", me[0], me[1], "daily", "09:00", "T", "Do it"],
         &["delete", "all"],
         &["site", "add", me[1], "docs.example"],
+        &["tree", "add", me[1], "folder-1"],
+        &["read-only", me[0], me[1], "off"],
+        &["tool", me[0], me[1], "draft.create", "on"],
     ] {
         let out = place.owner(args);
         assert_eq!(out.status.code(), Some(1), "{args:?}");

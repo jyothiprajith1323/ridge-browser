@@ -3,14 +3,22 @@
 //! One SQLite file, separate from the audit store. Every assistant call is one transaction: check
 //! the switch, the permission and the limit, do the work, write the history row. The name and the
 //! profile of an assistant come from its registration, never from a tool argument.
+mod live;
 use crate::store::{connect, definitions, reserve};
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
+pub use live::{CATALOGUE, PROGRAMS};
+
 const APP_ID: i64 = 0x52494441; // RIDA
-const SCHEMA: i64 = 2;
-const SQL: &str = include_str!("sql/assistant.sql");
+const SCHEMA: i64 = 3;
+const SQL_V2: &str = include_str!("sql/assistant.sql");
+const SQL_V3: &str = include_str!("sql/assistant_3.sql");
+const SQL: &str = concat!(
+    include_str!("sql/assistant.sql"),
+    include_str!("sql/assistant_3.sql")
+);
 const SQL_V1: &str = include_str!("sql/assistant_v1.sql");
 const FILE: &str = "assistant.db";
 const DAY: i64 = 86_400;
@@ -28,12 +36,13 @@ const APPROVED: i64 = 600;
 const SENDING: i64 = 300;
 /// Where an approved text can go. `practice` writes nowhere. The others are refused while
 /// `REAL_ACCOUNTS` is false.
-pub const DESTINATIONS: [&str; 3] = ["practice", "linkedin", "instagram"];
+pub const DESTINATIONS: [&str; 4] = ["practice", "linkedin", "instagram", "calendar"];
 /// The most characters a destination takes.
 fn longest(destination: &str) -> usize {
     match destination {
         "linkedin" => 3000,
         "instagram" => 2200,
+        "calendar" => 8000,
         _ => MAX_TEXT,
     }
 }
@@ -51,7 +60,8 @@ pub const LIMITS: [(&str, i64); 8] = [
     ("files", 100),
 ];
 /// What the owner can pick for a profile, and how many.
-const CHOICES: [&str; 2] = ["site", "folder"];
+/// `tree` is a folder with everything below it, `folder` only what lies directly in it.
+const CHOICES: [&str; 3] = ["site", "folder", "tree"];
 const MAX_CHOICES: i64 = 100;
 type Tool = (&'static str, &'static str, Group, Option<&'static str>);
 /// The tools of the separate programs: the word they ask with, the word in the history, the
@@ -123,6 +133,9 @@ pub enum Refusal {
     Full,
     Already,
     RealOff,
+    ReadOnly,
+    Ended,
+    Busy,
     Unavailable,
 }
 impl Refusal {
@@ -137,6 +150,9 @@ impl Refusal {
             Self::Full => "full",
             Self::Already => "already_requested",
             Self::RealOff => "real_off",
+            Self::ReadOnly => "read_only",
+            Self::Ended => "disconnected",
+            Self::Busy => "connected",
             Self::Unavailable => "unavailable",
         }
     }
@@ -151,6 +167,9 @@ impl Refusal {
             Self::Full => "No more can be held. Something must be deleted first.",
             Self::Already => "This revision has an open request for that destination.",
             Self::RealOff => "Real accounts are off in this version of Ridge.",
+            Self::ReadOnly => "The owner lets this assistant read only.",
+            Self::Ended => "The owner has ended this session.",
+            Self::Busy => "An assistant is still connected. Disconnect it first.",
             Self::Unavailable => "The workspace cannot be used.",
         }
     }
@@ -216,6 +235,34 @@ impl Group {
             Self::Files => "files",
         }
     }
+    /// A title and a sentence for the owner.
+    pub fn about(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Drafts => ("Drafts", "Keep, read, change and delete its own drafts"),
+            Self::Tasks => ("Tasks", "See the tasks you set, and mark them done"),
+            Self::Pages => (
+                "Local pages",
+                "Open pages from one folder you chose, without internet",
+            ),
+            Self::Requests => (
+                "Requests",
+                "Ask you to approve one exact text. It approves nothing itself",
+            ),
+            Self::Research => (
+                "Websites",
+                "Read websites you listed. Real websites are off",
+            ),
+            Self::Mail => (
+                "Mail",
+                "Search and read mail and prepare drafts. Real accounts are off",
+            ),
+            Self::Calendar => ("Calendar", "See events. Real accounts are off"),
+            Self::Files => (
+                "Files",
+                "Read text files in folders you picked. Real accounts are off",
+            ),
+        }
+    }
     /// Before the owner has decided anything.
     fn at_first(self) -> bool {
         matches!(self, Self::Drafts | Self::Tasks)
@@ -254,7 +301,7 @@ pub struct Request {
     pub draft: i64,
     pub revision: i64,
     pub destination: String,
-    /// What else the destination needs, as JSON.
+    /// What else the destination needs, as JSON. Emptied with the text.
     pub details: String,
     pub kind: String,
     /// Empty once the request has ended, like `text`.
@@ -309,6 +356,8 @@ impl Client {
 pub struct Row {
     /// Local time.
     pub time: String,
+    /// The same moment in seconds since 1970.
+    pub unix: i64,
     pub who: String,
     pub name: String,
     pub profile: String,
@@ -391,12 +440,12 @@ pub fn for_review(text: &str) -> String {
     }
     out
 }
-/// A full host name in small letters: no address, no port, no single word.
 /// The ID of a folder in Google Drive, as its web address shows it.
 fn folder_id(text: &str) -> bool {
     let sign = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     (5..=128).contains(&text.len()) && text.bytes().all(sign)
 }
+/// A full host name in small letters: no address, no port, no single word.
 fn host(text: &str) -> bool {
     let part = |p: &str| {
         let sign = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
@@ -468,17 +517,43 @@ fn defined_by(db: &Connection, sql: &str) -> Outcome<bool> {
 fn upgrade(db: &mut Connection) -> Outcome<()> {
     db.execute_batch("PRAGMA temp_store=MEMORY;")?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if version(&tx)? != 1 {
-        return Ok(());
-    }
-    if !defined_by(&tx, SQL_V1)? {
+    let was = match version(&tx)? {
+        1 => SQL_V1,
+        2 => SQL_V2,
+        _ => return Ok(()),
+    };
+    if !defined_by(&tx, was)? {
         return Err(Refusal::Unavailable);
     }
-    tx.execute_batch(include_str!("sql/assistant_upgrade.sql"))?;
-    tx.execute_batch(SQL)?;
-    tx.execute_batch(include_str!("sql/assistant_upgraded.sql"))?;
+    if was == SQL_V1 {
+        tx.execute_batch(include_str!("sql/assistant_upgrade.sql"))?;
+        tx.execute_batch(SQL_V2)?;
+        tx.execute_batch(include_str!("sql/assistant_upgraded.sql"))?;
+    }
+    tx.execute_batch(SQL_V3)?;
     tx.pragma_update(None, "user_version", SCHEMA)?;
     Ok(tx.commit()?)
+}
+/// A whole file of this kind, in any version.
+fn checked(db: &Connection) -> Outcome<()> {
+    let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
+    let status: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+    if app != APP_ID || status != "ok" {
+        return Err(Refusal::Unavailable);
+    }
+    Ok(())
+}
+/// All pages in one step, so that no other program sees or writes half of it.
+fn pour(from: &Connection, to: &mut Connection) -> Outcome<()> {
+    use rusqlite::backup::{Backup, StepResult};
+    let backup = Backup::new(from, to)?;
+    for _ in 0..200 {
+        match backup.step(-1)? {
+            StepResult::Done => return Ok(()),
+            _ => std::thread::sleep(std::time::Duration::from_millis(50)),
+        }
+    }
+    Err(Refusal::Unavailable)
 }
 fn file(folder: &Path) -> Outcome<PathBuf> {
     if !folder.is_absolute() {
@@ -538,12 +613,8 @@ impl Workspace {
         // is quicker on Windows than deleting it, and no other program can hold it open meanwhile.
         db.busy_handler(Some(wait))?;
         db.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=TRUNCATE;")?;
-        let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
-        let status: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
-        if app != APP_ID || status != "ok" {
-            return Err(Refusal::Unavailable);
-        }
-        if version(&db)? == 1 {
+        checked(&db)?;
+        if [1, 2].contains(&version(&db)?) {
             upgrade(&mut db)?;
         }
         if version(&db)? != SCHEMA || !defined_by(&db, SQL)? {
@@ -555,6 +626,46 @@ impl Workspace {
             clock,
             real: REAL_ACCOUNTS,
         })
+    }
+    /// A copy of the file as it is, without bringing it to this version. Sessions may be open.
+    pub fn copy(folder: &Path, to: &Path) -> Outcome<()> {
+        private(folder)?;
+        if !to.is_absolute() {
+            return Err(Refusal::Invalid);
+        }
+        let db = connect(&file(folder)?).map_err(|_| Refusal::Unavailable)?;
+        db.busy_handler(Some(wait))?;
+        checked(&db)?;
+        reserve(to).map_err(|_| Refusal::Unavailable)?;
+        let made = connect(to)
+            .map_err(|_| Refusal::Unavailable)
+            .and_then(|mut copy| pour(&db, &mut copy).and_then(|()| checked(&copy)));
+        if made.is_err() {
+            let _ = std::fs::remove_file(to);
+        }
+        made
+    }
+    /// Drafts that a copy does not have, or has in an older revision.
+    pub fn drafts_since(&self, copy: &Path) -> Outcome<usize> {
+        let old = connect(copy).map_err(|_| Refusal::Unavailable)?;
+        checked(&old)?;
+        let mut query = old.prepare("SELECT id, revision FROM draft")?;
+        let kept: Vec<(i64, i64)> = query
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let same = |d: &Draft| kept.contains(&(d.id, d.revision));
+        Ok(self.drafts()?.iter().filter(|d| !same(d)).count())
+    }
+    /// Puts a copy in the place of what is there now. Refused while an assistant is connected.
+    pub fn put_back(folder: &Path, from: &Path) -> Outcome<()> {
+        let old = connect(from).map_err(|_| Refusal::Unavailable)?;
+        checked(&old)?;
+        let mut space = Self::open(folder)?;
+        if space.live()? > 0 {
+            return Err(Refusal::Busy);
+        }
+        pour(&old, &mut space.db)?;
+        checked(&space.db)
     }
     /// For tests against pretend services. The program never calls it.
     pub fn with_pretend_services(mut self) -> Self {
@@ -763,7 +874,8 @@ impl Workspace {
                     end(tx, time, "refused", "state IN ('waiting', 'approved')", [])?;
                     // Being sent at this moment: emptied when that ends.
                     tx.execute(
-                        "UPDATE request SET title = '', text = '' WHERE state <> 'sending'",
+                        "UPDATE request SET title = '', text = '', details = '{}'
+                         WHERE state <> 'sending'",
                         [],
                     )?;
                     tx.execute("DELETE FROM draft", [])?
@@ -784,7 +896,7 @@ impl Workspace {
         }
         let mut query = self.db.prepare(
             "SELECT datetime(created, 'unixepoch', 'localtime'), who, name, profile, action,
-                    outcome, item
+                    outcome, item, created
              FROM (SELECT * FROM history WHERE ?1 IS NULL OR name = ?1 ORDER BY seq DESC LIMIT ?2)
              ORDER BY seq",
         )?;
@@ -797,6 +909,7 @@ impl Workspace {
                 action: r.get(4)?,
                 outcome: r.get(5)?,
                 item: r.get(6)?,
+                unix: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -914,9 +1027,9 @@ impl Workspace {
     }
     /// The owner's choice of the account, and of the picture for Instagram. It becomes part of what
     /// is approved.
-    pub fn aim(&mut self, id: i64, account: &str, image: Option<&str>) -> Outcome<()> {
+    pub fn aim(&mut self, id: i64, account: &str, image: Option<Picture>) -> Outcome<()> {
         let digits = !account.is_empty() && account.bytes().all(|b| b.is_ascii_digit());
-        if !digits || account.len() > 30 || image.is_some_and(|i| !picture(i)) {
+        if !digits || account.len() > 30 || image.is_some_and(|i| !picture(i.address)) {
             return Err(Refusal::Invalid);
         }
         let real = self.real;
@@ -927,7 +1040,8 @@ impl Workspace {
             .pop()
             .ok_or(Refusal::NotFound)?;
         open_to(real, &r.destination)?;
-        if r.destination == "practice" || (r.destination == "instagram") != image.is_some() {
+        let social = ["linkedin", "instagram"].contains(&r.destination.as_str());
+        if !social || (r.destination == "instagram") != image.is_some() {
             return Err(Refusal::Invalid);
         }
         if r.sum() != r.digest {
@@ -935,7 +1049,8 @@ impl Workspace {
         }
         let mut details = serde_json::json!({ "account": account });
         if let Some(image) = image {
-            details["picture"] = image.into();
+            details["picture"] = image.address.into();
+            details["picture_sha256"] = hex(&image.sha256).into();
         }
         r.details = details.to_string();
         tx.execute(
@@ -970,6 +1085,21 @@ impl Workspace {
             may_go(tx, r)
         })
     }
+    /// Whether a claimed request may still go out. The sending program asks just before the step that
+    /// others can see.
+    pub fn still(&mut self, id: i64) -> Outcome<()> {
+        let real = self.real;
+        let tx = self.db.transaction()?;
+        let r = read_requests(&tx, "id = ?1", [id])?
+            .pop()
+            .ok_or(Refusal::NotFound)?;
+        let age = (self.clock)() - r.since;
+        if r.state != "sending" || !(0..SENDING).contains(&age) {
+            return Err(Refusal::Changed);
+        }
+        open_to(real, &r.destination)?;
+        may_go(&tx, &r)
+    }
     /// What became of a claimed request: `sent`, `failed`, or `unknown` if nobody can tell.
     pub fn finish(&mut self, id: i64, outcome: &str) -> Outcome<()> {
         one_of(outcome, &["sent", "failed", "unknown"])?;
@@ -993,6 +1123,7 @@ impl Workspace {
             space: self,
             name: name.to_owned(),
             profile: profile.to_owned(),
+            live: None,
         })
     }
 }
@@ -1090,7 +1221,11 @@ fn end<P: rusqlite::Params>(
     p: P,
 ) -> Outcome<usize> {
     let open = ["waiting", "approved", "sending", "unknown"].contains(&to);
-    let empty = if open { "" } else { ", title = '', text = ''" };
+    let empty = if open {
+        ""
+    } else {
+        ", title = '', text = '', details = '{}'"
+    };
     // `to` is always one of this module's own words, and `time` a number.
     let sql = format!("UPDATE request SET state = '{to}', since = {time}{empty} WHERE {filter}");
     Ok(tx.execute(&sql, p)?)
@@ -1133,6 +1268,9 @@ fn may_go(tx: &Transaction, r: &Request) -> Outcome<()> {
     if !allows(tx, &r.name, &r.profile, Group::Requests)? {
         return Err(Refusal::NotAllowed);
     }
+    if let Some(held) = live::held_back(tx, &r.name, &r.profile, "request.create")? {
+        return Err(held);
+    }
     if r.sum() != r.digest {
         return Err(Refusal::Changed);
     }
@@ -1142,7 +1280,10 @@ fn may_go(tx: &Transaction, r: &Request) -> Outcome<()> {
     let ready = match r.destination.as_str() {
         "practice" => true,
         "linkedin" => details["account"].is_string(),
-        "instagram" => details["account"].is_string() && details["picture"].is_string(),
+        "instagram" => ["account", "picture", "picture_sha256"]
+            .iter()
+            .all(|k| details[k].is_string()),
+        "calendar" => details["start"].is_string() && details["end"].is_string(),
         _ => false,
     };
     if ready {
@@ -1158,6 +1299,79 @@ fn open_to(real: bool, destination: &str) -> Outcome<()> {
     } else {
         Err(Refusal::RealOff)
     }
+}
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+/// The picture of a post: where the service fetches it, and what must be found there.
+#[derive(Clone, Copy)]
+pub struct Picture<'a> {
+    pub address: &'a str,
+    pub sha256: [u8; 32],
+}
+/// When and where an event is, and which one it changes. The draft holds its title and text.
+#[derive(Clone, Copy, Default)]
+pub struct Event<'a> {
+    /// Both a day, `YYYY-MM-DD`, with the end not included, or both a moment with its offset.
+    pub start: &'a str,
+    pub end: &'a str,
+    pub place: &'a str,
+    /// The ID and the etag of the event to change, as the assistant read them.
+    pub change: Option<(&'a str, &'a str)>,
+}
+impl Event<'_> {
+    fn details(&self, db: &Connection) -> Outcome<String> {
+        let day = |t: &str| t.len() == 10;
+        let point = |t: &str| -> Outcome<f64> {
+            let form = match t.len() {
+                10 => "0000-00-00",
+                20 => "0000-00-00T00:00:00Z",
+                25 if t.as_bytes()[19] == b'-' => "0000-00-00T00:00:00-00:00",
+                _ => "0000-00-00T00:00:00+00:00",
+            };
+            if !shape(t, form) {
+                return Err(Refusal::Invalid);
+            }
+            // SQLite turns 31 February into March, so the wall clock part must come back unchanged.
+            let wall = &t[..t.len().min(19)];
+            let sql = "SELECT julianday(?1), strftime(?3, ?2, '+0 days')";
+            let format = if day(t) {
+                "%Y-%m-%d"
+            } else {
+                "%Y-%m-%dT%H:%M:%S"
+            };
+            let (point, same): (Option<f64>, Option<String>) =
+                db.query_row(sql, [t, wall, format], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            match point {
+                Some(point) if same.as_deref() == Some(wall) => Ok(point),
+                _ => Err(Refusal::Invalid),
+            }
+        };
+        if day(self.start) != day(self.end) || point(self.end)? <= point(self.start)? {
+            return Err(Refusal::Invalid);
+        }
+        let mut details = serde_json::json!({"calendar":"primary","start":self.start,
+            "end":self.end,"place":title(self.place)?});
+        if let Some((id, etag)) = self.change {
+            let sign = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
+            let known = (5..=1024).contains(&id.len()) && id.bytes().all(sign);
+            let tagged =
+                (1..=200).contains(&etag.len()) && etag.bytes().all(|b| b.is_ascii_graphic());
+            if !known || !tagged {
+                return Err(Refusal::Invalid);
+            }
+            details["change"] = serde_json::json!({ "id": id, "etag": etag });
+        }
+        Ok(details.to_string())
+    }
+}
+/// Whether each sign fits the form, in which 0 stands for a digit.
+fn shape(text: &str, form: &str) -> bool {
+    text.len() == form.len()
+        && text.bytes().zip(form.bytes()).all(|(t, f)| match f {
+            b'0' => t.is_ascii_digit(),
+            f => t == f,
+        })
 }
 /// A web address of a picture that a service will fetch.
 fn picture(address: &str) -> bool {
@@ -1263,13 +1477,6 @@ fn later(db: &Connection, repeats: &str, due: &str, after: &str) -> Outcome<Stri
 }
 fn first(db: &Connection, repeats: &str, at: &str, time: i64) -> Outcome<String> {
     let today = local(db, time)?;
-    let shape = |text: &str, form: &str| {
-        text.len() == form.len()
-            && text.bytes().zip(form.bytes()).all(|(t, f)| match f {
-                b'0' => t.is_ascii_digit(),
-                f => t == f,
-            })
-    };
     let dated = shape(at, "0000-00-00 00:00");
     let full = if dated {
         at.to_owned()
@@ -1307,6 +1514,8 @@ pub struct Session {
     space: Workspace,
     name: String,
     profile: String,
+    /// The number of this running program and the lock that shows it runs.
+    live: Option<(i64, std::fs::File)>,
 }
 
 impl Session {
@@ -1328,7 +1537,25 @@ impl Session {
         let over = |what| counted(&tx, &name, &profile, day, what).map(|(used, most)| used >= most);
         // A loop of refused calls leaves one row a day for each reason, not thousands.
         let mut once = None;
-        let refused = if stopped(&tx, &name, &profile)? {
+        let kind = match group {
+            Some(Group::Pages) => "pages",
+            _ => "connect",
+        };
+        let live = self.live.as_ref().map(|l| l.0);
+        // A separate program asks without its number, so there every one of its kind counts as used.
+        let here: Option<bool> =
+            tx.query_row("SELECT min(stop) FROM live WHERE id = ?1", [live], |r| {
+                r.get(0)
+            })?;
+        tx.execute(
+            "UPDATE live SET last = ?1 WHERE id = ?2
+             OR (?2 IS NULL AND name = ?3 AND profile = ?4 AND kind = ?5)",
+            params![time, live, name, profile, kind],
+        )?;
+        let refused = if live.is_some() && here != Some(false) {
+            once = Some("refused.disconnected".to_owned());
+            Some(Refusal::Ended)
+        } else if stopped(&tx, &name, &profile)? {
             once = Some("refused.off".to_owned());
             Some(Refusal::Off)
         } else if over("calls")? {
@@ -1338,6 +1565,8 @@ impl Session {
             allows(&tx, &name, &profile, g).map(|yes| !yes)
         })? {
             Some(Refusal::NotAllowed)
+        } else if let Some(held) = live::held_back(&tx, &name, &profile, action)? {
+            Some(held)
         } else if cost.map_or(Ok(false), over)? {
             once = cost.map(|what| format!("refused.{what}"));
             Some(Refusal::Limit)
@@ -1513,7 +1742,14 @@ impl Session {
         self.space.destinations()
     }
     /// Asks the owner to let one revision of a draft go to one destination. Sends nothing.
-    pub fn request(&mut self, draft: i64, revision: i64, destination: &str) -> Outcome<Request> {
+    /// `event` belongs to the calendar and to nothing else.
+    pub fn request(
+        &mut self,
+        draft: i64,
+        revision: i64,
+        destination: &str,
+        event: Option<Event>,
+    ) -> Outcome<Request> {
         let (name, profile) = (self.name.clone(), self.profile.clone());
         let group = Some(Group::Requests);
         let real = self.space.real;
@@ -1527,6 +1763,11 @@ impl Session {
             if d.text.chars().count() > longest(destination) {
                 return Err(Refusal::Invalid);
             }
+            let details = match (destination, event) {
+                ("calendar", Some(event)) if !d.title.is_empty() => event.details(tx)?,
+                ("calendar", _) | (_, Some(_)) => return Err(Refusal::Invalid),
+                _ => "{}".to_owned(),
+            };
             let own = "name = ?1 AND profile = ?2 AND state IN ('waiting', 'approved', 'sending', 'unknown')";
             let open = read_requests(tx, own, [&name, &profile])?;
             let same = |r: &Request| {
@@ -1547,7 +1788,7 @@ impl Session {
                 draft,
                 revision,
                 destination: destination.to_owned(),
-                details: "{}".to_owned(),
+                details,
                 kind: d.kind,
                 title: d.title,
                 text: d.text,

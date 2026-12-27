@@ -2,7 +2,7 @@
 name = "ridge-winpipe"
 version = "0.6.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.89"
 publish = false
 description = "Secured local named pipes for the Ridge reviewer. Every unsafe Win32 call lives here."
 

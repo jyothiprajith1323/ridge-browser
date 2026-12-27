@@ -235,3 +235,90 @@ fn concurrent_sessions_share_nothing_and_stop_at_end_of_input() {
         assert!(p.wait().unwrap().success());
     }
 }
+
+/// A request of 2026-07-28, with what each of them must carry.
+fn modern(id: Value, method: &str, mut params: Value) -> Value {
+    params["_meta"] = json!({"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities":{}});
+    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params})
+}
+fn answers(messages: &[Value]) -> Vec<Value> {
+    let lines: Vec<String> = messages.iter().map(Value::to_string).collect();
+    let out = run((lines.join("\n") + "\n").as_bytes());
+    assert!(out.status.success() && out.stderr.is_empty());
+    let text = String::from_utf8(out.stdout).unwrap();
+    text.lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+#[test]
+fn the_newer_protocol_needs_no_start() {
+    let create = json!({"name":"draft.create","arguments":{"text":"mine"}});
+    let mut other = modern(json!(5), "tools/list", json!({}));
+    other["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("2030-01-01");
+    let mut bare = modern(json!(6), "tools/list", json!({}));
+    bare["params"]["_meta"]
+        .as_object_mut()
+        .unwrap()
+        .remove("io.modelcontextprotocol/clientCapabilities");
+    let r = answers(&[
+        modern(json!("a"), "server/discover", json!({})),
+        modern(json!(2), "tools/list", json!({})),
+        modern(json!(3), "tools/call", create),
+        modern(json!(4), "tools/call", json!({"name":"draft.list"})),
+        other,
+        bare,
+        modern(json!(7), "ping", json!({})),
+        modern(json!(8), "subscriptions/listen", json!({})),
+        modern(json!(9), "tools/call", json!({"name":"draft.approve"})),
+        // Without its version it is not a request of either kind.
+        rpc("server/discover", json!({})),
+        // It has started nothing for the older protocol.
+        rpc("tools/list", json!({})),
+    ]);
+    assert_eq!(r.len(), 11);
+    assert_eq!(r[0]["id"], "a");
+    assert_eq!(r[0]["result"]["supportedVersions"], json!(["2026-07-28"]));
+    assert_eq!(r[0]["result"]["capabilities"], json!({"tools":{}}));
+    for reply in &r[..4] {
+        assert_eq!(reply["result"]["resultType"], "complete");
+        let server = &reply["result"]["_meta"]["io.modelcontextprotocol/serverInfo"];
+        assert_eq!(server["name"], "ridge-fixture");
+    }
+    for reply in &r[..2] {
+        assert!(reply["result"]["ttlMs"].is_u64());
+        assert_eq!(reply["result"]["cacheScope"], "public");
+    }
+    assert_eq!(r[1]["result"]["tools"].as_array().unwrap().len(), 4);
+    assert_eq!(r[3]["result"]["content"][0]["text"], "[\"draft-1\"]");
+    assert_eq!(r[4]["error"]["code"], -32022);
+    let data = json!({"supported":["2026-07-28"],"requested":"2030-01-01"});
+    assert_eq!(r[4]["error"]["data"], data);
+    let codes: Vec<_> = r[5..].iter().map(|v| v["error"]["code"].clone()).collect();
+    assert_eq!(codes, [-32602, -32601, -32601, -32602, -32602, -32002]);
+}
+
+#[test]
+fn both_protocols_work_in_one_process() {
+    let r = exchange(vec![
+        call("draft.create", json!({"text":"mine"})),
+        modern(json!(0), "tools/call", json!({"name":"draft.list"})),
+        call("draft.list", json!({})),
+    ]);
+    let text = |v: &Value| v["result"]["content"][0]["text"].clone();
+    assert_eq!(text(&r[1]), text(&r[2]));
+    assert_eq!(r[1]["result"]["resultType"], "complete");
+    assert!(r[2]["result"].get("resultType").is_none());
+}
+
+/// More messages than are read ahead, and the end of input before the first answer.
+#[test]
+fn nothing_is_lost_when_the_client_writes_all_at_once() {
+    let many: Vec<_> = (0..200)
+        .map(|n| modern(json!(n), "tools/call", json!({"name":"guide.read"})))
+        .collect();
+    let r = answers(&many);
+    assert_eq!(r.len(), 200);
+    assert!(r.iter().enumerate().all(|(n, v)| v["id"] == n));
+}

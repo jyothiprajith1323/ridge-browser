@@ -67,8 +67,8 @@ CREATE TABLE choice (
     value TEXT NOT NULL,
     PRIMARY KEY(profile, what, value)
 ) STRICT;
--- A copy of one draft revision for one destination. title and text are emptied when it ends; the
--- digest stays. since is when the present state began.
+-- A copy of one draft revision for one destination. title, text and details are emptied when it
+-- ends; the digest stays. since is when the present state began.
 CREATE TABLE request (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
