@@ -73,7 +73,9 @@ function Save-InstallerState {
     Get-Process | Where-Object { $_.Name -match "Edge|WebView2|setup|msiexec|TiWorker|TrustedInstaller" } |
         ForEach-Object { Note "still running: $($_.Name), cpu $([int]$_.CPU) s" }
     foreach ($log in "$env:ProgramData\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log", "$env:TEMP\msedge_installer.log", "$env:SystemRoot\Temp\msedge_installer.log") {
-        if (Test-Path $log) { Get-Content $log -Tail 400 | Set-Content (Join-Path $Run "installer-$((Split-Path (Split-Path $log) -Leaf))-$(Split-Path $log -Leaf)") }
+        # The image ships an old msedge_installer.log from its own build. Only this run's logs count.
+        if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -lt $script:installStart) { Note "$(Split-Path $log -Leaf) is older than this run, not kept" }
+        elseif (Test-Path $log) { Get-Content $log -Tail 400 | Set-Content (Join-Path $Run "installer-$((Split-Path (Split-Path $log) -Leaf))-$(Split-Path $log -Leaf)") }
         else { Note "no installer log at $(Split-Path $log -Leaf)" }
     }
 }
@@ -83,10 +85,23 @@ Note "webview2 per preflight: $(($adminPreflight | Select-String '^webview2-runt
 if ((RuntimeMajor) -lt 157) {
     $installer = Join-Path $In "webview2\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
     if (-not (Test-Path $installer)) { Finish 2 "BLOCKED: WebView2 Runtime below 157 and no offline installer mapped" }
-    # It takes 4 to 8 minutes here. On 2026-12-26 (run 8) it hung for 37 and then failed, so it is bounded.
-    $p = Start-Process $installer -ArgumentList "/silent", "/install" -PassThru
+    # It takes 4 to 8 minutes when it works. In runs 8 to 10 (2026-12-26) it stalled, with trivial steps tens
+    # of seconds apart. It now starts from the local disk, and a sample each minute shows whether the
+    # machine is short of processor, disk or memory. The wait is bounded.
+    $local = Join-Path $env:TEMP "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+    Copy-Item $installer $local
+    Note "installer copied to the local disk"
+    $script:installStart = Get-Date
+    $p = Start-Process $local -ArgumentList "/silent", "/install" -PassThru
     $null = $p.Handle
-    if (-not $p.WaitForExit(720000)) { Save-InstallerState; Finish 2 "BLOCKED: the WebView2 installer did not finish in 12 minutes" }
+    foreach ($minute in 1..20) {
+        if ($p.WaitForExit(60000)) { break }
+        $disk = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'" -ErrorAction SilentlyContinue
+        $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction SilentlyContinue
+        $free = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
+        Note "installing, minute ${minute}: cpu $($cpu.PercentProcessorTime)%, disk queue $($disk.CurrentDiskQueueLength), read $([int]($disk.DiskReadBytesPersec / 1KB)) KB/s, write $([int]($disk.DiskWriteBytesPersec / 1KB)) KB/s, free $free MB"
+    }
+    if (-not $p.HasExited) { Save-InstallerState; Finish 2 "BLOCKED: the WebView2 installer did not finish in 20 minutes" }
     Note "webview2 installer exit $($p.ExitCode); after: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
     if ((RuntimeMajor) -lt 157) { Save-InstallerState; Finish 2 "BLOCKED: WebView2 Runtime still below 157" }
 }
