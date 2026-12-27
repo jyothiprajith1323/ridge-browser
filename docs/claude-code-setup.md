@@ -43,4 +43,4 @@ Claude Code writes the dots as underscores. To allow the reading tools without a
 
 ## Windows
 
-Windows and each WSL distribution have separate homes, so register in each one you choose. The script does not look for others. On Windows run the same commands with a `ridge.exe` built there and `claude.exe` on the path. If Claude Code is installed only as a script, use `claude mcp add ridge --scope user -- C:\absolute\ridge.exe mcp`. **Not tested on Windows.**
+Windows and each WSL distribution have separate homes, so register in each one you choose. The script does not look for others. On Windows run the same commands with a `ridge.exe` built there and `claude.exe` on the path. If Claude Code is installed only as a script, use `claude mcp add ridge --scope user -- C:\absolute\ridge.exe mcp`. Claude Code 2.1.357 on Windows registered and connected on 2026-12-27.

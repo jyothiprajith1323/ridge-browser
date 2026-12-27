@@ -1,0 +1,971 @@
+//! The assistant workspace: drafts, tasks, limits, permissions and a content-free history.
+//!
+//! One SQLite file, separate from the audit store. Every assistant call is one transaction: check
+//! the switch, the permission and the limit, do the work, write the history row. The name and the
+//! profile of an assistant come from its registration, never from a tool argument.
+use crate::store::{connect, definitions, reserve};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use std::path::{Path, PathBuf};
+
+const APP_ID: i64 = 0x52494441; // RIDA
+const SCHEMA: i64 = 1;
+const SQL: &str = include_str!("sql/assistant.sql");
+const FILE: &str = "assistant.db";
+const DAY: i64 = 86_400;
+const KEEP_DAYS: i64 = 90;
+const KEEP_ROWS: i64 = 10_000;
+pub const MAX_TEXT: usize = 16_384;
+pub const MAX_TITLE: usize = 200;
+const MAX_DRAFTS: i64 = 200;
+const MAX_TASKS: i64 = 100;
+pub const PROFILES: [&str; 4] = ["personal", "development", "research", "company"];
+pub const KINDS: [&str; 4] = ["note", "email", "post", "document"];
+pub const REPEATS: [&str; 4] = ["once", "daily", "weekdays", "weekly"];
+
+/// Why something was refused. Only the fixed word leaves this module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    Off,
+    NotAllowed,
+    Limit,
+    Invalid,
+    NotFound,
+    Changed,
+    Full,
+    Unavailable,
+}
+impl Refusal {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Off => "switched_off",
+            Self::NotAllowed => "not_allowed",
+            Self::Limit => "daily_limit",
+            Self::Invalid => "invalid",
+            Self::NotFound => "not_found",
+            Self::Changed => "changed",
+            Self::Full => "full",
+            Self::Unavailable => "unavailable",
+        }
+    }
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Off => "The owner has switched this assistant off.",
+            Self::NotAllowed => "The owner has not allowed this tool here.",
+            Self::Limit => "The daily limit set by the owner is reached.",
+            Self::Invalid => "The value is not accepted.",
+            Self::NotFound => "There is nothing with that ID here.",
+            Self::Changed => "It has changed since it was read. Read it again first.",
+            Self::Full => "No more can be held. Something must be deleted first.",
+            Self::Unavailable => "The workspace cannot be used.",
+        }
+    }
+}
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(self.message())
+    }
+}
+impl std::error::Error for Refusal {}
+/// Details of a database error can hold paths or values, so they are dropped.
+impl From<rusqlite::Error> for Refusal {
+    fn from(_: rusqlite::Error) -> Self {
+        Self::Unavailable
+    }
+}
+pub type Outcome<T> = Result<T, Refusal>;
+
+/// What the owner allows as one unit. Also the column that holds the permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Group {
+    Drafts,
+    Tasks,
+    Pages,
+}
+impl Group {
+    pub fn parse(word: &str) -> Outcome<Self> {
+        match word {
+            "drafts" => Ok(Self::Drafts),
+            "tasks" => Ok(Self::Tasks),
+            "pages" => Ok(Self::Pages),
+            _ => Err(Refusal::Invalid),
+        }
+    }
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Drafts => "drafts",
+            Self::Tasks => "tasks",
+            Self::Pages => "pages",
+        }
+    }
+}
+
+/// What a call uses up besides one of the day's calls.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cost {
+    Call,
+    Draft,
+    Page,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Draft {
+    pub id: i64,
+    pub name: String,
+    pub profile: String,
+    pub kind: String,
+    pub title: String,
+    pub text: String,
+    pub revision: i64,
+    /// Seconds since 1970.
+    pub updated: i64,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Task {
+    pub id: i64,
+    pub name: String,
+    pub profile: String,
+    pub title: String,
+    pub instruction: String,
+    pub repeats: String,
+    /// Local time, `YYYY-MM-DD HH:MM`. None once a single task is finished.
+    pub due: Option<String>,
+}
+#[derive(Clone, Debug)]
+pub struct Client {
+    pub name: String,
+    pub profile: String,
+    pub off: bool,
+    pub drafts: bool,
+    pub tasks: bool,
+    pub pages: bool,
+    /// Used today, and the limit, for calls, new drafts and page checks.
+    pub calls: (i64, i64),
+    pub new_drafts: (i64, i64),
+    pub page_checks: (i64, i64),
+}
+#[derive(Clone, Debug)]
+pub struct Row {
+    /// Local time.
+    pub time: String,
+    pub who: String,
+    pub name: String,
+    pub profile: String,
+    pub action: String,
+    pub outcome: String,
+    pub item: Option<i64>,
+}
+#[derive(Default)]
+pub struct Edit<'a> {
+    pub kind: Option<&'a str>,
+    pub title: Option<&'a str>,
+    pub text: Option<&'a str>,
+}
+
+/// Seconds since 1970. Given by the caller so that tests need no switch in the program.
+pub type Clock = fn() -> i64;
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Characters that let text show as something else: embeddings, overrides and isolates.
+fn turns(c: char) -> bool {
+    matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+fn body(text: &str) -> Outcome<String> {
+    let text = text.replace("\r\n", "\n");
+    let bad = |c: char| turns(c) || c.is_control() && c != '\n' && c != '\t';
+    if text.len() > MAX_TEXT || text.trim().is_empty() || text.chars().any(bad) {
+        return Err(Refusal::Invalid);
+    }
+    Ok(text)
+}
+fn title(text: &str) -> Outcome<&str> {
+    if text.len() > MAX_TITLE || text.chars().any(|c| c.is_control() || turns(c)) {
+        return Err(Refusal::Invalid);
+    }
+    Ok(text.trim())
+}
+fn one_of(word: &str, words: &[&str]) -> Outcome<()> {
+    if words.contains(&word) {
+        Ok(())
+    } else {
+        Err(Refusal::Invalid)
+    }
+}
+pub fn check_client(name: &str, profile: &str) -> Outcome<()> {
+    let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+    if name.is_empty() || name.len() > 40 || !name.chars().all(plain) || name == "all" {
+        return Err(Refusal::Invalid);
+    }
+    one_of(profile, &PROFILES)
+}
+/// Text made safe for a terminal. Line breaks stay when `lines` is set.
+pub fn printable(text: &str, lines: bool) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\n' if lines => c,
+            '\t' => ' ',
+            c if c.is_control() || turns(c) => '\u{fffd}',
+            c => c,
+        })
+        .collect()
+}
+
+pub struct Workspace {
+    folder: PathBuf,
+    db: Connection,
+    clock: Clock,
+}
+
+fn private(folder: &Path) -> Outcome<()> {
+    let info = folder
+        .symlink_metadata()
+        .map_err(|_| Refusal::Unavailable)?;
+    if !info.file_type().is_dir() {
+        return Err(Refusal::Unavailable);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if info.permissions().mode() & 0o077 != 0 {
+            return Err(Refusal::Unavailable);
+        }
+    }
+    Ok(())
+}
+fn file(folder: &Path) -> Outcome<PathBuf> {
+    if !folder.is_absolute() {
+        return Err(Refusal::Invalid);
+    }
+    Ok(folder.join(FILE))
+}
+
+impl Workspace {
+    /// Makes the folder and the file. Does nothing if a usable workspace is there already.
+    pub fn create(folder: &Path) -> Outcome<()> {
+        let path = file(folder)?;
+        if path.symlink_metadata().is_ok() {
+            return Self::open(folder).map(|_| ());
+        }
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(folder).map_err(|_| Refusal::Unavailable)?;
+        private(folder)?;
+        // Built under another name first, so an interrupted start leaves no half-made file.
+        let partial = folder.join(format!("{FILE}.{}.new", std::process::id()));
+        let made = (|| -> Outcome<()> {
+            reserve(&partial).map_err(|_| Refusal::Unavailable)?;
+            let mut db = connect(&partial).map_err(|_| Refusal::Unavailable)?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(SQL)?;
+            tx.pragma_update(None, "application_id", APP_ID)?;
+            tx.pragma_update(None, "user_version", SCHEMA)?;
+            tx.commit()?;
+            drop(db);
+            // Unlike a rename, a hard link never replaces a file made by someone else meanwhile.
+            std::fs::hard_link(&partial, &path).or_else(|_| {
+                if path.symlink_metadata().is_ok() {
+                    Ok(())
+                } else {
+                    Err(Refusal::Unavailable)
+                }
+            })
+        })();
+        let _ = std::fs::remove_file(&partial);
+        made?;
+        Self::open(folder).map(|_| ())
+    }
+    pub fn open(folder: &Path) -> Outcome<Self> {
+        Self::open_at(folder, now)
+    }
+    pub fn open_at(folder: &Path, clock: Clock) -> Outcome<Self> {
+        let path = file(folder)?;
+        private(folder)?;
+        let db = connect(&path).map_err(|_| Refusal::Unavailable)?;
+        db.execute_batch("PRAGMA secure_delete=ON;")?;
+        let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
+        let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let status: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        let reference = Connection::open_in_memory()?;
+        reference.execute_batch(SQL)?;
+        let same = definitions(&reference).ok() == definitions(&db).ok();
+        if app != APP_ID || version != SCHEMA || status != "ok" || !same {
+            return Err(Refusal::Unavailable);
+        }
+        Ok(Self {
+            folder: folder.to_owned(),
+            db,
+            clock,
+        })
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+    fn begin(&mut self) -> Outcome<Transaction<'_>> {
+        Ok(self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?)
+    }
+
+    /// An owner's change and its history row, together or not at all.
+    fn change<T>(
+        &mut self,
+        action: &str,
+        name: &str,
+        profile: &str,
+        work: impl FnOnce(&Transaction) -> Outcome<(T, Option<i64>)>,
+    ) -> Outcome<T> {
+        let time = (self.clock)();
+        let tx = self.begin()?;
+        let (value, item) = work(&tx)?;
+        note(&tx, time, "owner", name, profile, action, "ok", item)?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    /// Adds an assistant with the first permissions, or leaves an existing one as it is.
+    pub fn enroll(&mut self, name: &str, profile: &str) -> Outcome<()> {
+        check_client(name, profile)?;
+        if known(&self.db, name, Some(profile))? {
+            return Ok(());
+        }
+        self.change("enroll", name, profile, |tx| {
+            tx.execute(
+                "INSERT OR IGNORE INTO client(name, profile) VALUES (?1, ?2)",
+                [name, profile],
+            )?;
+            Ok(((), None))
+        })
+    }
+    /// Without a name, the main switch. With one, that assistant in every profile.
+    pub fn switch(&mut self, name: Option<&str>, off: bool) -> Outcome<()> {
+        let action = if off { "off" } else { "on" };
+        self.change(action, name.unwrap_or("all"), "", |tx| {
+            let changed = match name {
+                None => tx.execute("UPDATE switch SET off = ?1", [off])?,
+                Some(name) => tx.execute(
+                    "UPDATE client SET off = ?1 WHERE name = ?2",
+                    params![off, name],
+                )?,
+            };
+            if changed == 0 {
+                return Err(Refusal::NotFound);
+            }
+            Ok(((), None))
+        })
+    }
+    pub fn allow(&mut self, name: &str, profile: &str, group: Group, yes: bool) -> Outcome<()> {
+        let action = format!("{}.{}", if yes { "allow" } else { "deny" }, group.word());
+        self.change(&action, name, profile, |tx| {
+            let sql = format!(
+                "UPDATE client SET {} = ?1 WHERE name = ?2 AND profile = ?3",
+                group.word()
+            );
+            match tx.execute(&sql, params![yes, name, profile])? {
+                1 => Ok(((), None)),
+                _ => Err(Refusal::NotFound),
+            }
+        })
+    }
+    /// `what` is calls, drafts or pages.
+    pub fn limit(&mut self, name: &str, profile: &str, what: &str, most: i64) -> Outcome<()> {
+        one_of(what, &["calls", "drafts", "pages"])?;
+        if !(0..=100_000).contains(&most) {
+            return Err(Refusal::Invalid);
+        }
+        self.change(&format!("limit.{what}"), name, profile, |tx| {
+            let sql = format!("UPDATE client SET max_{what} = ?1 WHERE name = ?2 AND profile = ?3");
+            match tx.execute(&sql, params![most, name, profile])? {
+                1 => Ok(((), Some(most))),
+                _ => Err(Refusal::NotFound),
+            }
+        })
+    }
+    pub fn is_off(&self) -> Outcome<bool> {
+        Ok(self
+            .db
+            .query_row("SELECT off FROM switch", [], |r| r.get(0))?)
+    }
+    pub fn clients(&self) -> Outcome<Vec<Client>> {
+        let mut query = self.db.prepare(
+            "SELECT c.name, c.profile, c.off, c.drafts, c.tasks, c.pages,
+                    ifnull(u.calls, 0), c.max_calls, ifnull(u.drafts, 0), c.max_drafts,
+                    ifnull(u.pages, 0), c.max_pages
+             FROM client c LEFT JOIN usage u
+               ON u.name = c.name AND u.profile = c.profile AND u.day = ?1
+             ORDER BY c.name, c.profile",
+        )?;
+        let rows = query.query_map([(self.clock)() / DAY], |r| {
+            Ok(Client {
+                name: r.get(0)?,
+                profile: r.get(1)?,
+                off: r.get(2)?,
+                drafts: r.get(3)?,
+                tasks: r.get(4)?,
+                pages: r.get(5)?,
+                calls: (r.get(6)?, r.get(7)?),
+                new_drafts: (r.get(8)?, r.get(9)?),
+                page_checks: (r.get(10)?, r.get(11)?),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    pub fn drafts(&self) -> Outcome<Vec<Draft>> {
+        read_drafts(&self.db, "1 = 1", [])
+    }
+    pub fn draft(&self, id: i64) -> Outcome<Draft> {
+        read_drafts(&self.db, "id = ?1", [id])?
+            .pop()
+            .ok_or(Refusal::NotFound)
+    }
+    /// One draft, or every draft. Says how many went.
+    pub fn delete(&mut self, id: Option<i64>) -> Outcome<usize> {
+        self.change("draft.delete", "", "", |tx| {
+            let gone = match id {
+                Some(id) => tx.execute("DELETE FROM draft WHERE id = ?1", [id])?,
+                None => tx.execute("DELETE FROM draft", [])?,
+            };
+            if id.is_some() && gone == 0 {
+                return Err(Refusal::NotFound);
+            }
+            Ok((gone, id))
+        })
+    }
+    /// The newest rows, oldest first.
+    pub fn history(&self, name: Option<&str>, most: i64) -> Outcome<Vec<Row>> {
+        if let Some(name) = name {
+            if !known(&self.db, name, None)? {
+                return Err(Refusal::NotFound);
+            }
+        }
+        let mut query = self.db.prepare(
+            "SELECT datetime(created, 'unixepoch', 'localtime'), who, name, profile, action,
+                    outcome, item
+             FROM (SELECT * FROM history WHERE ?1 IS NULL OR name = ?1 ORDER BY seq DESC LIMIT ?2)
+             ORDER BY seq",
+        )?;
+        let rows = query.query_map(params![name, most], |r| {
+            Ok(Row {
+                time: r.get(0)?,
+                who: r.get(1)?,
+                name: r.get(2)?,
+                profile: r.get(3)?,
+                action: r.get(4)?,
+                outcome: r.get(5)?,
+                item: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// `at` is a time of day, `HH:MM`, or `YYYY-MM-DD HH:MM` for the first occurrence. Local time.
+    pub fn add_task(
+        &mut self,
+        (name, profile): (&str, &str),
+        repeats: &str,
+        at: &str,
+        heading: &str,
+        instruction: &str,
+    ) -> Outcome<Task> {
+        one_of(repeats, &REPEATS)?;
+        let heading = title(heading)?.to_owned();
+        let instruction = body(instruction)?;
+        if heading.is_empty() || instruction.len() > 4096 {
+            return Err(Refusal::Invalid);
+        }
+        let time = (self.clock)();
+        self.change("task.add", name, profile, |tx| {
+            if !known(tx, name, Some(profile))? {
+                return Err(Refusal::NotFound);
+            }
+            let held: i64 = tx.query_row("SELECT count(*) FROM task", [], |r| r.get(0))?;
+            if held >= MAX_TASKS {
+                return Err(Refusal::Full);
+            }
+            let due = first(tx, repeats, at, time)?;
+            tx.execute(
+                "INSERT INTO task(name, profile, title, instruction, repeats, due)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![name, profile, heading, instruction, repeats, due],
+            )?;
+            let id = tx.last_insert_rowid();
+            let task = read_tasks(tx, "id = ?1", [id])?
+                .pop()
+                .ok_or(Refusal::Unavailable)?;
+            Ok((task, Some(id)))
+        })
+    }
+    pub fn tasks(&self) -> Outcome<Vec<Task>> {
+        read_tasks(&self.db, "1 = 1", [])
+    }
+    pub fn tasks_due(&self) -> Outcome<usize> {
+        let time = local(&self.db, (self.clock)())?;
+        Ok(read_tasks(&self.db, "due <= ?1", [time])?.len())
+    }
+    pub fn remove_task(&mut self, id: i64) -> Outcome<()> {
+        self.change("task.remove", "", "", |tx| {
+            match tx.execute("DELETE FROM task WHERE id = ?1", [id])? {
+                1 => Ok(((), Some(id))),
+                _ => Err(Refusal::NotFound),
+            }
+        })
+    }
+
+    /// The assistant's side. The pair must have been enrolled by the owner.
+    pub fn session(self, name: &str, profile: &str) -> Outcome<Session> {
+        check_client(name, profile)?;
+        if !known(&self.db, name, Some(profile))? {
+            return Err(Refusal::NotFound);
+        }
+        Ok(Session {
+            space: self,
+            name: name.to_owned(),
+            profile: profile.to_owned(),
+        })
+    }
+}
+
+fn known(db: &Connection, name: &str, profile: Option<&str>) -> Outcome<bool> {
+    Ok(db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM client WHERE name = ?1 AND (?2 IS NULL OR profile = ?2))",
+        params![name, profile],
+        |r| r.get(0),
+    )?)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn note(
+    tx: &Connection,
+    time: i64,
+    who: &str,
+    name: &str,
+    profile: &str,
+    action: &str,
+    outcome: &str,
+    item: Option<i64>,
+) -> Outcome<()> {
+    tx.execute(
+        "INSERT INTO history(created, who, name, profile, action, outcome, item)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![time, who, name, profile, action, outcome, item],
+    )?;
+    tx.execute(
+        "DELETE FROM history WHERE created < ?1 OR seq <= (SELECT max(seq) FROM history) - ?2",
+        [time - KEEP_DAYS * DAY, KEEP_ROWS],
+    )?;
+    Ok(())
+}
+
+fn read_drafts<P: rusqlite::Params>(db: &Connection, filter: &str, p: P) -> Outcome<Vec<Draft>> {
+    let mut query = db.prepare(&format!(
+        "SELECT id, name, profile, kind, title, text, revision, updated
+         FROM draft WHERE {filter} ORDER BY id"
+    ))?;
+    let rows = query.query_map(p, |r| {
+        Ok(Draft {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            profile: r.get(2)?,
+            kind: r.get(3)?,
+            title: r.get(4)?,
+            text: r.get(5)?,
+            revision: r.get(6)?,
+            updated: r.get(7)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+fn read_tasks<P: rusqlite::Params>(db: &Connection, filter: &str, p: P) -> Outcome<Vec<Task>> {
+    let mut query = db.prepare(&format!(
+        "SELECT id, name, profile, title, instruction, repeats, due
+         FROM task WHERE {filter} ORDER BY due IS NULL, due, id"
+    ))?;
+    let rows = query.query_map(p, |r| {
+        Ok(Task {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            profile: r.get(2)?,
+            title: r.get(3)?,
+            instruction: r.get(4)?,
+            repeats: r.get(5)?,
+            due: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+// ---- Task times. All in local time, as text that sorts by time. ----------------------------------
+
+fn local(db: &Connection, time: i64) -> Outcome<String> {
+    Ok(db.query_row(
+        "SELECT strftime('%Y-%m-%d %H:%M', ?1, 'unixepoch', 'localtime')",
+        [time],
+        |r| r.get(0),
+    )?)
+}
+/// Moves `due` on by whole days until it is after `after` and on a day the rule allows.
+fn later(db: &Connection, repeats: &str, due: &str, after: &str) -> Outcome<String> {
+    // Whole weeks or days are skipped at once, so a task missed for years takes no longer.
+    let step = if repeats == "weekly" { 7 } else { 1 };
+    let days: i64 = db.query_row(
+        "SELECT CAST(max(0, julianday(substr(?1, 1, 10)) - julianday(substr(?2, 1, 10))) AS INTEGER)",
+        [after, due],
+        |r| r.get(0),
+    )?;
+    let mut ahead = days / step * step;
+    for _ in 0..10 {
+        let (next, weekday): (String, String) = db.query_row(
+            "SELECT strftime('%Y-%m-%d %H:%M', ?1, ?2), strftime('%w', ?1, ?2)",
+            params![due, format!("+{ahead} days")],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let works = repeats != "weekdays" || !matches!(weekday.as_str(), "0" | "6");
+        if works && next.as_str() > after {
+            return Ok(next);
+        }
+        ahead += step;
+    }
+    Err(Refusal::Unavailable)
+}
+fn first(db: &Connection, repeats: &str, at: &str, time: i64) -> Outcome<String> {
+    let today = local(db, time)?;
+    let shape = |text: &str, form: &str| {
+        text.len() == form.len()
+            && text.bytes().zip(form.bytes()).all(|(t, f)| match f {
+                b'0' => t.is_ascii_digit(),
+                f => t == f,
+            })
+    };
+    let dated = shape(at, "0000-00-00 00:00");
+    let full = if dated {
+        at.to_owned()
+    } else if shape(at, "00:00") {
+        format!("{} {at}", &today[..10])
+    } else {
+        return Err(Refusal::Invalid);
+    };
+    // SQLite turns 31 February into March and refuses 25:00, so the text must come back unchanged.
+    let same: Option<String> = db.query_row(
+        "SELECT strftime('%Y-%m-%d %H:%M', ?1, '+0 days')",
+        [&full],
+        |r| r.get(0),
+    )?;
+    if same.as_deref() != Some(&full) {
+        return Err(Refusal::Invalid);
+    }
+    if dated && (repeats == "once" || full > today) {
+        // A past date is a mistake. A future one starts there, or on the next day the rule allows.
+        if full <= today {
+            return Err(Refusal::Invalid);
+        }
+        return if repeats == "weekdays" {
+            later(db, repeats, &full, &today)
+        } else {
+            Ok(full)
+        };
+    }
+    later(db, repeats, &full, &today)
+}
+
+// ---- The assistant's side ------------------------------------------------------------------------
+
+pub struct Session {
+    space: Workspace,
+    name: String,
+    profile: String,
+}
+
+const NOTED_OFF: i64 = 1;
+const NOTED_CALLS: i64 = 2;
+const NOTED_DRAFTS: i64 = 4;
+const NOTED_PAGES: i64 = 8;
+
+impl Session {
+    /// The one way in. `work` runs only when the switch, the permission and the limits allow it,
+    /// and is undone when it refuses. Either way the call is counted and recorded.
+    fn act<T>(
+        &mut self,
+        action: &str,
+        group: Option<Group>,
+        cost: Cost,
+        work: impl FnOnce(&Connection, i64) -> Outcome<(T, Option<i64>)>,
+    ) -> Outcome<T> {
+        let time = (self.space.clock)();
+        let day = time / DAY;
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        let mut tx = self.space.begin()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO usage(name, profile, day) VALUES (?1, ?2, ?3)",
+            params![name, profile, day],
+        )?;
+        tx.execute("DELETE FROM usage WHERE day < ?1", [day - KEEP_DAYS])?;
+        let (off, allowed, calls, drafts, pages, noted): (bool, [bool; 3], i64, i64, i64, i64) = tx
+            .query_row(
+                "SELECT c.off OR (SELECT off FROM switch), c.drafts, c.tasks, c.pages,
+                        c.max_calls - u.calls, c.max_drafts - u.drafts, c.max_pages - u.pages,
+                        u.noted
+                 FROM client c JOIN usage u ON u.name = c.name AND u.profile = c.profile
+                 WHERE c.name = ?1 AND c.profile = ?2 AND u.day = ?3",
+                params![name, profile, day],
+                |r| {
+                    let allowed = [r.get(1)?, r.get(2)?, r.get(3)?];
+                    Ok((
+                        r.get(0)?,
+                        allowed,
+                        r.get(4)?,
+                        r.get(5)?,
+                        r.get(6)?,
+                        r.get(7)?,
+                    ))
+                },
+            )?;
+        let (refused, bit) = if off {
+            (Some(Refusal::Off), NOTED_OFF)
+        } else if calls <= 0 {
+            (Some(Refusal::Limit), NOTED_CALLS)
+        } else if group.is_some_and(|g| !allowed[g as usize]) {
+            (Some(Refusal::NotAllowed), 0)
+        } else if cost == Cost::Draft && drafts <= 0 {
+            (Some(Refusal::Limit), NOTED_DRAFTS)
+        } else if cost == Cost::Page && pages <= 0 {
+            (Some(Refusal::Limit), NOTED_PAGES)
+        } else {
+            (None, 0)
+        };
+        let result = match refused {
+            Some(refusal) => Err(refusal),
+            None => {
+                let part = tx.savepoint()?;
+                let result = work(&part, time);
+                if result.is_ok() {
+                    part.commit()?;
+                } // otherwise dropped, which rolls it back
+                result
+            }
+        };
+        let used = |c: Cost| i64::from(result.is_ok() && cost == c);
+        tx.execute(
+            "UPDATE usage SET calls = calls + 1, drafts = drafts + ?4, pages = pages + ?5,
+                              noted = noted | ?6
+             WHERE name = ?1 AND profile = ?2 AND day = ?3",
+            params![name, profile, day, used(Cost::Draft), used(Cost::Page), bit],
+        )?;
+        // A loop of refused calls leaves one row a day for each reason, not thousands.
+        if bit == 0 || noted & bit == 0 {
+            let (outcome, item) = match &result {
+                Ok((_, item)) => ("ok", *item),
+                Err(refusal) => (refusal.code(), None),
+            };
+            note(
+                &tx,
+                time,
+                "assistant",
+                &name,
+                &profile,
+                action,
+                outcome,
+                item,
+            )?;
+        }
+        tx.commit()?;
+        result.map(|(value, _)| value)
+    }
+
+    /// Which groups the owner allows now. Asking is not a call.
+    pub fn allowed(&self) -> Outcome<Vec<Group>> {
+        let all = self.space.clients()?;
+        let me = all
+            .iter()
+            .find(|c| c.name == self.name && c.profile == self.profile)
+            .ok_or(Refusal::NotFound)?;
+        Ok([
+            (me.drafts, Group::Drafts),
+            (me.tasks, Group::Tasks),
+            (me.pages, Group::Pages),
+        ]
+        .into_iter()
+        .filter_map(|(yes, group)| yes.then_some(group))
+        .collect())
+    }
+    /// A call that names no known tool, or whose arguments do not fit. Nothing it sent is kept.
+    pub fn reject(&mut self) -> Refusal {
+        self.act("unknown", None, Cost::Call, |_, _| {
+            Err::<((), _), _>(Refusal::Invalid)
+        })
+        .err()
+        .unwrap_or(Refusal::Invalid)
+    }
+    pub fn help(&mut self) -> Outcome<()> {
+        self.act("help", None, Cost::Call, |_, _| Ok(((), None)))
+    }
+
+    pub fn create(&mut self, kind: &str, heading: &str, text: &str) -> Outcome<Draft> {
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        self.act(
+            "draft.create",
+            Some(Group::Drafts),
+            Cost::Draft,
+            |tx, time| {
+                one_of(kind, &KINDS)?;
+                let (heading, text) = (title(heading)?, body(text)?);
+                let held: i64 = tx.query_row(
+                    "SELECT count(*) FROM draft WHERE name = ?1 AND profile = ?2",
+                    [&name, &profile],
+                    |r| r.get(0),
+                )?;
+                if held >= MAX_DRAFTS {
+                    return Err(Refusal::Full);
+                }
+                tx.execute(
+                    "INSERT INTO draft(name, profile, kind, title, text, updated)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![name, profile, kind, heading, text, time],
+                )?;
+                let id = tx.last_insert_rowid();
+                Ok((mine(tx, &name, &profile, id)?, Some(id)))
+            },
+        )
+    }
+    pub fn list(&mut self) -> Outcome<Vec<Draft>> {
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        self.act("draft.list", Some(Group::Drafts), Cost::Call, |tx, _| {
+            let all = read_drafts(tx, "name = ?1 AND profile = ?2", [&name, &profile])?;
+            Ok((all, None))
+        })
+    }
+    pub fn read(&mut self, id: i64) -> Outcome<Draft> {
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        self.act("draft.read", Some(Group::Drafts), Cost::Call, |tx, _| {
+            Ok((mine(tx, &name, &profile, id)?, Some(id)))
+        })
+    }
+    /// Refused when the draft is no longer at `revision`, so two sessions cannot overwrite each other.
+    pub fn update(&mut self, id: i64, revision: i64, edit: Edit) -> Outcome<Draft> {
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        self.act(
+            "draft.update",
+            Some(Group::Drafts),
+            Cost::Call,
+            |tx, time| {
+                let old = mine(tx, &name, &profile, id)?;
+                if old.revision != revision {
+                    return Err(Refusal::Changed);
+                }
+                if edit.kind.is_none() && edit.title.is_none() && edit.text.is_none() {
+                    return Err(Refusal::Invalid);
+                }
+                let kind = edit.kind.unwrap_or(&old.kind);
+                one_of(kind, &KINDS)?;
+                let heading = title(edit.title.unwrap_or(&old.title))?;
+                let text = body(edit.text.unwrap_or(&old.text))?;
+                tx.execute(
+                    "UPDATE draft SET kind = ?2, title = ?3, text = ?4, updated = ?5,
+                                  revision = revision + 1
+                 WHERE id = ?1",
+                    params![id, kind, heading, text, time],
+                )?;
+                Ok((mine(tx, &name, &profile, id)?, Some(id)))
+            },
+        )
+    }
+    pub fn cancel(&mut self, id: i64) -> Outcome<()> {
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        self.act("draft.cancel", Some(Group::Drafts), Cost::Call, |tx, _| {
+            mine(tx, &name, &profile, id)?;
+            tx.execute("DELETE FROM draft WHERE id = ?1", [id])?;
+            Ok(((), Some(id)))
+        })
+    }
+
+    pub fn due(&mut self) -> Outcome<Vec<Task>> {
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        self.act("task.due", Some(Group::Tasks), Cost::Call, |tx, time| {
+            let time = local(tx, time)?;
+            let filter = "name = ?1 AND profile = ?2 AND due <= ?3";
+            Ok((read_tasks(tx, filter, [&name, &profile, &time])?, None))
+        })
+    }
+    /// Finishes a due task and returns its next time. `skipped` moves it on in the same way.
+    pub fn done(&mut self, id: i64, outcome: &str) -> Outcome<Option<String>> {
+        let (name, profile) = (self.name.clone(), self.profile.clone());
+        let action = match outcome {
+            "done" => "task.done",
+            _ => "task.skipped",
+        };
+        self.act(action, Some(Group::Tasks), Cost::Call, |tx, time| {
+            one_of(outcome, &["done", "skipped"])?;
+            let time = local(tx, time)?;
+            let filter = "id = ?1 AND name = ?2 AND profile = ?3 AND due <= ?4";
+            let task = read_tasks(tx, filter, params![id, name, profile, time])?
+                .pop()
+                .ok_or(Refusal::NotFound)?;
+            let next = match (task.repeats.as_str(), &task.due) {
+                ("once", _) | (_, None) => None,
+                (repeats, Some(due)) => Some(later(tx, repeats, due, &time)?),
+            };
+            tx.execute("UPDATE task SET due = ?2 WHERE id = ?1", params![id, next])?;
+            Ok((next, Some(id)))
+        })
+    }
+
+    /// Asked by the page tools before each check. The outcome is recorded by `page_result`.
+    pub fn permit_page(&mut self, tool: &str) -> Outcome<()> {
+        let (action, cost) = match tool {
+            "list" => ("page.list", Cost::Call),
+            "check" => ("page.check", Cost::Page),
+            "screenshot" => ("page.screenshot", Cost::Page),
+            _ => return Err(self.reject()),
+        };
+        self.act(action, Some(Group::Pages), cost, |_, _| Ok(((), None)))
+    }
+    /// How a permitted check ended, in one of the adapter's fixed words.
+    pub fn page_result(&mut self, outcome: &str) -> Outcome<()> {
+        const WORDS: [&str; 12] = [
+            "bad_request",
+            "unsupported",
+            "ok",
+            "timeout",
+            "cancelled",
+            "memory",
+            "busy",
+            "browser_failed",
+            "no_browser",
+            "too_large",
+            "not_found",
+            "left_page",
+        ];
+        one_of(outcome, &WORDS)?;
+        let time = (self.space.clock)();
+        let tx = self.space.begin()?;
+        note(
+            &tx,
+            time,
+            "assistant",
+            &self.name,
+            &self.profile,
+            "page.result",
+            outcome,
+            None,
+        )?;
+        Ok(tx.commit()?)
+    }
+}
+
+/// A draft of this assistant and profile. Anyone else's looks the same as one that does not exist.
+fn mine(tx: &Connection, name: &str, profile: &str, id: i64) -> Outcome<Draft> {
+    read_drafts(
+        tx,
+        "id = ?1 AND name = ?2 AND profile = ?3",
+        params![id, name, profile],
+    )?
+    .pop()
+    .ok_or(Refusal::NotFound)
+}

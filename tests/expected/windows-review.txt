@@ -1,4 +1,15 @@
-doc::src/lib.rs - Agent - compile fail
+assistant::a_damaged_or_foreign_file_is_refused
+assistant::a_draft_is_kept_and_edited_by_revision
+assistant::deleted_text_leaves_the_file
+assistant::draft_bounds_hold
+assistant::history_has_no_content_and_is_pruned
+assistant::hostile_text_changes_nothing
+assistant::limits_last_through_restarts_and_end_with_the_day
+assistant::names_and_profiles_do_not_see_each_other
+assistant::permissions_are_separate_and_checked_at_each_call
+assistant::sessions_at_the_same_time_lose_nothing
+assistant::tasks_follow_local_time
+assistant::the_switch_acts_on_open_sessions
 doc::src/lib.rs - Agent - compile fail
 jobs::a_lease_cannot_be_used_on_another_job
 jobs::cancellation_stops_a_running_worker_without_letting_it_write
@@ -92,3 +103,9 @@ winpipe::tests::accept_gives_up_at_its_deadline
 winpipe::tests::data_flows_and_a_silent_peer_times_out_without_leaving_a_thread
 winpipe::tests::the_expected_process_is_accepted_and_others_are_not
 winpipe::tests::the_pipe_is_created_with_the_checked_minimum_acl
+workspace::drafts_outlive_the_program
+workspace::help_is_built_in_and_keeps_the_owner_commands_out
+workspace::it_does_not_start_without_a_workspace_or_a_known_name
+workspace::the_owner_can_stop_an_open_session
+workspace::widening_needs_a_terminal
+workspace::wrong_calls_are_refused_and_leave_no_words

@@ -52,7 +52,7 @@ jobs:
       - run: node --test apps/companion/tests/background.test.js apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
       - run: node scripts/check_tokens.mjs
       # Headless runner, experimental adapter and client registration: no browser, client or model.
-      - run: node --test integrations/headless/headless.test.ts integrations/experimental/ridge_browser_mcp.test.ts integrations/register/register.test.ts
+      - run: node --test integrations/headless/headless.test.ts integrations/headless/site.test.ts integrations/experimental/ridge_browser_mcp.test.ts integrations/register/register.test.ts
   # The desktop windows are optional and built separately. These tests are headless: they need no
   # display, and their input is simulated.
   desk:
@@ -95,6 +95,8 @@ jobs:
       - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_transfer.py
       - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_cleanup.py
       - run: timeout -s ABRT 240 node integrations/headless/check_headless.ts
+      # Ordinary and hostile local pages, with listeners that must stay silent.
+      - run: timeout -s ABRT 240 node integrations/headless/check_pages.ts
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: apps/native-shell/global.json

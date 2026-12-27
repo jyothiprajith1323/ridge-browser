@@ -21,6 +21,13 @@ Developer previews only; nothing here is a release. Each version's details are i
 - MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
 - Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.
 
+### Assistant workspace
+
+- `ridge mcp --workspace`: drafts that are kept and can be edited, tasks set by the owner, and built-in help. Plain `ridge mcp` is unchanged.
+- `ridge assistant`: status, drafts, a history without content, an off switch, daily limits and permissions for each assistant and profile.
+- Page checks for one local folder without network, off by default, Linux only.
+- One setup command for Claude Code and Codex, also as a folder for Windows.
+
 ## Merged to main on 2026-12-25
 
 - 0.3 to 0.10 (#1 to #8), with merge commits.

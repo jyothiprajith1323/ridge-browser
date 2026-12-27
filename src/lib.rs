@@ -1,5 +1,6 @@
 //! Process-local capability model with a synthetic document. No OS authentication.
 #![forbid(unsafe_code)]
+pub mod assistant;
 pub mod review;
 pub mod store;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};

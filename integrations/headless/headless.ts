@@ -7,7 +7,8 @@
 //
 // Chromium is driven through a pipe that only this process holds, so no debugging port exists and
 // the browser ends when this process does. Its sandbox is never turned off. There is no way to pass
-// an address, a script, an input or a profile folder.
+// an address, a script, an input or a profile folder. A program can also give a Site: one folder of
+// the owner's own pages, handed over file by file.
 import { spawn, type ChildProcess } from "node:child_process";
 import {
   existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync,
@@ -17,6 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { ORIGIN, plain, type Site } from "./site.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const PREFIX = "ridge-headless-";
@@ -44,7 +46,8 @@ export const FIXTURES: Readonly<Record<string, readonly string[]>> = Object.free
 });
 
 export type Code =
-  | "bad_request" | "busy" | "timeout" | "cancelled" | "memory" | "browser_failed" | "no_browser" | "unsupported";
+  | "bad_request" | "busy" | "timeout" | "cancelled" | "memory" | "browser_failed" | "no_browser" | "unsupported"
+  | "not_found" | "left_page";
 
 export class JobError extends Error {
   readonly code: Code;
@@ -56,7 +59,10 @@ export class JobError extends Error {
 
 export interface Request {
   action: "title" | "screenshot";
+  /** A packaged page, or with `site` a page of that folder. */
   fixture: string;
+  site?: Site;
+  width?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
   /** An absolute path to a trusted Chromium. Never taken from an agent. */
@@ -64,7 +70,14 @@ export interface Request {
   /** For tests. Where job folders are made. */
   base?: string;
 }
-export interface Result { title: string; blocked: number; milliseconds: number; png?: Buffer }
+export interface Result {
+  title: string; blocked: number; milliseconds: number; png?: Buffer;
+  /** Only for a site. Written by the page, so untrusted. */
+  page?: { errors: string[]; errorCount: number; missing: string[]; triedToLeave: boolean; address: string };
+}
+export const WIDTHS = [390, 768, 1366];
+/** How long a page may still report errors after it has loaded. */
+const SETTLE = 400;
 
 // ---- Job folders ---------------------------------------------------------------------------
 
@@ -210,6 +223,8 @@ export function flags(folder: string): string[] {
     "--renderer-process-limit=1", "--window-size=1366,768",
     // No name resolves and the only proxy does not exist, so nothing leaves even if a rule below fails.
     "--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
+    // WebRTC can send UDP without the proxy, and a new window would not have the rules of this one.
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--block-new-web-contents",
     "about:blank",
   ];
 }
@@ -306,11 +321,74 @@ async function visit(pipe: Pipe, request: Request): Promise<Omit<Result, "millis
   return result;
 }
 
+/** Opens one page of the owner's folder. Nothing but that folder answers. */
+async function visitSite(pipe: Pipe, request: Request, site: Site): Promise<Omit<Result, "milliseconds">> {
+  const start = `${ORIGIN}/${request.fixture.split("/").map(encodeURIComponent).join("/")}`;
+  if (!/\.html?$/i.test(request.fixture) || !site.file(start)) throw new JobError("not_found");
+  const page = { errors: [] as string[], errorCount: 0, missing: [] as string[], triedToLeave: false, address: "" };
+  let blocked = 0;
+  const problem = (text: unknown) => {
+    page.errorCount++;
+    if (page.errors.length < 10) page.errors.push(plain(text));
+  };
+  await pipe.send("Browser.setDownloadBehavior", { behavior: "deny" });
+  const { targetId } = await pipe.send("Target.createTarget", { url: "about:blank" });
+  const { sessionId } = await pipe.send("Target.attachToTarget", { targetId, flatten: true });
+  const answer = (method: string, params: object) => { pipe.send(method, params, sessionId).catch(() => {}); };
+  let loaded = () => {};
+  const load = new Promise<void>((done) => { loaded = done; });
+  pipe.on = ({ method, params, sessionId: from }) => {
+    if (from !== sessionId) return;
+    if (method === "Page.loadEventFired") loaded();
+    // A message box would hold the page for ever.
+    if (method === "Page.javascriptDialogOpening") answer("Page.handleJavaScriptDialog", { accept: false });
+    if (method === "Runtime.exceptionThrown") {
+      const { text, exception } = params.exceptionDetails;
+      problem(exception?.description?.split("\n")[0] ?? text);
+    }
+    if (method === "Runtime.consoleAPICalled" && params.type === "error") problem(params.args.map((a: any) => a.value ?? a.description ?? "").join(" "));
+    if (method !== "Fetch.requestPaused") return;
+    const { requestId, request: { url, method: verb }, resourceType, frameId } = params;
+    const inside = url.startsWith(`${ORIGIN}/`);
+    if (!inside || verb !== "GET") {
+      blocked++;
+      const leaves = resourceType === "Document" && frameId === targetId;
+      if (leaves) page.triedToLeave = true;
+      // Aborted leaves the page where it is. The other reason would replace it with an error page.
+      return answer("Fetch.failRequest", { requestId, errorReason: leaves ? "Aborted" : "BlockedByClient" });
+    }
+    const file = site.file(url);
+    if (!file && page.missing.length < 10) page.missing.push(plain(new URL(url).pathname));
+    answer("Fetch.fulfillRequest", {
+      requestId, responseCode: file ? 200 : 404, body: (file?.data ?? Buffer.alloc(0)).toString("base64"),
+      responseHeaders: [
+        { name: "Content-Type", value: file?.type ?? "text/plain" }, { name: "Cache-Control", value: "no-store" },
+        { name: "X-Content-Type-Options", value: "nosniff" },
+      ],
+    });
+  };
+  await pipe.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] }, sessionId);
+  await pipe.send("Page.enable", {}, sessionId);
+  await pipe.send("Runtime.enable", {}, sessionId);
+  const width = request.width ?? 1366;
+  await pipe.send("Emulation.setDeviceMetricsOverride", { width, height: 768, deviceScaleFactor: 1, mobile: width < 600 }, sessionId);
+  const { errorText } = await pipe.send("Page.navigate", { url: start }, sessionId);
+  if (errorText && !page.triedToLeave) throw new JobError("browser_failed");
+  await load;
+  await pause(SETTLE);
+  let png: Buffer | undefined;
+  if (request.action === "screenshot") png = Buffer.from((await pipe.send("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64");
+  const { targetInfo } = await pipe.send("Target.getTargetInfo", { targetId });
+  if (!targetInfo.url.startsWith(`${ORIGIN}/`)) throw new JobError("left_page");
+  page.address = plain(new URL(targetInfo.url).pathname);
+  return { title: plain(targetInfo.title), blocked, page, png };
+}
+
 /** Runs one job. Resolves or rejects only after its processes have ended and its folder is gone. */
 export async function run(request: Request): Promise<Result> {
   if (process.platform !== "linux" || process.getuid!() === 0) throw new JobError("unsupported");
   const timeout = request.timeoutMs ?? DEFAULT_TIMEOUT;
-  if (!Object.hasOwn(FIXTURES, request.fixture) || !["title", "screenshot"].includes(request.action)
+  if (!(request.site ? WIDTHS.includes(request.width ?? 1366) : Object.hasOwn(FIXTURES, request.fixture)) || !["title", "screenshot"].includes(request.action)
     || !Number.isInteger(timeout) || timeout < 1 || timeout > MAX_TIMEOUT) throw new JobError("bad_request");
   if (request.signal?.aborted) throw new JobError("cancelled");
   const chromium = request.chromium ?? findChromium();
@@ -341,7 +419,7 @@ export async function run(request: Request): Promise<Result> {
       child.on("exit", () => fail(new JobError("browser_failed")));
     });
     const pipe = new Pipe(child!.stdio[3] as Writable, child!.stdio[4] as Readable);
-    const work = visit(pipe, request);
+    const work = request.site ? visitSite(pipe, request, request.site) : visit(pipe, request);
     work.catch(() => {}); // reported by the race, or replaced by the reason the job was stopped
     const result = await Promise.race([work, stopped]);
     return { ...result, milliseconds: Math.round(performance.now() - started) };

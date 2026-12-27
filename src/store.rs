@@ -87,7 +87,7 @@ impl Event {
     }
 }
 
-fn reserve(path: &Path) -> Result<()> {
+pub(crate) fn reserve(path: &Path) -> Result<()> {
     let mut opts = OpenOptions::new();
     opts.create_new(true).write(true);
     #[cfg(unix)]
@@ -99,7 +99,7 @@ fn reserve(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn connect(path: &Path) -> Result<Connection> {
+pub(crate) fn connect(path: &Path) -> Result<Connection> {
     if !path.symlink_metadata()?.file_type().is_file() {
         return Err("expected regular file".into());
     }
@@ -114,7 +114,7 @@ fn connect(path: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-fn definitions(db: &Connection) -> Result<Vec<String>> {
+pub(crate) fn definitions(db: &Connection) -> Result<Vec<String>> {
     let mut statement =
         db.prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY type, name")?;
     let data = statement

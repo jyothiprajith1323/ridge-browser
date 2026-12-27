@@ -1,0 +1,66 @@
+# The assistant workspace
+
+`ridge mcp --workspace` gives an assistant drafts that are kept, tasks you set, and Ridge's help. You control it with `ridge assistant`. The reasons are in the [plan](mcp-next-plan.md). The plain `ridge mcp` with four tools and no memory still exists.
+
+## Setting it up
+
+```sh
+node integrations/setup/setup.ts                       # Claude Code and Codex, profile "personal"
+node integrations/setup/setup.ts --profile company     # another profile
+node integrations/setup/setup.ts --check
+node integrations/setup/setup.ts --remove
+```
+
+Run it again after a new build. It backs up each assistant's configuration first, and changes only its own entries. An assistant is registered for one profile at a time. A profile is a label that keeps drafts and tasks apart; it opens no browser profile.
+
+**Windows.** Make a folder with `node integrations/setup/setup.ts --pack NEWFOLDER --binary /path/to/ridge.exe`, copy it to a local Windows folder and open `setup.cmd`. Windows and WSL have separate workspaces.
+
+## Your command
+
+Setup prints its full path. In short:
+
+```
+ridge assistant status
+ridge assistant drafts                      show 3, delete 3, delete all
+ridge assistant history                     history claude-code
+ridge assistant off                         off claude-code
+ridge assistant on
+ridge assistant allow claude-code personal pages
+ridge assistant deny claude-code personal tasks
+ridge assistant limit claude-code personal calls 200
+ridge assistant task add claude-code personal weekdays 09:00 "Update" "Draft a short update"
+ridge assistant task list                   task remove 2
+```
+
+`off` works at once, also for open sessions. `on`, `allow`, a higher limit, a new task and `delete all` ask you to type `yes` in a terminal.
+
+## What is stored, and who can read it
+
+| What | Where | For how long |
+|---|---|---|
+| Drafts and tasks, **as plain text** | `~/.local/share/ridge/assistant/assistant.db`, or `%LOCALAPPDATA%\Ridge\assistant\` on Windows | Until you or the assistant deletes them |
+| History: time, assistant, tool, result, number. No text, title or address | The same file | 90 days, at most 10,000 rows |
+
+Any program that runs as you can read the file, and so can an administrator. `ridge assistant delete ID` or `delete all` removes drafts and overwrites the space in the file; copies in your backups remain. To remove everything, run setup with `--remove` and delete the `assistant` folder. Never put a password or a code in a draft.
+
+## Limits
+
+| | At first |
+|---|---|
+| Calls a day, for each assistant and profile | 1,000 |
+| New drafts a day | 100 |
+| Page checks a day | 100 |
+| Drafts held | 200, each up to 16,384 bytes |
+| Tasks | 100 |
+
+A day is a UTC day. Task times are local.
+
+## Page checks (Linux and WSL)
+
+`setup.ts --pages /absolute/folder` adds a second server, `ridge-pages`. It opens the HTML files of that one folder in a disposable Chromium without network, and reports the title, script errors, missing files and a picture. It stays shut until you also run `ridge assistant allow NAME PROFILE pages`. It does not open a development server or a web address, and hidden files and links are never served.
+
+## What this does not do
+
+- It sends, posts and approves nothing, and starts nothing by itself. A task waits until a session asks for it.
+- It is no wall against an assistant that can run commands as you. Such a program can run `ridge assistant` or read the file. The typed confirmation stops accidents, and the history shows each change made through the command. A real wall needs a separate system account.
+- It cannot stop a model from believing a hostile text. It can only make sure that the text itself changes nothing.
