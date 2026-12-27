@@ -18,6 +18,6 @@ It writes `live-results\` (events, measurements, `summary.csv`, screenshots). Ex
 
 On the owner's everyday desktop, only `live-check.ps1` without `-Isolated` is appropriate, and the result must say it was not isolated.
 
-Keep it local: no general browsing, accounts, agent bridge, approval integration, signing or release. Keep the companion's permissions at `storage` and `sidePanel`, Windows review disabled and the tools of plain `ridge mcp` unchanged. On 2026-12-27 the owner chose to add tools behind `ridge mcp --workspace` ([plan](mcp-next-plan.md)); approval, sending and accounts stay out of them.
+Keep it local: no general browsing, accounts, agent bridge, approval integration, signing or release. Keep the companion's permissions at `storage` and `sidePanel`, Windows review disabled and the tools of plain `ridge mcp` unchanged. On 2026-12-27 the owner chose to add tools behind `ridge mcp --workspace` ([plan](mcp-next-plan.md)); approval, sending and accounts stay out of them. The same day the owner asked for the large items too ([plan](mcp-large-plan.md)). They are built against pretend services, and constants keep every real website and account refused.
 
 Also open: a human check of the companion on real Windows and Wayland; Windows worker isolation; an installed-assistant MCP check in an isolated session.
