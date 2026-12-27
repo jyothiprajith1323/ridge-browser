@@ -104,7 +104,7 @@
             <TextBlock x:Name="NoReading" Style="{StaticResource Small}" Text="The save button in the address bar keeps a page to read later."/>
             <TextBlock x:Name="NoteLabel" Text="NOTE" Style="{StaticResource Section}" Margin="0,24,0,6"/>
             <TextBox x:Name="Note" Style="{StaticResource Field}" Height="132" Padding="10,8" VerticalContentAlignment="Top" AcceptsReturn="True" TextWrapping="Wrap"
-                     MaxLength="12000" Tag="Kept with this workspace, unencrypted" AutomationProperties.Name="Workspace note" TextChanged="OnNote"/>
+                     MaxLength="12000" AutomationProperties.Name="Workspace note" TextChanged="OnNote"/>
           </StackPanel>
         </Grid>
       </Grid>

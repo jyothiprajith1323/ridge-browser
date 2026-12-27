@@ -58,7 +58,7 @@ public static class Palette
         found.AddRange(session.Reading.Select(l => new Hit(HitKind.Reading, l.Title, l.Host, l)));
         if (shell.Settings.On("search.history"))
             found.AddRange(session.History.DistinctBy(l => l.Address).Select(l => new Hit(HitKind.History, l.Title, l.Host, l)));
-        found.AddRange(SettingsSchema.All.Select(s => new Hit(HitKind.Setting, s.Title, SettingsSchema.Sections.First(x => x.Id == s.Section).Title, s)));
+        found.AddRange(shell.SettingList.Select(s => new Hit(HitKind.Setting, s.Title, SettingsSchema.Sections.First(x => x.Id == s.Section).Title, s)));
         foreach (var w in session.Workspaces)
             found.AddRange(w.Note.Split('\n').Where(l => l.Trim().Length > 0)
                 .Select(l => new Hit(HitKind.Note, TextRules.Clean(l, 80), $"Note in {w.Name}", w)));

@@ -19,7 +19,7 @@ internal static class Cases
         "workspaces are created and edited", "workspace names are checked", "a long name is refused, not cut",
         "workspaces are reordered and deleted", "workspaces have a limit",
 
-        "settings refuse what they do not know", "the settings list is consistent",
+        "settings refuse what they do not know", "the settings list is consistent", "settings say only what is true for the host",
         "keys can be changed", "keys that cannot be used are refused", "changed keys are saved together or not at all",
         "a deleted workspace comes back", "undo keeps what it cannot bring back", "old tabs are offered, closed and put back",
         "tidying leaves what is in use", "the last use is saved only while tidying is on", "the tab layout is a setting",
@@ -83,7 +83,7 @@ internal static class Cases
     private static (ShellModel Shell, FakeEngine Engine) Shell(params Workspace[] spaces)
     {
         var engine = new FakeEngine();
-        return (new ShellModel(new Session(spaces.Length > 0 ? spaces : null), engine, new SettingValues()), engine);
+        return (new ShellModel(new Session(spaces.Length > 0 ? spaces : null), engine, new SettingValues(), saves: true), engine);
     }
 
     /// <summary>Runs with a clock that stands still until it is set to a day.</summary>
@@ -492,6 +492,30 @@ internal static class Cases
                 if (setting.Kind == SettingKind.Action) True(Commands.All.Any(c => c.Id == setting.Target), setting.Key);
             }
             True(SettingsSchema.Search("wallpaper").Single().Key == "appearance.background" && !SettingsSchema.Search(" ").Any());
+        });
+
+        yield return ("settings say only what is true for the host", () =>
+        {
+            var engine = new FakeEngine();
+            var forgets = new ShellModel(new Session([Space("One", "a")]), engine, new SettingValues());
+            var keeps = new ShellModel(new Session(), engine, new SettingValues(), saves: true);
+            static Setting Of(ShellModel shell, string key) => shell.SettingList.Single(s => s.Key == key);
+            True(!forgets.Saves, "a host that says nothing promises nothing");
+            Same(SettingsSchema.All.Count, forgets.SettingList.Count);
+            foreach (var key in new[] { "startup.open", "startup.sidebar", "tabs.tidy" })
+                True(Of(keeps, key).Standing == Standing.Works && Of(forgets, key).Standing != Standing.Works, key);
+            foreach (var key in new[] { "privacy.disk", "privacy.plain" }) True(Of(forgets, key).Target == "None" && Of(keeps, key).Target != "None", key);
+            True(!forgets.SettingList.Any(s => s.Description.Contains("is saved") || s.Description.Contains("are stored")), "nothing is said to be kept");
+            True(!SettingsSchema.Search("unencrypted", forgets.SettingList).Any() && SettingsSchema.Search("unencrypted", keeps.SettingList).Any());
+
+            Same(Standing.NotBuilt, Of(keeps, "tabs.sleep").Standing);
+            engine.SleepsAfter = TimeSpan.FromMinutes(15);
+            True(Of(keeps, "tabs.sleep") is { Standing: Standing.Fixed, Target: "After 15 minutes" });
+
+            forgets.Settings["tabs.tidy"] = "7";
+            True(forgets.Offer == "" && forgets.WhyNot("tab.tidy") is not null, "nothing old to close");
+            engine.Ready(forgets.Tab);
+            True(forgets.Run("save.bookmark") && forgets.Status.Contains("forgets"), forgets.Status);
         });
 
         yield return ("keys can be changed", () =>

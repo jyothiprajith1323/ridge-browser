@@ -40,6 +40,7 @@ public partial class HomeView : UserControl
     {
         shell = model;
         if (model is null) return;
+        Note.Tag = model.Saves ? "Kept with this workspace, unencrypted" : "For this workspace, until Ridge closes";
         void Keys() => AskKeys.Text = model.Settings.Keys.Shown("view.palette");
         model.Settings.Keys.Changed += Keys;
         Keys();

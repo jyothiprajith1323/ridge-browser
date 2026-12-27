@@ -89,15 +89,17 @@ public partial class SettingsView : UserControl
         Scroll.ScrollToTop();
         if (query.Length > 0)
         {
-            var found = SettingsSchema.Search(query).ToList();
+            var found = SettingsSchema.Search(query, shell.SettingList).ToList();
             Heading.Text = found.Count switch { 0 => "No settings found", 1 => "1 setting", var n => $"{n} settings" };
             Summary.Text = found.Count == 0 ? $"Nothing matches “{query}”. Try a shorter word." : $"Matching “{query}”";
             foreach (var setting in found) Rows.Children.Add(Row(setting, SettingsSchema.Sections.First(s => s.Id == setting.Section).Title));
             return;
         }
         Heading.Text = section.Title;
-        Summary.Text = section.Summary;
-        foreach (var setting in SettingsSchema.All.Where(s => s.Section == section.Id)) Rows.Children.Add(Row(setting));
+        var listed = shell.SettingList.Where(s => s.Section == section.Id).ToList();
+        var choices = listed.Any(s => s.Kind is SettingKind.Toggle or SettingKind.Choice or SettingKind.Shortcuts);
+        Summary.Text = section.Summary + (choices && !shell.Saves ? " Changes last until Ridge closes." : "");
+        foreach (var setting in listed) Rows.Children.Add(Row(setting));
         if (section.Id == "workspaces") Rows.Children.Add(Workspaces());
     }
 

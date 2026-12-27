@@ -139,6 +139,22 @@ jobs:
         run: dotnet tests/Ridge.Shell.Tests/bin/Release/net10.0/Ridge.Shell.Tests.dll
       - name: Browser chrome model, every expected case
         run: dotnet tests/Ridge.Experience.Tests/bin/Release/net10.0/Ridge.Experience.Tests.dll
+      # The real controls, drawn without showing a window. Pages, sound and sleep in the pictures are made up.
+      - name: Draw every scene of the browser chrome and check it
+        if: runner.os == 'Windows'
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP "ridge-scenes"
+          $drawn = Start-Process preview/Ridge.Preview/bin/Release/net10.0-windows/Ridge.Preview.exe -ArgumentList "--render", $out -PassThru
+          if (-not $drawn.WaitForExit(240000)) { $drawn.Kill(); throw "drawing took too long" }
+          Get-Content (Join-Path $out "checks.txt")
+          if ($drawn.ExitCode -ne 0) { throw "a scene has a problem" }
+      - name: Keep the pictures
+        if: always() && runner.os == 'Windows'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ridge-scenes
+          path: ${{ runner.temp }}/ridge-scenes
+          retention-days: 7
       - name: The live script parses
         run: |
           $errors = $null

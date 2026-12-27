@@ -61,7 +61,7 @@ public static class SettingsSchema
         Info("tabs.closed", "tabs", "Recently closed tabs", "Kept for each workspace until Ridge closes.", "25"),
         Choice("tabs.tidy", "tabs", "Offer to close old tabs", "When Ridge starts it can offer to close tabs not used for this many days. Pinned and open tabs stay. While this is on, the time each tab was last used is saved.", "off", "tidy unused archive clean",
             ("off", "Off"), ("7", "7"), ("14", "14"), ("30", "30")),
-        Later("tabs.sleep", "tabs", "Sleep idle tabs automatically", "Tabs can be put to sleep by hand. A timer needs memory measurements first.", "suspend discard"),
+        Later("tabs.sleep", "tabs", "Sleep idle tabs automatically", "Tabs can be put to sleep by hand. This page engine has no timer for it.", "suspend discard memory"),
 
         Act("workspaces.new", "workspaces", "New workspace", "Name it and choose a picture and colour.", "workspace.new"),
         Act("workspaces.edit", "workspaces", "Edit this workspace", "Change the name, picture or colour.", "workspace.edit"),
@@ -103,10 +103,40 @@ public static class SettingsSchema
         Later("about.updates", "about", "Automatic updates", "Planned. Ridge has no updater yet.", "upgrade"),
     ];
 
-    public static IEnumerable<Setting> Search(string? query)
+    /// <summary>
+    /// The list as it is true for this host and engine. What needs a saved session is not offered by a host that
+    /// saves none, and the sleep timer is stated only by an engine that has one.
+    /// </summary>
+    public static IReadOnlyList<Setting> For(bool saves, TimeSpan? sleeps, ProfileContext profile)
+    {
+        const string Forgotten = "This version forgets everything when Ridge closes.";
+        return [.. All.Select(s => s.Key switch
+        {
+            "tabs.sleep" when sleeps is { } after => s with
+            {
+                Standing = Standing.Fixed, Target = $"After {Span(after)}",
+                Description = "A tab that has not been on screen for this long is put to sleep to free memory. One that plays sound stays awake.",
+            },
+            "profiles.current" => s with
+            {
+                Target = profile.Temporary ? "Temporary" : profile.Name,
+                Description = profile.Temporary ? "Its browser data is removed when Ridge closes." : "Its browser data stays on this computer.",
+            },
+            "startup.open" when !saves => s with { Kind = SettingKind.Info, Standing = Standing.Fixed, Target = "Home screen", Description = $"{Forgotten} There are no earlier tabs to open." },
+            "startup.sidebar" or "tabs.tidy" when !saves => s with { Kind = SettingKind.Info, Standing = Standing.NotBuilt, Description = $"Needs a saved session. {Forgotten}" },
+            "privacy.disk" when !saves => s with { Target = "None", Description = "Ridge writes no list of tabs, bookmarks or pages to disk." },
+            "privacy.plain" when !saves => s with { Target = "None", Description = "Tabs, notes, bookmarks, the reading list and settings are forgotten when Ridge closes." },
+            _ => s,
+        })];
+    }
+
+    private static string Span(TimeSpan time) => time.TotalMinutes >= 2 ? $"{time.TotalMinutes:0} minutes" : time.TotalMinutes >= 1 ? "1 minute" : $"{time.TotalSeconds:0} seconds";
+
+    /// <param name="from">The list from <see cref="For"/>. All of them, as written, when not given.</param>
+    public static IEnumerable<Setting> Search(string? query, IReadOnlyList<Setting>? from = null)
     {
         var words = Palette.Words(query);
-        return words.Length == 0 ? [] : All.Where(s => Palette.Match(words,
+        return words.Length == 0 ? [] : (from ?? All).Where(s => Palette.Match(words,
             $"{s.Title} {s.Description} {s.Words} {Sections.First(x => x.Id == s.Section).Title}"));
     }
 }

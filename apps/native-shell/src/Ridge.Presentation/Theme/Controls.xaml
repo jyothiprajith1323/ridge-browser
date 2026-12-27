@@ -264,6 +264,7 @@
 
   <!-- Tooltips and menus -->
   <Style TargetType="ToolTip">
+    <Setter Property="LayoutTransform" Value="{DynamicResource Larger}"/>
     <Setter Property="Background" Value="{DynamicResource Raised}"/>
     <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
     <Setter Property="FontFamily" Value="{DynamicResource Ui}"/>
