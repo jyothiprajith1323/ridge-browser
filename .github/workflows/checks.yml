@@ -51,6 +51,8 @@ jobs:
       - run: node --check apps/dashboard/app.js
       - run: node --test apps/companion/tests/background.test.js apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
       - run: node scripts/check_tokens.mjs
+      # Headless runner, experimental adapter and client registration: no browser, client or model.
+      - run: node --test integrations/headless/headless.test.ts integrations/experimental/ridge_browser_mcp.test.ts integrations/register/register.test.ts
   # The desktop windows are optional and built separately. These tests are headless: they need no
   # display, and their input is simulated.
   desk:
@@ -92,6 +94,19 @@ jobs:
       - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_reading.py
       - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_transfer.py
       - run: xvfb-run -a -s "-screen 0 1366x768x24 -nolisten tcp" timeout -s ABRT 240 python3 -u -X faulthandler workers/check_cleanup.py
+      - run: timeout -s ABRT 240 node integrations/headless/check_headless.ts
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: apps/native-shell/global.json
+      # Profile separation with a real Chromium. WebView2 needs its own isolated Windows run.
+      - working-directory: apps/native-shell # where global.json pins the SDK
+        run: |
+          dotnet restore src/Ridge.Profiles.Tool --locked-mode
+          dotnet build src/Ridge.Profiles.Tool -c Release --no-restore
+          timeout -s ABRT 240 node ../../integrations/headless/check_profiles.ts dotnet "$PWD/src/Ridge.Profiles.Tool/bin/Release/net10.0/ridge-profiles.dll"
+        env:
+          DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+          DOTNET_NOLOGO: "1"
   # The live-profile refusal depends on how Chromium locks a profile, which differs on Windows.
   companion-windows:
     runs-on: windows-latest
@@ -128,7 +143,7 @@ jobs:
           global-json-file: apps/native-shell/global.json
       - name: Locked restore and build
         run: |
-          $projects = "tests/Ridge.Shell.Tests", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live"
+          $projects = "tests/Ridge.Shell.Tests", "tests/Ridge.Profiles.Tests", "src/Ridge.Profiles.Tool", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live"
           foreach ($project in $projects) {
             dotnet restore $project --locked-mode
             if ($LASTEXITCODE -ne 0) { throw "restore $project" }
@@ -137,6 +152,8 @@ jobs:
           }
       - name: Unit tests, every expected case
         run: dotnet tests/Ridge.Shell.Tests/bin/Release/net10.0/Ridge.Shell.Tests.dll
+      - name: Profile and migration tests, every expected case
+        run: dotnet tests/Ridge.Profiles.Tests/bin/Release/net10.0/Ridge.Profiles.Tests.dll
       - name: The live script parses
         run: |
           $errors = $null

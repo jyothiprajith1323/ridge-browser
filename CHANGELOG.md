@@ -14,6 +14,13 @@ Developer previews only; nothing here is a release. Each version's details are i
 - Draft v0.12 requirements with a gate on live general browsing.
 - Draft, separate: design tokens and a contrast check for the companion and dashboard (PR #12, against `main`), and the native colours (PR #10).
 
+### Groundwork for 0.12, not used by the window
+
+- A profile library: separate browser data per profile, guest and agent sessions that leave nothing, recovery from interrupted changes, settings-only backup.
+- A resumable account checklist, simulated only. Real accounts are off by a constant. Google does not allow sign-in in WebView2.
+- MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
+- Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.
+
 ## Merged to main on 2026-12-25
 
 - 0.3 to 0.10 (#1 to #8), with merge commits.

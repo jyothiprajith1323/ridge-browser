@@ -78,7 +78,8 @@ A [dated comparison](docs/windows-engine-decision.md) recommends a small WebView
 - [Reading-list decision record](docs/reading-list-decision.md)
 - [Standalone Chromium feasibility](docs/standalone-feasibility.md)
 - [Desktop windows: read-only activity and deny-only review](docs/desktop.md)
-- [MCP client configuration](docs/mcp.md)
+- [MCP client configuration](docs/mcp.md), [what the MCP servers can do](docs/mcp-integration.md), setup for [Claude Code](docs/claude-code-setup.md) and [Codex](docs/codex-setup.md)
+- [Profiles](docs/profile-management.md), [account migration](docs/account-migration.md), [headless work in WSL](docs/headless-wsl.md) and [integration security](docs/integration-security.md)
 - [Contributing](CONTRIBUTING.md), [changelog](CHANGELOG.md) and the [pull-request integration plan](docs/INTEGRATION_PLAN.md)
 - [Contributor handoff](CLAUDE.md)
 
