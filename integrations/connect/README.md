@@ -26,7 +26,7 @@ Programs that reach outside this computer. **They are finished against pretend s
 node publish.ts --ridge /absolute/ridge --workspace /absolute/folder ID
 ```
 
-It claims the request, publishes it and tells Ridge what became of it. It prints one line and ends with 0 for sent, 1 for failed, 2 for wrong use, 3 if Ridge refused, and 4 for unknown. **For now an approval ends as `failed real_off`, without any network use, and is used up.**
+It claims the request, publishes it and tells Ridge what became of it. It prints one line and ends with 0 for sent, 1 for failed, 2 for wrong use, 3 if Ridge refused, and 4 for unknown. **For now nothing goes out and no network is used.** Ridge refuses the claim with `refused real_off`. If it did not, the program would end as `failed real_off`.
 
 - Nothing is repeated. An answer that is not clear is `unknown`, and the owner looks at the service.
 - Right before the step that others can see, Ridge is asked whether the request may still go out. Ridge holds no lock after that, so a stop in the same moment comes too late.

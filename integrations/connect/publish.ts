@@ -3,7 +3,7 @@
 //   node publish.ts --ridge /absolute/ridge --workspace /absolute/folder ID
 //
 // Prints one line, such as `sent ok`. Exit 0: sent. 1: failed. 2: wrong use. 3: refused by Ridge. 4: unknown.
-// Real accounts are off in fetch.ts, so for now an approval used here ends as `failed real_off`.
+// Real accounts are off in fetch.ts, so whatever Ridge hands over here ends as `failed real_off`.
 import { isAbsolute } from "node:path";
 import { Refused, ridgeDesk } from "./desk.ts";
 import { FetchError, REAL_ACCOUNTS, realNetwork } from "./fetch.ts";
