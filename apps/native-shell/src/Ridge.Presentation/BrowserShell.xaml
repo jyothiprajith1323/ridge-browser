@@ -15,8 +15,10 @@
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <v:TopBar x:Name="Bar"/>
       <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0">
-        <Grid x:Name="Stage">
-          <!-- The host's web view goes here. Hidden, not collapsed, so that it keeps its size. -->
+        <Grid x:Name="Cell">
+          <!-- First, so that WPF draws the rest above it. Always visible: the engine shows and hides each view. -->
+          <c:PageStage x:Name="Pages"/>
+          <!-- One element for every tab, for a host without web views. Hidden, not collapsed, so that it keeps its size. -->
           <ContentControl x:Name="PageHost" Focusable="False" Visibility="Hidden"/>
           <v:HomeView x:Name="HomePart" r:Motion.Enters="True" Visibility="{Binding ShowsHome, Converter={StaticResource Shown}}"/>
           <Border x:Name="StatePart" Background="{DynamicResource Bg}" Visibility="{Binding ShowsState, Converter={StaticResource Shown}}">
@@ -46,7 +48,7 @@
           <Button x:Name="OfferButton" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Height="26" MinHeight="26" Margin="0,0,8,0" Padding="10,0" Click="OnOffer"
                   Content="{Binding OfferWord}" Visibility="{Binding Offer, Converter={StaticResource Shown}}"/>
           <c:Icon x:Name="StatusIcon" Kind="info"/>
-          <TextBlock x:Name="StatusText" Text="{Binding Status}" Margin="10,0" TextWrapping="Wrap" FontSize="{DynamicResource Size.Small}" VerticalAlignment="Center"/>
+          <TextBlock x:Name="StatusText" AutomationProperties.AutomationId="status" Text="{Binding Status}" Margin="10,0" TextWrapping="Wrap" FontSize="{DynamicResource Size.Small}" VerticalAlignment="Center"/>
         </DockPanel>
       </Border>
     </Grid>

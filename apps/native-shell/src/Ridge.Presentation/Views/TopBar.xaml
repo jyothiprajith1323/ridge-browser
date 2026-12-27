@@ -22,7 +22,7 @@
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <Button x:Name="OriginButton" Style="{StaticResource Quiet}" Height="28" MinHeight="28" Margin="2,0" Padding="8,0" BorderThickness="0" Click="OnSite">
+        <Button x:Name="OriginButton" AutomationProperties.AutomationId="origin" Style="{StaticResource Quiet}" Height="28" MinHeight="28" Margin="2,0" Padding="8,0" BorderThickness="0" Click="OnSite">
           <StackPanel Orientation="Horizontal">
             <c:Icon x:Name="OriginIcon" Kind="info"/>
             <TextBlock x:Name="OriginWord" Margin="7,0,0,0" FontFamily="{DynamicResource Mono}" FontSize="{DynamicResource Size.Small}" VerticalAlignment="Center"/>

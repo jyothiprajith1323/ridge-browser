@@ -35,7 +35,7 @@ internal static class Cases
         "a full list does not say already saved", "a full workspace is announced", "escape leaves the top first",
         "a covered tab is left alone", "a closed tab comes back where it was", "focus mode keeps the page", "saving says what was cut",
         "a form is not lost to a key", "a question is about one thing until it is answered", "a message stays with its tab",
-        "the workspace editor",
+        "the workspace editor", "an engine with one view needs no more",
 
         "the palette ranks titles", "the palette has a limit", "the palette shows refused addresses", "a refused row gives its reason once",
         "the palette follows the history setting", "the palette opens with the given text", "an empty palette offers what can be done",
@@ -770,6 +770,18 @@ internal static class Cases
             Hidden("home");
             engine.Ready(tab, "In the background");
             Hidden("a report for another tab");
+        });
+
+        yield return ("an engine with one view needs no more", () =>
+        {
+            var fake = new FakeEngine();
+            IEngine engine = fake;
+            var (one, two) = (Guid.NewGuid(), Guid.NewGuid());
+            engine.Show(one, two);
+            Same<Guid?>(one, fake.Shown.Single());
+            True(engine.SleepsAfter is null && !engine.Abilities.HasFlag(Ability.Split) && !engine.Abilities.HasFlag(Ability.Peek));
+            engine.Focused += _ => { };
+            engine.PeekWanted += (_, _) => { };
         });
 
         yield return ("choosing a tab does not show the old one first", () =>

@@ -12,8 +12,8 @@ using Ridge.Presentation.Controls;
 namespace Ridge.Presentation;
 
 /// <summary>
-/// The whole browser chrome. A host gives it a <see cref="ShellModel"/> and puts its web view in
-/// <see cref="Page"/>, which is visible only while <see cref="ShellModel.ShowsPage"/> is true.
+/// The whole browser chrome. A host gives it a <see cref="ShellModel"/> and adds a web view for each tab to
+/// <see cref="Stage"/>. The engine shows a view only when <see cref="IEngine.Show(Guid?)"/> and its own checks agree.
 /// </summary>
 public partial class BrowserShell : UserControl
 {
@@ -30,7 +30,9 @@ public partial class BrowserShell : UserControl
     private bool aside, settling;
 
     public ShellModel Shell { get; }
-    /// <summary>The host's web view.</summary>
+    /// <summary>Where the engine's web views go.</summary>
+    public PageStage Stage => Pages;
+    /// <summary>One element for every tab, visible while <see cref="ShellModel.ShowsPage"/> is true. The preview's sample page.</summary>
     public object? Page { get => PageHost.Content; set => PageHost.Content = value; }
     public Views.HomeView HomeScreen => HomePart;
     public Views.SettingsView SettingsScreen => SettingsPart;
@@ -128,6 +130,8 @@ public partial class BrowserShell : UserControl
         if (watched is not null) watched.PropertyChanged -= OnTab;
         watched = Shell.Tab;
         watched.PropertyChanged += OnTab;
+        // Before the engine is told to show it, and also while it loads: a view needs its place to start.
+        Pages.Place(watched.Id);
         DrawState();
     }
 
@@ -219,6 +223,7 @@ public partial class BrowserShell : UserControl
         else if (Shell.Surface != Surface.Page) LibraryPart.FocusFirst();
         else if (Shell.ShowsHome) HomePart.FocusFirst();
         else if (Shell.ShowsState && StateRetry.IsVisible) StateRetry.Focus();
+        else if (Shell.ShowsPage && Pages.FocusPage()) { }
         else if (Shell.ShowsPage && PageHost.Content is UIElement page) page.Focus();
         else StateClose.Focus();
     }
