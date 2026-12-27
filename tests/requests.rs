@@ -14,6 +14,14 @@ fn pass(seconds: i64) {
     TIME.set(TIME.get() + seconds)
 }
 
+/// The file itself, as another program would open it. Ridge keeps the journal open, so on Windows it
+/// can be emptied but not deleted.
+fn raw(file: &std::path::Path) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.execute_batch("PRAGMA journal_mode=TRUNCATE").unwrap();
+    db
+}
+
 struct Place(PathBuf);
 impl Place {
     fn empty() -> Self {
@@ -246,7 +254,7 @@ fn delete_all_leaves_no_text_in_requests() {
 #[test]
 fn a_request_changed_in_the_file_is_not_let_go() {
     let place = Place::new();
-    let db = rusqlite::Connection::open(place.file()).unwrap();
+    let db = raw(&place.file());
     let change = |id: i64| {
         let sql = "UPDATE request SET text = 'something else' WHERE id = ?1";
         assert_eq!(db.execute(sql, [id]).unwrap(), 1);
@@ -394,7 +402,7 @@ fn an_event_is_checked_and_approved_as_a_whole() {
     // There is no account to choose, and changed details do not go out.
     assert_eq!(owner.aim(asked.id, "42", None), Err(Refusal::Invalid));
     owner.approve(asked.id, &asked.digest).unwrap();
-    let db = rusqlite::Connection::open(place.file()).unwrap();
+    let db = raw(&place.file());
     let set = "UPDATE request SET details = replace(details, 'T10', ?1)";
     db.execute(set, ["T11"]).unwrap();
     assert_eq!(owner.claim(asked.id), Err(Refusal::Changed));
@@ -451,7 +459,7 @@ fn a_workspace_of_the_first_version_is_upgraded() {
     builder.create(place.folder()).unwrap();
     let old = |extra: &str| {
         let _ = std::fs::remove_file(place.file());
-        let db = rusqlite::Connection::open(place.file()).unwrap();
+        let db = raw(&place.file());
         db.execute_batch(include_str!("../src/sql/assistant_v1.sql"))
             .unwrap();
         db.execute_batch(

@@ -8,6 +8,8 @@
     <ApplicationManifest>../../src/Ridge.Shell/app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <!-- A WPF project does not get it by itself, and Ownership.cs relies on it. -->
+    <Using Include="System.IO" />
     <ProjectReference Include="../../src/Ridge.Profiles/Ridge.Profiles.csproj" />
     <ProjectReference Include="../../src/Ridge.Shell.Policy/Ridge.Shell.Policy.csproj" />
     <Compile Include="../../src/Ridge.Windows/*.cs" />

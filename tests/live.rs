@@ -10,6 +10,14 @@ use std::time::{Duration, Instant};
 
 const ME: (&str, &str) = ("claude-code", "personal");
 
+/// The file itself, as another program would open it. Ridge keeps the journal open, so on Windows it
+/// can be emptied but not deleted.
+fn raw(file: &std::path::Path) -> rusqlite::Connection {
+    let db = rusqlite::Connection::open(file).unwrap();
+    db.execute_batch("PRAGMA journal_mode=TRUNCATE").unwrap();
+    db
+}
+
 struct Place(PathBuf);
 impl Place {
     fn new() -> Self {
@@ -336,7 +344,7 @@ fn a_cancelled_call_is_not_answered() {
     let place = Place::new();
     let mut c = place.start();
     c.call("help.list", json!({}));
-    let db = rusqlite::Connection::open(place.folder().join("assistant.db")).unwrap();
+    let db = raw(&place.folder().join("assistant.db"));
     db.execute_batch("BEGIN IMMEDIATE").unwrap();
     // The first waits for the file, the others wait for the first.
     c.send(json!(1), "draft.create", json!({"text":"begun"}));
@@ -434,7 +442,7 @@ fn the_copy_of_an_older_workspace_stays_old() {
     let place = Place::new();
     let file = place.folder().join("assistant.db");
     std::fs::remove_file(&file).unwrap();
-    let db = rusqlite::Connection::open(&file).unwrap();
+    let db = raw(&file);
     db.execute_batch(include_str!("../src/sql/assistant.sql"))
         .unwrap();
     db.execute_batch(
@@ -447,7 +455,7 @@ fn the_copy_of_an_older_workspace_stays_old() {
     .unwrap();
     drop(db);
     let version = || -> i64 {
-        let db = rusqlite::Connection::open(&file).unwrap();
+        let db = raw(&file);
         db.pragma_query_value(None, "user_version", |r| r.get(0))
             .unwrap()
     };

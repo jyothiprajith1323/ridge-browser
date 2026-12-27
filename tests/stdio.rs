@@ -121,7 +121,8 @@ fn instructions_and_hints_describe_the_limits() {
         assert_eq!(tool["annotations"]["openWorldHint"], false);
     }
 }
-/// Claude Code and Codex both ask `server/discover` first and fall back when it is refused.
+/// A client may ask `server/discover` first. Without a version that is no valid request of the newer
+/// protocol, and the client can still go on with `initialize`.
 #[test]
 fn a_probe_before_initialize_does_not_end_the_session() {
     let probe = rpc("server/discover", json!({}));
@@ -136,11 +137,11 @@ fn a_probe_before_initialize_does_not_end_the_session() {
         .lines()
         .map(|s| serde_json::from_str(s).unwrap())
         .collect();
-    assert_eq!(replies[0]["error"]["code"], -32002);
+    assert_eq!(replies[0]["error"]["code"], -32602);
     assert_eq!(replies[1]["result"]["protocolVersion"], "2025-11-25");
 }
-/// Calls finish before the next frame is read, so a cancellation finds nothing to stop. It must
-/// get no reply and must not disturb the session.
+/// A cancellation that fits no waiting call gets no reply and does not disturb the session. One that
+/// fits is in tests/live.rs.
 #[test]
 fn a_cancellation_is_silent_and_harmless() {
     let cancel = |id: Value| json!({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":id,"reason":"test"}});
@@ -152,7 +153,7 @@ fn a_cancellation_is_silent_and_harmless() {
         init,
         ready,
         messages[0].clone(),
-        cancel(json!(1)),
+        cancel(json!(99)),
         cancel(json!("unknown")),
         cancel(Value::Null),
         messages[1].clone(),
