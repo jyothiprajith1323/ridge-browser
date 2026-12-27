@@ -1,0 +1,32 @@
+09:15:03 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+09:15:03 webview2 before: 
+09:15:03 webview2 per preflight: webview2-runtime: not found
+09:15:05 installer copied to the local disk
+09:16:43 installing, minute 1: cpu 24%, disk queue 0, read 0 KB/s, write 0 KB/s, free 2826 MB
+09:17:49 installing, minute 2: cpu 5%, disk queue 3, read 0 KB/s, write 0 KB/s, free 1593 MB
+09:18:51 installing, minute 3: cpu 2%, disk queue 3, read 0 KB/s, write 60 KB/s, free 1594 MB
+09:19:52 installing, minute 4: cpu 3%, disk queue 3, read 0 KB/s, write 0 KB/s, free 1599 MB
+09:20:53 installing, minute 5: cpu 5%, disk queue 5, read 0 KB/s, write 0 KB/s, free 1599 MB
+09:25:30 installing, minute 6: cpu 4%, disk queue 6, read 0 KB/s, write 0 KB/s, free 2860 MB
+09:26:40 installing, minute 7: cpu 19%, disk queue 4, read 0 KB/s, write 32 KB/s, free 2639 MB
+09:27:41 installing, minute 8: cpu 2%, disk queue 2, read 5330 KB/s, write 8662 KB/s, free 2876 MB
+09:28:42 installing, minute 9: cpu 7%, disk queue 3, read 1018 KB/s, write 175 KB/s, free 2732 MB
+09:29:43 installing, minute 10: cpu 2%, disk queue 2, read 0 KB/s, write 0 KB/s, free 2490 MB
+09:30:44 installing, minute 11: cpu 2%, disk queue 3, read 0 KB/s, write 0 KB/s, free 2747 MB
+09:31:44 installing, minute 12: cpu 0%, disk queue 1, read 7004 KB/s, write 0 KB/s, free 2857 MB
+09:32:38 webview2 installer exit 0; after: 159.0.4402.78
+09:32:39 edge baseline: 159.0.4402.78
+09:44:20 secondary logon service: Stopped Manual
+09:44:20 throwaway user groups: Users
+09:45:12 baseline build: True
+09:45:12 starting live-check.ps1 -Isolated as the throwaway user
+10:04:31 live-check exit 3 (0 complete, 1 failed, 2 blocked, 3 incomplete)
+10:04:33 left running after live-check: msedge.exe
+10:04:34 left running after live-check: msedge.exe
+10:04:34 left running after live-check: msedge.exe
+10:04:34 left running after live-check: msedge.exe
+10:04:34 left running after live-check: msedge.exe
+10:04:34 left running after live-check: msedge.exe
+10:04:34 left running after live-check: msedge.exe
+10:04:35 Ridge left open as the standard user for manual checks
+10:04:35 END exit=3 results copied; close the sandbox to discard everything else
