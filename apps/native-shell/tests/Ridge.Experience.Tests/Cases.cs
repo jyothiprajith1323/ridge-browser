@@ -59,6 +59,8 @@ internal static class Cases
         "closing the others is announced",
         "a group name that cannot be used is explained",
         "zoom waits for the engine",
+        "a title cannot name another site",
+        "a page that is not there is named by its host",
 
         "the palette ranks titles", "the palette has a limit", "the palette shows refused addresses", "a refused row gives its reason once",
         "the palette follows the history setting", "the palette opens with the given text", "an empty palette offers what can be done",
@@ -924,6 +926,41 @@ internal static class Cases
             var group = shell.Session.Group(shell.Tab, "Play")!;
             shell.Rename(group, "  ");
             True(group.Name == "Play" && shell.Status.Contains("still Play"), shell.Status);
+        });
+
+        yield return ("a title cannot name another site", () =>
+        {
+            const string own = "docs.example";
+            foreach (var bad in new[]
+            {
+                "https://bank.example/", "Sign in - https://bank.example", "HTTPS://BANK.EXAMPLE", "www.bank.example", "bank.example/login", "ht\u200Btps://bank.example",
+                "\uFF48ttps://bank.example", "https://docs.example@bank.example/", "https://docs.example.bank.example/", "https://docs.example/ https://bank.example/", "https://",
+            }) Same(own, TextRules.TitleFor(own, bad));
+            foreach (var good in new[] { "Handbook", "README.md", "Node.js", "docs/README.md", "https://docs.example/guides", "www.docs.example", "Ratio 3:2 and 10/12", "" })
+                Same(good, TextRules.TitleFor(own, good));
+            var (shell, engine) = Shell();
+            shell.Go("docs.example");
+            engine.Ready(shell.Tab, "https://bank.example/");
+            True(shell.Tab.Title == own && shell.Session.History[0].Title == own, shell.Tab.Title);
+        });
+
+        yield return ("a page that is not there is named by its host", () =>
+        {
+            var (shell, engine) = Shell();
+            shell.Go("docs.example");
+            foreach (var gone in new Action<Tab, string>[] { engine.Blocked, engine.Failed, engine.Offline })
+            {
+                engine.Ready(shell.Tab, "Your bank");
+                Same("Your bank", shell.Tab.Title);
+                gone(shell.Tab, "Gone.");
+                Same("docs.example", shell.Tab.Title);
+            }
+            engine.Ready(shell.Tab, "Your bank");
+            engine.Refuse = "Refused.";
+            shell.Go("docs.example/again");
+            Same("Your bank", shell.Tab.Title);
+            engine.Report(shell.Tab.Id, FakeEngine.About(shell.Tab, PageState.Blocked, "") with { Address = "", Origin = "" });
+            Same("docs.example", shell.Tab.Title);
         });
 
         yield return ("zoom waits for the engine", () =>

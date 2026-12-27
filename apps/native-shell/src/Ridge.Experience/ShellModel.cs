@@ -307,6 +307,7 @@ public sealed partial class ShellModel : Observable
         if (Engine.Refusal(tab.Address) is { } why)
         {
             (tab.State, tab.Origin, tab.Trust, tab.Notice) = (PageState.Blocked, "", Trust.None, why);
+            tab.Title = tab.Host;
             tab.Suspended = false;
             Shown();
             Speak(why);
@@ -437,7 +438,9 @@ public sealed partial class ShellModel : Observable
         var news = tab.State != report.State || tab.Notice != report.Notice;
         if (moved) tab.Address = report.Address;
         // Another page never keeps the last one's title, which could name a different site.
-        if (moved || report.Title.Length > 0) tab.Title = report.Title;
+        // One that is refused, stopped or not reachable is named by its host: its title came from a page that is not there.
+        if (report.State is PageState.Blocked or PageState.Failed or PageState.Offline) tab.Title = tab.Host;
+        else if (moved || report.Title.Length > 0) tab.Title = TextRules.TitleFor(tab.Host, report.Title);
         (tab.State, tab.Origin, tab.Trust, tab.Notice) = (report.State, report.Origin, report.Trust, report.Notice);
         (tab.CanGoBack, tab.CanGoForward, tab.Audible, tab.Muted) = (report.CanGoBack, report.CanGoForward, report.Audible, report.Muted);
         tab.Suspended = report.Suspended;
