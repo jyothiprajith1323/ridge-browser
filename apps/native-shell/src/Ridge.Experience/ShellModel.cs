@@ -32,7 +32,7 @@ public sealed partial class ShellModel : Observable
     {
         // Their pages show the real thing instead.
         "profiles.manage" => Profiles.Abilities == ProfileAbility.None,
-        "ai.manage" => Assistants.Unavailable is not null,
+        "ai.manage" => Assistants is NoAssistants,
         // Nothing is said about a guest session where none can be started.
         "profiles.guest" => Profiles.Abilities.HasFlag(ProfileAbility.Guest),
         _ => true,
@@ -214,7 +214,7 @@ public sealed partial class ShellModel : Observable
             "tab.tidy" when Settings["tabs.tidy"] == "off" => "Choose after how many days in Tabs settings first",
             "tab.tidy" when Idle().Count == 0 => "No tab is that old",
             "workspace.undo" when undo is null => "Nothing was deleted since Ridge started",
-            "assistant.stop" when Assistants.Unavailable is not null || Assistants.All.Count == 0 => "No assistant is listed here",
+            "assistant.stop" when !Assistants.CanStop => "No assistant is listed here",
             "assistant.stop" when Assistants.Off => "They are stopped already",
             "split.open" => WhyNotSplit(),
             "split.other" or "split.swap" when !Split => "Only one page is shown",

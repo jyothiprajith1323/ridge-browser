@@ -94,11 +94,11 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
         if (command is null) return Text("In a terminal only", "Small");
         var button = Tool(word, name, "Quiet");
         button.ToolTip = $"Copies: {command}\nRidge asks you to type an answer there.";
-        AutomationProperties.SetHelpText(button, $"Copies the command {command}. Run it in a terminal.");
+        AutomationProperties.SetHelpText(button, $"Copies the command {command}. Run it in PowerShell.");
         button.Click += (_, _) =>
         {
             var copied = shell.Copier?.Invoke(command) == true;
-            shell.Say(copied ? $"Copied “{command}”. Run it in a terminal, where Ridge asks you to confirm." : $"The clipboard is not available. The command is: {command}");
+            shell.Say(copied ? $"Copied “{command}”. Run it in PowerShell, where Ridge asks you to confirm." : $"The clipboard is not available. The command is: {command}");
         };
         return button;
     }
@@ -162,14 +162,13 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
         {
             yield return Head("CONNECTED ASSISTANTS");
             yield return Text(why, "Small");
+            if (all.CanStop) yield return Stop(all);
             yield break;
         }
         yield return Head("CONNECTED ASSISTANTS");
         if (all.All.Count == 0) { yield return Text("No assistant is set up to keep drafts.", "Small"); yield break; }
 
-        var stop = Tool(all.Off ? "Stopped" : "Stop now", "Stop assistants that use Ridge", "Danger");
-        Act.SetId(stop, "assistant.stop");
-        yield return Line(Words("Emergency stop", "Stops assistants that use Ridge on Windows. They stay off until you switch them on in a terminal."), stop);
+        yield return Stop(all);
         foreach (var assistant in all.All)
             foreach (var part in One(assistant)) yield return part;
 
@@ -177,6 +176,13 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
         if (all.History.Count == 0) { yield return Text("Nothing has happened yet.", "Small"); yield break; }
         yield return Text("What was done, never what was written. Titles, text and addresses are not recorded.", "Small");
         foreach (var row in Folded("activity", $"Last {Math.Min(HistoryShown, all.History.Count)} actions", () => all.History.Take(HistoryShown).Select(Happened))) yield return row;
+    }
+
+    private static Border Stop(IAssistants all)
+    {
+        var stop = Tool(all.Off ? "Stopped" : "Stop now", "Stop assistants that use Ridge", "Danger");
+        Act.SetId(stop, "assistant.stop");
+        return Line(Words("Emergency stop", "Stops assistants that use Ridge on Windows. They stay off until you switch them on in a terminal."), stop);
     }
 
     private static string When(DateTimeOffset time)
@@ -205,27 +211,27 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
         if (who.State == AssistantState.Connected)
             tools.Add(Change("Disconnect", $"Disconnect {full}", () => calls.Disconnect(name, profile), $"{full} is disconnected. Its drafts stay. It may start again by itself: to keep it out, switch it off."));
         tools.Add(who.State == AssistantState.Off
-            ? Give("Copy command to switch on", $"Copy the command to switch on {name}", Widening.On(name))
+            ? Give("Copy command to switch on", $"Copy the command to switch on {name}", Widening.On(calls.Program, name))
             : Change("Switch off", $"Switch off {name}", () => calls.SwitchOff(name), $"{name} is off in every profile."));
         var head = Line(title, [.. tools]);
         head.Margin = new(0, 16, 0, 0);
         yield return head;
 
         yield return Line(Words("Read-only", who.ReadOnly ? "On. Tools that change something are hidden and refused." : "Off. It can use the tools below that change something."),
-            who.ReadOnly ? Give("Copy command to end it", $"Copy the command to end read-only for {full}", Widening.Write(name, profile))
+            who.ReadOnly ? Give("Copy command to end it", $"Copy the command to end read-only for {full}", Widening.Write(calls.Program, name, profile))
                 : Change("Make read-only", $"Make {full} read-only", () => calls.MakeReadOnly(name, profile), $"{full} is read-only now."));
 
         var allowed = who.Permissions.Count(p => p.Allowed);
         foreach (var row in Folded($"{full}/permissions", $"Permissions: {allowed} of {who.Permissions.Count} given to {full}", () => who.Permissions.Select(p =>
             Line(Words(p.Title, p.About), p.Allowed
                 ? Change("Take away", $"Take away {p.Title} from {full}", () => calls.Deny(name, profile, p.Id), $"{full} has no {p.Title.ToLowerInvariant()} permission now.")
-                : Give("Copy command to give", $"Copy the command to give {p.Title} to {full}", Widening.Allow(name, profile, p.Id)))))) yield return row;
+                : Give("Copy command to give", $"Copy the command to give {p.Title} to {full}", Widening.Allow(calls.Program, name, profile, p.Id)))))) yield return row;
 
         var usable = who.Tools.Count(t => t.Usable);
         foreach (var row in Folded($"{full}/tools", $"Tools: {usable} of {who.Tools.Count} usable by {full}", () => who.Tools.Select(t =>
             Line(Words(t.Id, $"{(t.Writes ? "Changes something" : "Only reads")}. {(t.Usable ? "Usable now" : t.On ? "Not usable: a permission, read-only or the main switch stops it" : "Switched off")}.", mono: true), t.On
                 ? Change("Switch off", $"Switch off {t.Id} for {full}", () => calls.ToolOff(name, profile, t.Id), $"{t.Id} is off for {full}.")
-                : Give("Copy command to switch on", $"Copy the command to switch on {t.Id} for {full}", Widening.Tool(name, profile, t.Id)))))) yield return row;
+                : Give("Copy command to switch on", $"Copy the command to switch on {t.Id} for {full}", Widening.Tool(calls.Program, name, profile, t.Id)))))) yield return row;
 
         foreach (var row in Folded($"{full}/limits", $"Daily limits of {full}", () => who.Limits.Select(l => Limited(full, name, profile, l)))) yield return row;
     }

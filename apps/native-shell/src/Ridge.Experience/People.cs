@@ -79,6 +79,10 @@ public interface IAssistants
 {
     /// <summary>Null when the list can be read, otherwise the sentence to show instead of it.</summary>
     string? Unavailable { get; }
+    /// <summary>The full path of the person's own Ridge program, for the commands to copy. Null when it is not known: then none are shown.</summary>
+    string? Program => null;
+    /// <summary>The emergency stop works. It can also when the list cannot be read, for one set up by an earlier Ridge.</summary>
+    bool CanStop => Unavailable is null && All.Count > 0;
     /// <summary>The person has stopped everything.</summary>
     bool Off { get; }
     IReadOnlyList<AssistantRow> All { get; }
@@ -119,16 +123,19 @@ public sealed class NoAssistants : IAssistants
 /// <summary>The commands that give an assistant more. The window only shows them, for the person to run.</summary>
 public static class Widening
 {
-    public static string? On(string name) => Line("on", name);
-    public static string? Write(string name, string profile) => Line("read-only", name, profile, "off");
-    public static string? Allow(string name, string profile, string permission) => Line("allow", name, profile, permission);
-    public static string? Tool(string name, string profile, string tool) => Line("tool", name, profile, tool, "on");
+    public static string? On(string? program, string name) => Line(program, "on", name);
+    public static string? Write(string? program, string name, string profile) => Line(program, "read-only", name, profile, "off");
+    public static string? Allow(string? program, string name, string profile, string permission) => Line(program, "allow", name, profile, permission);
+    public static string? Tool(string? program, string name, string profile, string tool) => Line(program, "tool", name, profile, tool, "on");
 
     /// <summary>
-    /// Null when any part has a character that could mean something to a terminal. A name must not become a
-    /// command that somebody else wrote.
+    /// For PowerShell, with the full path, because setup does not put Ridge on the search path. Null when any part
+    /// has a character that could mean something to a terminal. A name must not become a command that somebody else wrote.
     /// </summary>
-    private static string? Line(params string[] parts) =>
-        parts.All(p => p.Length is > 0 and <= 64 && p[0] != '-' && p.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
-            ? "ridge assistant " + string.Join(' ', parts) : null;
+    private static string? Line(string? program, params string[] parts) =>
+        program is { Length: > 3 and <= 260 } && char.IsAsciiLetter(program[0]) && program[1] == ':' && program[2] == '\\'
+        // PowerShell ends a quoted text at any of these, not only at the straight one.
+        && !program.Any(c => char.IsControl(c) || c is '\'' or '"' or (>= '\u2018' and <= '\u201F'))
+        && parts.All(p => p.Length is > 0 and <= 64 && p[0] != '-' && p.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'))
+            ? $"& '{program}' assistant {string.Join(' ', parts)}" : null;
 }
