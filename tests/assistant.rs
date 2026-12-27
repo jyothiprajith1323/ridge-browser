@@ -454,6 +454,25 @@ fn tasks_follow_local_time() {
 }
 
 #[test]
+fn mail_is_off_at_first_and_counted() {
+    let place = Place::new();
+    let mut s = place.session(ME);
+    let tools = ["mail.search", "mail.read", "mail.draft"];
+    for tool in tools {
+        assert_eq!(s.permit(tool), Err(Refusal::NotAllowed), "{tool}");
+    }
+    let mut owner = place.owner();
+    owner.allow(ME.0, ME.1, Group::Mail, true).unwrap();
+    owner.limit(ME.0, ME.1, "mail", 3).unwrap();
+    for tool in tools {
+        s.permit(tool).unwrap();
+        s.result("ok").unwrap();
+    }
+    assert_eq!(s.permit("mail.read"), Err(Refusal::Limit));
+    assert_eq!(s.permit("mail.send"), Err(Refusal::Invalid));
+}
+
+#[test]
 fn websites_are_picked_by_the_owner() {
     let place = Place::new();
     let mut owner = place.owner();
