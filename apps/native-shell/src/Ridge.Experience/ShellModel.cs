@@ -33,6 +33,8 @@ public sealed partial class ShellModel : Observable
         // Their pages show the real thing instead.
         "profiles.manage" => Profiles.Abilities == ProfileAbility.None,
         "ai.manage" => Assistants.Unavailable is not null,
+        // Nothing is said about a guest session where none can be started.
+        "profiles.guest" => Profiles.Abilities.HasFlag(ProfileAbility.Guest),
         _ => true,
     })];
 

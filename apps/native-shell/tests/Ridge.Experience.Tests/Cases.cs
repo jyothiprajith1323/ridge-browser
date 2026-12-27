@@ -524,7 +524,7 @@ internal static class Cases
             var keeps = new ShellModel(new Session(), engine, new SettingValues(), saves: true);
             static Setting Of(ShellModel shell, string key) => shell.SettingList.Single(s => s.Key == key);
             True(!forgets.Saves, "a host that says nothing promises nothing");
-            Same(SettingsSchema.All.Count, forgets.SettingList.Count);
+            Same("profiles.guest", string.Join(",", SettingsSchema.All.Select(s => s.Key).Except(forgets.SettingList.Select(s => s.Key))));
             foreach (var key in new[] { "startup.open", "startup.sidebar", "tabs.tidy" })
                 True(Of(keeps, key).Standing == Standing.Works && Of(forgets, key).Standing != Standing.Works, key);
             foreach (var key in new[] { "privacy.disk", "privacy.plain" }) True(Of(forgets, key).Target == "None" && Of(keeps, key).Target != "None", key);
