@@ -14,6 +14,7 @@ internal static class Cases
         "a session is created, held and removed", "two sessions do not disturb each other",
         "a stale session is swept", "unrelated folders are left alone",
         "a redirected root is refused", "someone else's folder is refused", "a live browser lockfile is refused",
+        "a live lockfile in a hidden folder is refused", "a link that appears after the first check is refused",
     ];
 
     // Links inside a session: junctions on Windows, which need no privilege; symbolic links elsewhere.
@@ -285,6 +286,42 @@ internal static class Cases
                 True(File.Exists(Path.Combine(folder, "webview", "Cookies")), "nothing was deleted");
             }
             Same(1, store.SweepStale().Removed);
+        }));
+
+        yield return ("a live lockfile in a hidden folder is refused", () => Scratch(root =>
+        {
+            var store = Store(root);
+            var folder = Abandoned(store);
+            // A leading dot hides a folder on Linux, the attribute on Windows.
+            var hidden = Directory.CreateDirectory(Path.Combine(folder, "webview", ".hidden")).FullName;
+            if (OperatingSystem.IsWindows()) File.SetAttributes(hidden, FileAttributes.Directory | FileAttributes.Hidden);
+            using (new FileStream(Path.Combine(hidden, "lockfile"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                Same(Keep.InUse, store.SweepStale().Kept.Single());
+                True(File.Exists(Path.Combine(folder, "webview", "Cookies")), "nothing was deleted");
+            }
+            Same(1, store.SweepStale().Removed);
+        }));
+
+        yield return ("a link that appears after the first check is refused", () => Scratch(root =>
+        {
+            var folder = Abandoned(Store(root));
+            var outside = Directory.CreateDirectory(Path.Combine(root, "outside")).FullName;
+            File.WriteAllText(Path.Combine(outside, "keep.txt"), "mine");
+            var link = Path.Combine(folder, "webview", "escape");
+            // The owner is asked once before the lock and once under it. By the second time the first look
+            // for links has found none, so only a second look can see this one.
+            var asked = 0;
+            var store = new SessionStore(Path.Combine(root, "root"), path =>
+            {
+                if (path == folder && ++asked == 2) Link(link, outside);
+                return true;
+            });
+            Same(Keep.Linked, store.SweepStale().Kept.Single());
+            Same(2, asked);
+            True(File.Exists(Path.Combine(outside, "keep.txt")));
+            True(File.Exists(Path.Combine(folder, "webview", "Cookies")), "nothing was deleted");
+            Directory.Delete(link);
         }));
 
         if (OperatingSystem.IsWindows())

@@ -18,6 +18,18 @@ public sealed partial class SessionStore
     private const string Lock = "lock";
     private const string Data = "webview";
 
+    /// <summary>
+    /// Every folder below, but nothing that is a link and nothing behind one. Hidden files are included
+    /// and an unreadable folder is an error: the defaults would skip both and could miss a live browser.
+    /// </summary>
+    private static readonly EnumerationOptions NeverThroughLinks = new()
+    {
+        RecurseSubdirectories = true,
+        AttributesToSkip = FileAttributes.ReparsePoint,
+        IgnoreInaccessible = false,
+        MatchType = MatchType.Win32,
+    };
+
     private readonly string root;
     private readonly Func<string, bool> ownedByCaller;
 
@@ -85,8 +97,12 @@ public sealed partial class SessionStore
             catch (IOException) { return Keep.Active; }
             using (held)
             {
+                // The checks above ran before the lock was held, so the folder could have changed since.
+                if (IsLink(folder)) return Keep.Linked;
+                if (!ownedByCaller(folder)) return Keep.NotOurs;
+                if (HasLink(folder)) return Keep.Linked;
                 // A browser that outlived its host still holds this file open.
-                foreach (var live in Directory.EnumerateFiles(folder, "lockfile", SearchOption.AllDirectories))
+                foreach (var live in Directory.EnumerateFiles(folder, "lockfile", NeverThroughLinks))
                 {
                     try { new FileStream(live, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose(); }
                     catch (IOException) { return Keep.InUse; }
