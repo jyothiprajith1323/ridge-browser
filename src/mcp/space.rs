@@ -78,7 +78,7 @@ pub fn tools(session: &Session) -> Value {
         ]);
     }
     if allowed.contains(&Group::Requests) {
-        let places = json!({"type":"string","enum":ridge_policy::assistant::DESTINATIONS});
+        let places = json!({"type":"string","enum":session.destinations()});
         tools.extend([
             json!({"name":"request.create","annotations":write,"description":"Ask the owner to let one revision of your draft go to a destination. This sends nothing: the owner reads it and decides. 'practice' goes nowhere.","inputSchema":object(&["draft","revision","destination"], json!({"draft":id,"revision":id,"destination":places}))}),
             json!({"name":"request.list","annotations":read,"description":"List your requests and what became of them.","inputSchema":object(&[], json!({}))}),

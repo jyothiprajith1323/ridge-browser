@@ -21,6 +21,14 @@ Developer previews only; nothing here is a release. Each version's details are i
 - MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
 - Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.
 
+### LinkedIn and Instagram
+
+- An approved text can be published once, against a pretend LinkedIn and Instagram. The owner picks the account and picture during review. Constants refuse both real services, and `send` is not connected to the publishing program yet.
+
+### Mail
+
+- Search and read mail, and put a draft into Drafts, against a pretend Gmail. Nothing sends, and a constant refuses every real account.
+
 ### Reading listed websites
 
 - A separate program reads pages of websites the owner has listed, as text. Built against a pretend server: a constant refuses every real website, and setup does not install it.

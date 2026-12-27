@@ -72,7 +72,8 @@ fn an_approved_request_goes_once() {
     let mut s = place.session();
     let draft = s.create("post", "News", "The first text").unwrap().id;
     assert_eq!(s.request(draft, 2, "practice"), Err(Refusal::Changed));
-    assert_eq!(s.request(draft, 1, "linkedin"), Err(Refusal::Invalid));
+    assert_eq!(s.request(draft, 1, "linkedin"), Err(Refusal::RealOff));
+    assert_eq!(s.request(draft, 1, "elsewhere"), Err(Refusal::Invalid));
     let asked = s.request(draft, 1, "practice").unwrap();
     // What the owner is shown stays as it was asked for.
     let edit = Edit {
@@ -252,6 +253,51 @@ fn a_request_changed_in_the_file_is_not_let_go() {
     let approved = place.approved();
     change(approved);
     assert_eq!(owner.claim(approved), Err(Refusal::Changed));
+}
+
+#[test]
+fn the_account_and_picture_are_the_owners_and_part_of_the_approval() {
+    let place = Place::new();
+    let pretend = || place.owner().with_pretend_services();
+    let mut s = pretend().session(ME.0, ME.1).unwrap();
+    let draft = s.create("post", "News", "Text").unwrap().id;
+    let post = s.request(draft, 1, "linkedin").unwrap();
+    let photo = s.request(draft, 1, "instagram").unwrap();
+    let mut owner = pretend();
+    assert_eq!(owner.approve(post.id, &post.digest), Err(Refusal::Invalid));
+    let good = "https://pictures.example/a.jpg";
+    for (id, account, image) in [
+        (post.id, "", None),
+        (post.id, "42/../43", None),
+        (post.id, "42", Some(good)),
+        (photo.id, "43", None),
+        (photo.id, "43", Some("http://pictures.example/a.jpg")),
+        (photo.id, "43", Some("https://127.0.0.1/a.jpg")),
+        (photo.id, "43", Some("https://pictures.example/")),
+        (photo.id, "43", Some("https://me@pictures.example/a.jpg")),
+        (photo.id, "43", Some("https://pictures.example/a b.jpg")),
+    ] {
+        assert_eq!(owner.aim(id, account, image), Err(Refusal::Invalid));
+    }
+    owner.aim(post.id, "42", None).unwrap();
+    owner.aim(photo.id, "43", Some(good)).unwrap();
+    let shown = owner.request(post.id).unwrap();
+    assert_eq!(shown.details, r#"{"account":"42"}"#);
+    // A yes to another account does not count.
+    owner.aim(post.id, "44", None).unwrap();
+    assert_eq!(owner.approve(post.id, &shown.digest), Err(Refusal::Changed));
+    let shown = owner.request(post.id).unwrap();
+    owner.approve(post.id, &shown.digest).unwrap();
+    assert_eq!(owner.aim(post.id, "42", None), Err(Refusal::NotFound));
+    // This version of Ridge lets neither go, whatever the file says.
+    let mut real = place.owner();
+    assert_eq!(real.destinations(), ["practice"]);
+    assert_eq!(real.claim(post.id), Err(Refusal::RealOff));
+    let photo = owner.request(photo.id).unwrap();
+    assert!(photo.details.contains(good));
+    assert_eq!(real.aim(photo.id, "43", Some(good)), Err(Refusal::RealOff));
+    assert_eq!(real.approve(photo.id, &photo.digest), Err(Refusal::RealOff));
+    assert_eq!(owner.claim(post.id).unwrap().details, shown.details);
 }
 
 #[test]

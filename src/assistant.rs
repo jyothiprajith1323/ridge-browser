@@ -26,15 +26,19 @@ const MAX_WAITING: i64 = 20;
 const WAITING: i64 = 7 * DAY;
 const APPROVED: i64 = 600;
 const SENDING: i64 = 300;
-/// Where an approved text can go. `practice` writes nowhere.
-pub const DESTINATIONS: [&str; 1] = ["practice"];
+/// Where an approved text can go. `practice` writes nowhere. The others are refused while
+/// `REAL_ACCOUNTS` is false.
+pub const DESTINATIONS: [&str; 3] = ["practice", "linkedin", "instagram"];
+/// The owner's later decision. No option, variable or file changes it.
+pub const REAL_ACCOUNTS: bool = false;
 /// What is counted each day, with the first limit.
-pub const LIMITS: [(&str, i64); 5] = [
+pub const LIMITS: [(&str, i64); 6] = [
     ("calls", 1000),
     ("drafts", 100),
     ("pages", 100),
     ("requests", 20),
     ("research", 100),
+    ("mail", 100),
 ];
 /// What the owner can pick for a profile, and how many.
 const CHOICES: [&str; 1] = ["site"];
@@ -42,7 +46,10 @@ const MAX_CHOICES: i64 = 100;
 type Tool = (&'static str, &'static str, Group, Option<&'static str>);
 /// The tools of the separate programs: the word they ask with, the word in the history, the
 /// permission, and what a call uses up.
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 8] = [
+    ("mail.search", "mail.search", Group::Mail, Some("mail")),
+    ("mail.read", "mail.read", Group::Mail, Some("mail")),
+    ("mail.draft", "mail.draft", Group::Mail, Some("mail")),
     ("list", "page.list", Group::Pages, None),
     ("check", "page.check", Group::Pages, Some("pages")),
     ("screenshot", "page.screenshot", Group::Pages, Some("pages")),
@@ -97,6 +104,7 @@ pub enum Refusal {
     Changed,
     Full,
     Already,
+    RealOff,
     Unavailable,
 }
 impl Refusal {
@@ -110,6 +118,7 @@ impl Refusal {
             Self::Changed => "changed",
             Self::Full => "full",
             Self::Already => "already_requested",
+            Self::RealOff => "real_off",
             Self::Unavailable => "unavailable",
         }
     }
@@ -123,6 +132,7 @@ impl Refusal {
             Self::Changed => "It has changed since it was read. Read it again first.",
             Self::Full => "No more can be held. Something must be deleted first.",
             Self::Already => "This revision has an open request for that destination.",
+            Self::RealOff => "Real accounts are off in this version of Ridge.",
             Self::Unavailable => "The workspace cannot be used.",
         }
     }
@@ -149,14 +159,16 @@ pub enum Group {
     Pages,
     Requests,
     Research,
+    Mail,
 }
 impl Group {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Drafts,
         Self::Tasks,
         Self::Pages,
         Self::Requests,
         Self::Research,
+        Self::Mail,
     ];
     pub fn parse(word: &str) -> Outcome<Self> {
         Self::ALL
@@ -171,6 +183,7 @@ impl Group {
             Self::Pages => "pages",
             Self::Requests => "requests",
             Self::Research => "research",
+            Self::Mail => "mail",
         }
     }
     /// Before the owner has decided anything.
@@ -381,6 +394,7 @@ pub struct Workspace {
     folder: PathBuf,
     db: Connection,
     clock: Clock,
+    real: bool,
 }
 
 fn private(folder: &Path) -> Outcome<()> {
@@ -497,7 +511,21 @@ impl Workspace {
             folder: folder.to_owned(),
             db,
             clock,
+            real: REAL_ACCOUNTS,
         })
+    }
+    /// For tests against pretend services. The program never calls it.
+    pub fn with_pretend_services(mut self) -> Self {
+        self.real = true;
+        self
+    }
+    /// Where a request can go now.
+    pub fn destinations(&self) -> &'static [&'static str] {
+        if self.real {
+            &DESTINATIONS
+        } else {
+            &DESTINATIONS[..1]
+        }
     }
 
     pub fn folder(&self) -> &Path {
@@ -837,9 +865,43 @@ impl Workspace {
         tx.commit()?;
         Ok(found)
     }
+    /// The owner's choice of the account, and of the picture for Instagram. It becomes part of what
+    /// is approved.
+    pub fn aim(&mut self, id: i64, account: &str, image: Option<&str>) -> Outcome<()> {
+        let digits = !account.is_empty() && account.bytes().all(|b| b.is_ascii_digit());
+        if !digits || account.len() > 30 || image.is_some_and(|i| !picture(i)) {
+            return Err(Refusal::Invalid);
+        }
+        let real = self.real;
+        let time = (self.clock)();
+        let tx = self.begin()?;
+        run_out(&tx, time)?;
+        let mut r = read_requests(&tx, "id = ?1 AND state = 'waiting'", [id])?
+            .pop()
+            .ok_or(Refusal::NotFound)?;
+        open_to(real, &r.destination)?;
+        if r.destination == "practice" || (r.destination == "instagram") != image.is_some() {
+            return Err(Refusal::Invalid);
+        }
+        if r.sum() != r.digest {
+            return Err(Refusal::Changed);
+        }
+        let mut details = serde_json::json!({ "account": account });
+        if let Some(image) = image {
+            details["picture"] = image.into();
+        }
+        r.details = details.to_string();
+        tx.execute(
+            "UPDATE request SET details = ?2, digest = ?3 WHERE id = ?1",
+            params![id, r.details, r.sum()],
+        )?;
+        Ok(tx.commit()?)
+    }
     /// The owner's yes to exactly what `digest` covers.
     pub fn approve(&mut self, id: i64, digest: &[u8]) -> Outcome<()> {
+        let real = self.real;
         self.step("request.approve", id, &["waiting"], "approved", |tx, r| {
+            open_to(real, &r.destination)?;
             may_go(tx, r)?;
             if r.digest != digest {
                 return Err(Refusal::Changed);
@@ -855,7 +917,11 @@ impl Workspace {
     }
     /// Takes an approved request, once, for the program that sends it.
     pub fn claim(&mut self, id: i64) -> Outcome<Request> {
-        self.step("request.claim", id, &["approved"], "sending", may_go)
+        let real = self.real;
+        self.step("request.claim", id, &["approved"], "sending", |tx, r| {
+            open_to(real, &r.destination)?;
+            may_go(tx, r)
+        })
     }
     /// What became of a claimed request: `sent`, `failed`, or `unknown` if nobody can tell.
     pub fn finish(&mut self, id: i64, outcome: &str) -> Outcome<()> {
@@ -1020,11 +1086,38 @@ fn may_go(tx: &Transaction, r: &Request) -> Outcome<()> {
     if !allows(tx, &r.name, &r.profile, Group::Requests)? {
         return Err(Refusal::NotAllowed);
     }
-    one_of(&r.destination, &DESTINATIONS)?;
     if r.sum() != r.digest {
         return Err(Refusal::Changed);
     }
-    Ok(())
+    // Without an account there is nowhere for it to go; the review asks for one.
+    let details: serde_json::Value =
+        serde_json::from_str(&r.details).map_err(|_| Refusal::Unavailable)?;
+    let ready = match r.destination.as_str() {
+        "practice" => true,
+        "linkedin" => details["account"].is_string(),
+        "instagram" => details["account"].is_string() && details["picture"].is_string(),
+        _ => false,
+    };
+    if ready {
+        Ok(())
+    } else {
+        Err(Refusal::Invalid)
+    }
+}
+fn open_to(real: bool, destination: &str) -> Outcome<()> {
+    one_of(destination, &DESTINATIONS)?;
+    if real || destination == "practice" {
+        Ok(())
+    } else {
+        Err(Refusal::RealOff)
+    }
+}
+/// A web address of a picture that a service will fetch.
+fn picture(address: &str) -> bool {
+    let plain = |c: char| c.is_ascii_graphic() && !matches!(c, '"' | '\\' | '<' | '>' | '#');
+    let rest = address.strip_prefix("https://").unwrap_or("");
+    let (name, path) = rest.split_once('/').unwrap_or(("", ""));
+    address.len() <= 1000 && host(name) && !path.is_empty() && path.chars().all(plain)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1369,12 +1462,16 @@ impl Session {
         })
     }
 
+    pub fn destinations(&self) -> &'static [&'static str] {
+        self.space.destinations()
+    }
     /// Asks the owner to let one revision of a draft go to one destination. Sends nothing.
     pub fn request(&mut self, draft: i64, revision: i64, destination: &str) -> Outcome<Request> {
         let (name, profile) = (self.name.clone(), self.profile.clone());
         let group = Some(Group::Requests);
+        let real = self.space.real;
         self.act("request.create", group, Some("requests"), |tx, time| {
-            one_of(destination, &DESTINATIONS)?;
+            open_to(real, destination)?;
             run_out(tx, time)?;
             let d = mine(tx, &name, &profile, draft)?;
             if d.revision != revision {
