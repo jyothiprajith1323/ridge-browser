@@ -4,10 +4,10 @@ namespace Ridge.Experience;
 
 public enum Surface { Page, Settings, Bookmarks, Reading, History, Downloads, Closed }
 /// <summary>What is open on top of the page. The web view is hidden while there is one.</summary>
-public enum Overlay { None, Palette, TabSearch, WorkspaceEditor, DeleteWorkspace }
+public enum Overlay { None, Palette, TabSearch, Beside, WorkspaceEditor, DeleteWorkspace }
 
 /// <summary>Everything the chrome shows, and every command. The WPF side only draws this and calls <see cref="Run"/>.</summary>
-public sealed class ShellModel : Observable
+public sealed partial class ShellModel : Observable
 {
     private readonly Dictionary<string, Action> handlers;
     private Surface surface;
@@ -15,7 +15,7 @@ public sealed class ShellModel : Observable
     private bool collapsed, narrow, focus, alert;
     private string status = "", section = "appearance", settingsQuery = "";
     private Workspace? editing;
-    private Guid? visible;
+    private (Guid? First, Guid? Second) visible;
     private int held;
     private Tab last;
     private string offer = "";
@@ -28,7 +28,7 @@ public sealed class ShellModel : Observable
     /// <summary>Whether the host keeps the session after Ridge closes. When not, nothing in the chrome says it does.</summary>
     public bool Saves { get; }
     /// <summary>The settings as they are true here.</summary>
-    public IReadOnlyList<Setting> SettingList => SettingsSchema.For(Saves, Engine.SleepsAfter, Engine.Profile);
+    public IReadOnlyList<Setting> SettingList => SettingsSchema.For(Saves, Engine);
 
     /// <summary>Ask the window to put the caret in the address field.</summary>
     public event Action? AddressWanted;
@@ -64,10 +64,10 @@ public sealed class ShellModel : Observable
 
     public Tab Tab => Session.Active;
     public bool ShowsHome => surface == Surface.Page && Tab.IsHome;
-    /// <summary>The only state in which the host may make its web view visible.</summary>
-    public bool ShowsPage => surface == Surface.Page && overlay == Overlay.None && !Tab.IsHome && !Tab.Suspended && Tab.State == PageState.Ready;
+    /// <summary>The only state in which the active tab's web view may be visible.</summary>
+    public bool ShowsPage => ShowsPageOf(Tab);
     /// <summary>A page state drawn by Ridge: loading, blocked, stopped, asleep or not reachable.</summary>
-    public bool ShowsState => surface == Surface.Page && !Tab.IsHome && (Tab.Suspended || Tab.State != PageState.Ready);
+    public bool ShowsState => ShowsStateOf(Tab);
 
     /// <param name="session">The workspaces and tabs.</param>
     /// <param name="engine">What opens pages.</param>
@@ -79,13 +79,17 @@ public sealed class ShellModel : Observable
         last = session.Active;
         collapsed = settings.On("startup.sidebar");
         engine.Reported += Report;
-        engine.Refused += (id, sentence) => { if (session.Find(id) is not null) Say(sentence, alert: true); };
-        session.TabClosed += tab => engine.Close(tab.Id);
+        engine.Refused += (id, sentence) => { if (Known(id) is not null) Say(sentence, alert: true); };
+        engine.Focused += id => { if (Other is { } other && other.Id == id) Enter(other); };
+        engine.PeekWanted += OnPeek;
+        session.TabClosed += tab => { engine.Close(tab.Id); if (InPair(tab)) Unpair(); };
+        session.Changed += CheckPair;
         session.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is not nameof(Session.Active)) return;
             // A message is about the tab it was said over, so it does not follow to another one.
             if (last != Tab) (last, Alert, Offer, Status) = (Tab, false, "", "");
+            DropPeek();
             Raise(nameof(Tab));
             Shown();
             // However a tab became the active one, this is where it starts. Nothing else loads it.
@@ -120,7 +124,7 @@ public sealed class ShellModel : Observable
             ["view.tabs"] = () => { Settings["tabs.layout"] = Across ? "vertical" : "horizontal"; Session.Touch(); Say(Across ? "Tabs are above the page." : "Tabs are beside the page."); },
             ["go.back"] = () => Engine.Back(Tab.Id),
             ["go.forward"] = () => Engine.Forward(Tab.Id),
-            ["go.reload"] = () => Reload(),
+            ["go.reload"] = () => Reload(Tab),
             ["go.stop"] = () => Engine.Stop(Tab.Id),
             ["go.address"] = () => { Overlay = Overlay.None; AddressWanted?.Invoke(); },
             ["go.home"] = () => { if (Tab.IsHome) Page(); else NewTab(); },
@@ -139,6 +143,12 @@ public sealed class ShellModel : Observable
             ["view.history"] = () => Show(Surface.History),
             ["view.downloads"] = () => Show(Surface.Downloads),
             ["view.closed"] = () => Show(Surface.Closed),
+            ["split.open"] = () => { if (Partners is [var only]) Beside(only); else Overlay = Overlay.Beside; },
+            ["split.other"] = () => Session.Select(Other!),
+            ["split.swap"] = Swap,
+            ["split.end"] = () => { Unpair(); Announced?.Invoke($"Only {Tab.Title} is shown."); },
+            ["peek.keep"] = KeepPeek,
+            ["peek.end"] = DropPeek,
             ["save.bookmark"] = () => Keep(Session.Bookmarks, "Bookmarked", "Already bookmarked."),
             ["save.reading"] = () => Keep(Session.Reading, "Added to the reading list", "Already in the reading list."),
             ["save.shortcut"] = () => Keep(Session.Current.Shortcuts, $"Added to {Session.Current.Name}", "Already a shortcut here."),
@@ -160,7 +170,7 @@ public sealed class ShellModel : Observable
     private static readonly HashSet<string> OnTab =
     [
         "tab.duplicate", "tab.pin", "tab.mute", "tab.sleep", "tab.up", "tab.down", "tab.others", "tab.group", "tab.ungroup",
-        "go.back", "go.forward", "go.reload", "go.stop", "save.bookmark", "save.reading", "save.shortcut",
+        "go.back", "go.forward", "go.reload", "go.stop", "split.open", "split.other", "split.swap", "split.end", "peek.keep", "peek.end", "save.bookmark", "save.reading", "save.shortcut",
     ];
 
     public bool Handles(string id) => handlers.ContainsKey(id);
@@ -190,6 +200,10 @@ public sealed class ShellModel : Observable
             "tab.tidy" when Settings["tabs.tidy"] == "off" => "Choose after how many days in Tabs settings first",
             "tab.tidy" when Idle().Count == 0 => "No tab is that old",
             "workspace.undo" when undo is null => "Nothing was deleted since Ridge started",
+            "split.open" => WhyNotSplit(),
+            "split.other" or "split.swap" when !Split => "Only one page is shown",
+            "split.end" when !InPair(Tab) => "Only one page is shown",
+            "peek.keep" or "peek.end" when peek is null => "Quick Look is not open",
             "view.sidebar" when Across => "The tabs are above the page",
             "tab.reopen" when Session.Current.Closed.Count == 0 => "No tab was closed here",
             "save.clearhistory" when Session.History.Count == 0 => "There is no history",
@@ -215,6 +229,7 @@ public sealed class ShellModel : Observable
     public void Choose(Hit hit)
     {
         if (hit.Off is { } why) { Say(why, alert: hit.Kind == HitKind.Open); return; }
+        if (Overlay == Overlay.Beside && hit.Target is Tab other) { Beside(other); return; }
         AsOne(() =>
         {
             Overlay = Overlay.None;
@@ -287,15 +302,16 @@ public sealed class ShellModel : Observable
         Engine.Open(tab.Id, tab.Address);
     }
 
-    /// <summary>Load the active tab if it is asleep or was never opened. Also called once at the start.</summary>
+    /// <summary>Load the active tab, and the one beside it, if it is asleep or was never opened. Also called once at the start.</summary>
     public void Wake()
     {
-        if (!Tab.IsHome && (Tab.Suspended || Tab.State == PageState.NotStarted)) Load(Tab);
+        foreach (var tab in new[] { Tab, Other })
+            if (tab is { IsHome: false } && (tab.Suspended || tab.State == PageState.NotStarted)) Load(tab);
     }
 
-    private void Reload()
+    private void Reload(Tab tab)
     {
-        if (Tab.State == PageState.Ready && !Tab.Suspended) Engine.Reload(Tab.Id); else Load(Tab);
+        if (tab.State == PageState.Ready && !tab.Suspended) Engine.Reload(tab.Id); else Load(tab);
     }
 
     public void Pick(Tab tab) => Free(() =>
@@ -328,6 +344,8 @@ public sealed class ShellModel : Observable
     public void Close(Tab tab)
     {
         if (Asking) return;
+        // The other page of a split view is next, not the neighbour in the list.
+        if (tab == Tab && Other is { } stays) Session.Select(stays);
         Session.Close(tab);
         Announced?.Invoke($"Closed {tab.Title}. {Tab.Title} is open.");
     }
@@ -338,7 +356,7 @@ public sealed class ShellModel : Observable
         else Say(by < 0 ? "It is already first in its section." : "It is already last in its section.");
     }
 
-    private List<Tab> Idle() => Saves && Settings["tabs.tidy"] is var days && days != "off" ? Session.Idle(TimeSpan.FromDays(int.Parse(days))) : [];
+    private List<Tab> Idle() => Saves && Settings["tabs.tidy"] is var days && days != "off" ? [.. Session.Idle(TimeSpan.FromDays(int.Parse(days))).Where(t => !InPair(t))] : [];
 
     /// <summary>Called once at the start, after <see cref="Wake"/>, and when the setting changes. It only asks.</summary>
     public void OfferTidy()
@@ -383,7 +401,7 @@ public sealed class ShellModel : Observable
 
     private void Report(Guid id, EngineReport report)
     {
-        if (Session.Find(id) is not { } tab) return; // closed meanwhile
+        if (Known(id) is not { } tab) return; // closed meanwhile
         var moved = report.Address.Length > 0 && report.Address != tab.Address;
         var opened = moved || tab.State != PageState.Ready;
         var news = tab.State != report.State || tab.Notice != report.Notice;
@@ -393,9 +411,9 @@ public sealed class ShellModel : Observable
         (tab.State, tab.Origin, tab.Trust, tab.Notice) = (report.State, report.Origin, report.Trust, report.Notice);
         (tab.CanGoBack, tab.CanGoForward, tab.Audible, tab.Muted) = (report.CanGoBack, report.CanGoForward, report.Audible, report.Muted);
         tab.Suspended = report.Suspended;
-        if (report.State == PageState.Ready && !report.Suspended && Settings.On("privacy.history")) Session.Visit(tab.Title, tab.Address, opened);
-        if (tab == Tab && tab.Troubled && news && report.Notice is { } notice) Speak(notice);
-        if (tab == Tab) Shown();
+        if (report.State == PageState.Ready && !report.Suspended && tab != peek && Settings.On("privacy.history")) Session.Visit(tab.Title, tab.Address, opened);
+        if (OnScreen(tab) && tab.Troubled && news && report.Notice is { } notice) Speak(tab == Tab ? notice : $"{tab.Host}: {notice}");
+        if (OnScreen(tab)) Shown();
         Session.Touch();
     }
 
@@ -433,10 +451,11 @@ public sealed class ShellModel : Observable
     {
         if (held > 0) return;
         Raise(nameof(ShowsHome)); Raise(nameof(ShowsPage)); Raise(nameof(ShowsState));
-        Guid? wanted = ShowsPage ? Tab.Id : null;
+        Guid? Ready(Tab? tab) => tab is not null && ShowsPageOf(tab) ? tab.Id : null;
+        var wanted = (Ready(First), Ready(Second));
         if (wanted == visible) return;
         visible = wanted;
-        Engine.Show(wanted);
+        if (Second is null) Engine.Show(visible.First); else Engine.Show(visible.First, visible.Second);
     }
 
     public void Page() { Surface = Surface.Page; Overlay = Overlay.None; }
@@ -448,6 +467,7 @@ public sealed class ShellModel : Observable
     {
         if (Overlay != Overlay.None) { Overlay = Overlay.None; return true; }
         if (Surface != Surface.Page) { Surface = Surface.Page; return true; }
+        if (peek is not null) { AsOne(DropPeek); return true; }
         if (Status.Length > 0) { Say(""); return true; }
         if (Focus) { Focus = false; return true; }
         return false;

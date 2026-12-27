@@ -65,6 +65,9 @@ public sealed class Icon : FrameworkElement
         ["offline"] = "M2.5,6.5 C5.5,3.8 10.5,3.8 13.5,6.5 M5,9 C6.8,7.5 9.2,7.5 11,9 M8,11.8 V12 M3,13 L13,3",
         ["note"] = "M3.5,2.5 H12.5 V13.5 H3.5 Z M5.5,5.5 H10.5 M5.5,8 H10.5 M5.5,10.5 H8.5",
         ["up"] = "M4,10 L8,6 L12,10",
+        ["split"] = "M2.5,3.5 H13.5 V12.5 H2.5 Z M8,3.5 V12.5",
+        ["single"] = "M2.5,3.5 H13.5 V12.5 H2.5 Z",
+        ["swap"] = "M3,5.5 H12.5 M10,3 L12.5,5.5 L10,8 M13,10.5 H3.5 M6,8 L3.5,10.5 L6,13",
         ["library"] = "M3,3 V13 M6,3 V13 M9,3.4 L13,12.6",
     };
     private static readonly Dictionary<string, Geometry> Shapes = [];

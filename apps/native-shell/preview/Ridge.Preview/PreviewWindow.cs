@@ -15,7 +15,8 @@ internal sealed class PreviewFrame : DockPanel
 
     public PreviewFrame(ShellModel shell)
     {
-        Chrome = new BrowserShell(shell) { Page = new SamplePage(shell) };
+        Chrome = new BrowserShell(shell);
+        ((SyntheticEngine)shell.Engine).Attach(Chrome.Stage);
         SetResourceReference(BackgroundProperty, "Bg");
         var strip = new Border { Height = 24, BorderThickness = new(0, 1, 0, 0), Padding = new(16, 0, 16, 0) };
         strip.SetResourceReference(Border.BackgroundProperty, "Bg");
@@ -33,7 +34,12 @@ internal sealed class PreviewFrame : DockPanel
 /// <summary>What stands where a web page would be. It says so, and is drawn plainly so nobody takes it for one.</summary>
 internal sealed class SamplePage : Border
 {
-    public SamplePage(ShellModel shell)
+    private readonly TextBlock title = new() { FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new(0, 12, 0, 24), TextWrapping = TextWrapping.Wrap };
+
+    public string Title { set => title.Text = value; }
+
+    /// <param name="follow">A link was used: its address, and whether Shift was held.</param>
+    public SamplePage(Action<string, bool> follow)
     {
         SetResourceReference(BackgroundProperty, "Surface");
         Focusable = true;
@@ -43,14 +49,19 @@ internal sealed class SamplePage : Border
         var label = new TextBlock { Text = "SAMPLE PAGE, DRAWN BY THE PREVIEW" };
         label.SetResourceReference(StyleProperty, "Label");
         page.Children.Add(label);
-        var title = new TextBlock { FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new(0, 12, 0, 24), TextWrapping = TextWrapping.Wrap };
-        title.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding("Tab.Title") { Source = shell });
         page.Children.Add(title);
         foreach (var width in new[] { 1, 0.94, 0.98, 0.6, 0, 0.97, 0.9, 0.99, 0.42 })
         {
             var line = new Border { Height = width == 0 ? 0 : 10, Margin = new(0, 0, 0, 14), CornerRadius = new(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 680 * width };
             line.SetResourceReference(BackgroundProperty, "Hover");
             page.Children.Add(line);
+        }
+        foreach (var address in new[] { "https://papers.example/quiet", "https://news.example/releases" })
+        {
+            var link = new Button { Content = $"Sample link to {Entry.HostOf(address)}", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(-12, 4, 0, 0) };
+            link.SetResourceReference(StyleProperty, "Quiet");
+            link.Click += (_, _) => follow(address, System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift);
+            page.Children.Add(link);
         }
     }
 }

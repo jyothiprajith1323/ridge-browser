@@ -25,15 +25,13 @@ public partial class BrowserShell : UserControl
     private readonly DispatcherTimer quiet = new() { Interval = Pause };
     private IInputElement? before;
     private (Tab, Surface) place;
-    private Tab? watched;
+    private Tab? watched, looked;
     private string? waiting;
     private bool aside, settling;
 
     public ShellModel Shell { get; }
     /// <summary>Where the engine's web views go.</summary>
     public PageStage Stage => Pages;
-    /// <summary>One element for every tab, visible while <see cref="ShellModel.ShowsPage"/> is true. The preview's sample page.</summary>
-    public object? Page { get => PageHost.Content; set => PageHost.Content = value; }
     public Views.HomeView HomeScreen => HomePart;
     public Views.SettingsView SettingsScreen => SettingsPart;
 
@@ -64,6 +62,8 @@ public partial class BrowserShell : UserControl
         shell.Session.Changed += Settle;
         AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, _) => aside = Side.IsKeyboardFocusWithin), handledEventsToo: true);
         SizeChanged += (_, _) => shell.Narrow = ActualWidth / Scale < Wide;
+        PanesPart.Connect(shell);
+        Cell.SizeChanged += (_, _) => Room();
         Loaded += (_, _) =>
         {
             if (Window.GetWindow(this) is not { } window) return;
@@ -91,7 +91,9 @@ public partial class BrowserShell : UserControl
         Menus.Larger = larger;
         // Tooltips have their own window too. Their style asks for this.
         if (Application.Current is { } all) all.Resources["Larger"] = larger;
-        foreach (var part in new FrameworkElement[] { Side, Bar, HomePart, StatePart, SettingsPart, LibraryPart, Over, StatusLine }) part.LayoutTransform = larger;
+        foreach (var part in new FrameworkElement[] { Side, Bar, HomePart, SettingsPart, LibraryPart, Over, StatusLine }) part.LayoutTransform = larger;
+        PanesPart.Scale = scale;
+        Room();
         if (ActualWidth > 0) Shell.Narrow = ActualWidth / scale < Wide;
     }
 
@@ -118,7 +120,12 @@ public partial class BrowserShell : UserControl
         switch (e.PropertyName)
         {
             case nameof(ShellModel.Tab): Watch(); break;
-            case nameof(ShellModel.ShowsPage): PageHost.Visibility = Shell.ShowsPage ? Visibility.Visible : Visibility.Hidden; break;
+            case nameof(ShellModel.Second):
+                Place();
+                if (Shell.Peek is { } opened && opened != looked) Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusContent);
+                looked = Shell.Peek;
+                break;
+            case nameof(ShellModel.ShowsPage) or nameof(ShellModel.ShowsState) or nameof(ShellModel.Surface): PanesPart.Refresh(); break;
             case nameof(ShellModel.Alert) or nameof(ShellModel.Status): Refresh(); break;
             case nameof(ShellModel.Overlay): OnOverlay(); break;
             // Only the tabs go: the toolbar holds the origin, which stays in view.
@@ -132,14 +139,26 @@ public partial class BrowserShell : UserControl
         if (watched is not null) watched.PropertyChanged -= OnTab;
         watched = Shell.Tab;
         watched.PropertyChanged += OnTab;
-        // Before the engine is told to show it, and also while it loads: a view needs its place to start.
-        Pages.Place(watched.Id);
-        DrawState();
+        Place();
+    }
+
+    /// <summary>
+    /// Give the open pages their places: before the engine is told to show them, and also while they load, because
+    /// a view needs its place to start.
+    /// </summary>
+    private void Place()
+    {
+        PanesPart.Refresh();
+        Pages.Place(Shell.First.Id, Shell.Second?.Id, PanesPart.For);
+    }
+
+    private void Room()
+    {
+        if (Cell.ActualWidth > 0) Shell.Fits = PaneLayout.Fits(Cell.ActualWidth, Scale);
     }
 
     private void OnTab(object? sender, PropertyChangedEventArgs e)
     {
-        DrawState();
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -152,35 +171,13 @@ public partial class BrowserShell : UserControl
         StatusText.SetResourceReference(TextBlock.ForegroundProperty, Shell.Alert ? "Alert" : "Ink");
     }
 
-    private void DrawState()
-    {
-        var tab = Shell.Tab;
-        if (tab.IsHome) return;
-        var (glyph, title, text, retry) = tab switch
-        {
-            { Suspended: true } => ("asleep", "This tab is asleep", "It is using little memory. Waking it shows the page again, and some pages may have to load again.", "Wake tab"),
-            { State: PageState.Blocked } => ("blocked", "This page is blocked", tab.Notice ?? "Ridge did not open it.", "Try again"),
-            { State: PageState.Failed } => ("stopped", "This page stopped", tab.Notice ?? "Its process ended. Nothing is reloaded until you ask.", "Reload"),
-            { State: PageState.Offline } => ("offline", "This page cannot be reached", tab.Notice ?? "The site did not answer.", "Try again"),
-            _ => ("loading", "Loading", "Nothing is shown until the page has been checked.", ""),
-        };
-        StateGlyph.Glyph = glyph;
-        StateGlyph.SetResourceReference(DotGlyph.ForegroundProperty, tab.Troubled && !tab.Suspended ? "Alert" : "Muted");
-        StateTitle.Text = title;
-        StateText.Text = text;
-        StateHost.Text = tab.Host;
-        StateRetry.Content = retry;
-        StateClose.Margin = new(retry.Length > 0 ? 8 : 0, 0, 0, 0);
-        StateRetry.Visibility = retry.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
     /// <summary>An overlay takes the focus and gives it back to where it was.</summary>
     private void OnOverlay()
     {
         if (Shell.Overlay != Overlay.None && !Over.IsKeyboardFocusWithin && before is null)
             (before, place) = (Keyboard.FocusedElement, (Shell.Tab, Shell.Surface));
         // A form or a question: what is behind it stays visible and does nothing. The window buttons keep working.
-        foreach (var part in new UIElement[] { HomePart, StatePart, SettingsPart, LibraryPart, StatusLine }) part.IsEnabled = !Shell.Asking;
+        foreach (var part in new UIElement[] { HomePart, PanesPart, SettingsPart, LibraryPart, StatusLine }) part.IsEnabled = !Shell.Asking;
         Bar.Usable = Side.Usable = !Shell.Asking;
         if (Shell.Overlay != Overlay.None) { Over.FocusFirst(); return; }
         SettingsPart.Again();
@@ -224,10 +221,12 @@ public partial class BrowserShell : UserControl
         else if (Shell.Surface == Surface.Settings) SettingsPart.FocusFirst();
         else if (Shell.Surface != Surface.Page) LibraryPart.FocusFirst();
         else if (Shell.ShowsHome) HomePart.FocusFirst();
-        else if (Shell.ShowsState && StateRetry.IsVisible) StateRetry.Focus();
-        else if (Shell.ShowsPage && Pages.FocusPage()) { }
-        else if (Shell.ShowsPage && PageHost.Content is UIElement page) page.Focus();
-        else StateClose.Focus();
+        else FocusPane(Shell.Peek ?? Shell.Tab);
+    }
+
+    private void FocusPane(Tab tab)
+    {
+        if (Shell.ShowsPageOf(tab)) Pages.FocusPage(tab.Id); else PanesPart.FocusState(tab);
     }
 
     private void OnKeys(object sender, KeyEventArgs e)
@@ -250,10 +249,10 @@ public partial class BrowserShell : UserControl
             // The address field and a group's name use Escape first, for their own text.
             if (Keyboard.FocusedElement is TextBox box && !Over.IsAncestorOf(box) && Side.IsAncestorOf(box)) return false;
             if (Bar.ClosePanel()) return true;
-            var surface = Shell.Surface;
+            var (surface, peek) = (Shell.Surface, Shell.Peek);
             if (Shell.Overlay == Overlay.None && Bar.Editing) { if (!Bar.Restore()) FocusContent(); return true; }
             if (!Shell.Leave()) return false;
-            if (surface != Shell.Surface) FocusContent();
+            if (surface != Shell.Surface || peek != Shell.Peek) FocusContent();
             return true;
         }
         if (Keys.Find(Shell.Settings.Keys, key, held) is not { } id) return false;
@@ -261,22 +260,27 @@ public partial class BrowserShell : UserControl
         Shell.Run(id);
         if (closing) Side.FocusTab();
         // What had the focus may be gone, so it goes to what is shown now. The address field asks for it itself.
-        else if (id == "tab.close" || (id.StartsWith("view.", StringComparison.Ordinal) && id != "view.sidebar" && Shell.Overlay == Overlay.None))
+        else if (id == "tab.close" || ((id.StartsWith("view.", StringComparison.Ordinal) || id.StartsWith("split.", StringComparison.Ordinal) || id.StartsWith("peek.", StringComparison.Ordinal)) && id != "view.sidebar" && Shell.Overlay == Overlay.None))
             Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusContent);
         return true;
     }
 
-    /// <summary>Sidebar, toolbar, page, and round again.</summary>
+    /// <summary>Sidebar, toolbar, page, the second page when there is one, and round again.</summary>
     private void NextRegion(bool backwards)
     {
-        var at = Side.IsKeyboardFocusWithin ? 0 : Bar.IsKeyboardFocusWithin ? 1 : 2;
-        var next = (at + (backwards ? 2 : 1)) % 3;
+        var second = Shell.Surface == Surface.Page ? Shell.Second : null;
+        var count = second is null ? 3 : 4;
+        var inSecond = second is not null && (Shell.Split ? Shell.Tab == second : PanesPart.Holds(second) || Pages.Holds(second.Id));
+        var at = Side.IsKeyboardFocusWithin ? 0 : Bar.IsKeyboardFocusWithin ? 1 : inSecond ? 3 : 2;
+        var next = (at + (backwards ? count - 1 : 1)) % count;
         // Focus mode has no sidebar.
-        if (next == 0 && !Side.IsVisible) next = backwards ? 2 : 1;
+        if (next == 0 && !Side.IsVisible) next = backwards ? count - 1 : 1;
         switch (next)
         {
             case 0: Side.FocusTab(); break;
             case 1: Bar.FocusAddress(); break;
+            case 2 when second is not null: Shell.Enter(Shell.First); FocusPane(Shell.First); break;
+            case 3: Shell.Enter(second!); FocusPane(second!); break;
             default: FocusContent(); break;
         }
     }

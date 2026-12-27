@@ -1,5 +1,6 @@
 using System.Windows.Threading;
 using Ridge.Experience;
+using Ridge.Presentation.Controls;
 
 namespace Ridge.Preview;
 
@@ -26,24 +27,57 @@ internal sealed class SyntheticEngine(bool instant = false) : IEngine
         public bool Muted { get; set; }
         public bool Suspended { get; set; }
         public DispatcherTimer? Loading { get; set; }
+        public SamplePage? Page { get; set; }
         public string Address => Visited[At];
     }
 
     private readonly Dictionary<Guid, View> views = [];
 
     public bool Simulated => true;
-    public Ability Abilities => Ability.Navigate | Ability.History | Ability.Reload | Ability.Mute | Ability.Suspend;
+    public Ability Abilities => Ability.Navigate | Ability.History | Ability.Reload | Ability.Mute | Ability.Suspend | Ability.Split | Ability.Peek;
     public ProfileContext Profile { get; } = new("preview", "Temporary (sample)", true);
     public event Action<Guid, EngineReport>? Reported;
     public event Action<Guid, string>? Refused;
 
-    public void Show(Guid? tab) { }
+    public event Action<Guid>? Focused;
+    public event Action<Guid, string>? PeekWanted;
+    private PageStage? stage;
+
+    /// <summary>Put the sample pages where a real engine puts its web views, so the preview uses the same path.</summary>
+    public void Attach(PageStage where)
+    {
+        stage = where;
+        foreach (var (tab, view) in views) Draw(tab, view);
+    }
+
+    private void Draw(Guid tab, View view)
+    {
+        if (stage is null || view.Page is not null) return;
+        var page = new SamplePage((address, shift) => { if (shift) PeekWanted?.Invoke(tab, address); else Open(tab, address); })
+        {
+            Visibility = System.Windows.Visibility.Hidden, Title = Titles[Site(view.Address)],
+        };
+        page.IsKeyboardFocusWithinChanged += (_, e) => { if ((bool)e.NewValue) Focused?.Invoke(tab); };
+        page.MouseLeftButtonDown += (_, _) => page.Focus();
+        view.Page = page;
+        stage.Add(tab, page);
+    }
+
+    public void Show(Guid? tab) => Show(tab, null);
+    public void Show(Guid? first, Guid? second)
+    {
+        foreach (var (tab, view) in views)
+            if (view.Page is { } page) page.Visibility = tab == first || tab == second ? System.Windows.Visibility.Visible : System.Windows.Visibility.Hidden;
+    }
 
     private static string Site(string address)
     {
         var host = Entry.HostOf(address);
         return Titles.Keys.FirstOrDefault(k => host == k || host.EndsWith("." + k, StringComparison.Ordinal)) ?? "";
     }
+
+    /// <summary>As if a link had been Shift+clicked, for the drawn scenes.</summary>
+    public void Peek(Guid from, string address) => PeekWanted?.Invoke(from, address);
 
     public string? Refusal(string address) =>
         Site(address).Length > 0 ? null : $"{Entry.HostOf(address)} was not opened. This preview has only sample pages, such as docs.example.";
@@ -57,6 +91,7 @@ internal sealed class SyntheticEngine(bool instant = false) : IEngine
             view.Visited.Add(address);
             view.At++;
         }
+        Draw(tab, view);
         Load(tab, view);
     }
 
@@ -88,6 +123,7 @@ internal sealed class SyntheticEngine(bool instant = false) : IEngine
     {
         var ready = view.State == PageState.Ready;
         var site = Site(view.Address);
+        if (view.Page is { } page) page.Title = Titles[site];
         Reported?.Invoke(tab, new(view.State, ready ? Entry.HostOf(view.Address) : "", view.Address, Titles[site], ready ? Trust.Secure : Trust.None,
             view.At > 0, view.At < view.Visited.Count - 1, ready && !view.Suspended && site == "music.example", view.Muted, view.Suspended,
             view.State switch
@@ -106,5 +142,5 @@ internal sealed class SyntheticEngine(bool instant = false) : IEngine
     public void Stop(Guid tab) => With(tab, v => { v.Loading?.Stop(); v.State = PageState.Offline; Report(tab, v); });
     public void SetMuted(Guid tab, bool muted) => With(tab, v => { v.Muted = muted; Report(tab, v); });
     public void Suspend(Guid tab) => With(tab, v => { v.Loading?.Stop(); v.Suspended = true; Report(tab, v); });
-    public void Close(Guid tab) { With(tab, v => v.Loading?.Stop()); views.Remove(tab); }
+    public void Close(Guid tab) { With(tab, v => v.Loading?.Stop()); stage?.Remove(tab); views.Remove(tab); }
 }

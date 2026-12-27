@@ -63,6 +63,9 @@ public static class SettingsSchema
             ("off", "Off"), ("7", "7"), ("14", "14"), ("30", "30")),
         Later("tabs.sleep", "tabs", "Sleep idle tabs automatically", "Tabs can be put to sleep by hand. This page engine has no timer for it.", "suspend discard memory"),
 
+        Later("tabs.split", "tabs", "Two pages side by side", "This page engine shows one page at a time.", "split view beside"),
+        Later("tabs.peek", "tabs", "Quick Look at a link", "This page engine cannot tell a Shift+click from other requests for a window.", "preview glance peek"),
+
         Act("workspaces.new", "workspaces", "New workspace", "Name it and choose a picture and colour.", "workspace.new"),
         Act("workspaces.edit", "workspaces", "Edit this workspace", "Change the name, picture or colour.", "workspace.edit"),
         Act("workspaces.delete", "workspaces", "Delete this workspace", "Asks first. It can be undone until Ridge closes.", "workspace.delete"),
@@ -107,8 +110,9 @@ public static class SettingsSchema
     /// The list as it is true for this host and engine. What needs a saved session is not offered by a host that
     /// saves none, and the sleep timer is stated only by an engine that has one.
     /// </summary>
-    public static IReadOnlyList<Setting> For(bool saves, TimeSpan? sleeps, ProfileContext profile)
+    public static IReadOnlyList<Setting> For(bool saves, IEngine engine)
     {
+        var (sleeps, profile, able) = (engine.SleepsAfter, engine.Profile, engine.Abilities);
         const string Forgotten = "This version forgets everything when Ridge closes.";
         return [.. All.Select(s => s.Key switch
         {
@@ -116,6 +120,14 @@ public static class SettingsSchema
             {
                 Standing = Standing.Fixed, Target = $"After {Span(after)}",
                 Description = "A tab that has not been on screen for this long is put to sleep to free memory. One that plays sound stays awake.",
+            },
+            "tabs.split" when able.HasFlag(Ability.Split) => s with
+            {
+                Standing = Standing.Fixed, Target = "In a tab's menu", Description = "Choose “Open beside this page”. Each page has its own line with the name of its site.",
+            },
+            "tabs.peek" when able.HasFlag(Ability.Peek) => s with
+            {
+                Standing = Standing.Fixed, Target = "Shift+click", Description = "Opens a link beside its page for a moment. Escape closes it.",
             },
             "profiles.current" => s with
             {
