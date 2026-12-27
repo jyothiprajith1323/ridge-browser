@@ -12,7 +12,7 @@ Every tab holds a small local page. In Ridge all tabs are loaded for this test; 
 | 10 | 4.07 s | 2.64 s | 305 MiB | 403 MiB | 16 | 21 |
 | 20 | 6.02 s | 3.05 s | 514 MiB | 599 MiB | 26 | 31 |
 
-| Tabs | Processor time to the end, Ridge | Same, Edge | Working set, Ridge | Working set, Edge | Read and written, Ridge | Same, Edge |
+| Tabs | Processor time to the reading, Ridge | Same, Edge | Working set, Ridge | Working set, Edge | Read and written, Ridge | Same, Edge |
 |---|---|---|---|---|---|---|
 | 1 | 4.6 s | 8.5 s | 332 MiB | 499 MiB | 4 + 4 MiB | 13 + 12 MiB |
 | 2 | 5.3 s | 9.2 s | 386 MiB | 546 MiB | 4 + 4 MiB | 15 + 14 MiB |
@@ -20,13 +20,17 @@ Every tab holds a small local page. In Ridge all tabs are loaded for this test; 
 | 10 | 9.4 s | 13.1 s | 821 MiB | 894 MiB | 6 + 6 MiB | 20 + 19 MiB |
 | 20 | 15.5 s | 19.3 s | 1371 MiB | 1330 MiB | 9 + 9 MiB | 27 + 26 MiB |
 
+"Read and written" is what the programs asked for, pipes and cache included. It is not disk traffic.
+
 ## What it shows
 
-- **Edge draws the first page sooner at every number of tabs**, and the gap grows: 0.5 s with one tab, 3 s with twenty. Ridge starts all its pages at once; what Edge does first was not looked at.
+- **At the median Edge draws the first page sooner at every number of tabs**: by 0.5 s with one tab and 3 s with twenty. It won every round with ten and twenty tabs; Ridge won one round each with one, two and five.
 - **Each further tab costs about the same**: 21 MiB of private memory in Ridge and 20 MiB in Edge. Ridge has no advantage for each tab.
-- **The memory lead is not proven.** Edge was read about 30 s after its page was drawn, when it was still working (14 to 42% of one core; Ridge under 2%). [Earlier runs](../../benchmark-investigation.md) suggest that a settled Edge uses about 95 MiB less than this. With twenty tabs the two would then be about equal.
-- One of Edge's rounds with two tabs shows this: 8 processes and 145 MiB, where the other rounds had 13 and about 243.
+- **The memory lead is not proven.** Edge was read about 30 s after its first page was drawn. [Other samples](../../benchmark-investigation.md), with one and two tabs, suggest that Edge gives back about 95 MiB when read at least 34 s after drawing. If that holds for more tabs, the two are about equal from ten tabs on. A test of its own has to decide it.
+- In the 30 s after the first page Edge used 14 to 42% of one core and Ridge under 2% (medians). For Edge that probably includes loading its other tabs, so it is not idle use.
+- **Ridge takes longer to end** after its window has gone, except with two tabs: 1.35 s against 0.69 s with twenty.
+- One of Edge's rounds with two tabs shows this: read 33.9 s after drawing, it had 8 processes and 145 MiB. The others, read at about 30 s, had 13 and about 243.
 - With twenty tabs the working set is larger in Ridge.
-- Two of Ridge's five starts with two tabs took 15.6 s and 17.8 s. They stay in the results. The cause is not known; other programs were in use on the PC around that time, so the two-tab row is the least reliable.
+- Two of Ridge's five starts with two tabs took 15.6 s and 17.8 s, and one of Edge's 7.9 s. They stay in the results. Processor time was normal, so they were waiting for something. Other programs were in use on the PC around then. Do not rely on the two-tab opening times.
 
 This is a Sandbox on a small laptop, with tiny pages and an Edge without a real profile. It does not say how either behaves with real websites.

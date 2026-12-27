@@ -450,7 +450,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             else
                 Skip($"NOT TESTED external protocol handler (saw: {(seen.Count > 0 ? string.Join("+", seen) : "no event")})");
         }
-        Console.WriteLine("NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader");
+        Console.WriteLine("NOT TESTED SmartScreen blocking, display scaling, and a person listening to a screen reader");
 
         window.Select(0);
         var processes = window.Engine!.GetProcessInfos();
