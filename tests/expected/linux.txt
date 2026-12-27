@@ -1,3 +1,18 @@
+assistant::a_damaged_or_foreign_file_is_refused
+assistant::a_draft_is_kept_and_edited_by_revision
+assistant::a_held_file_is_waited_for_but_not_for_long
+assistant::a_name_that_is_off_stays_off_in_a_new_profile
+assistant::deleted_text_leaves_the_file
+assistant::draft_bounds_hold
+assistant::history_has_no_content_and_is_pruned
+assistant::hostile_text_changes_nothing
+assistant::limits_last_through_restarts_and_end_with_the_day
+assistant::links_and_open_folders_are_refused
+assistant::names_and_profiles_do_not_see_each_other
+assistant::permissions_are_separate_and_checked_at_each_call
+assistant::sessions_at_the_same_time_lose_nothing
+assistant::tasks_follow_local_time
+assistant::the_switch_acts_on_open_sessions
 doc::src/lib.rs - Agent - compile fail
 isolation::after_isolation_the_worker_cannot_reach_the_database_sidecars_terminal_or_files
 isolation::network_access_is_denied_where_the_kernel_can_enforce_it
@@ -92,3 +107,9 @@ viewer::concurrent_writes_never_break_a_read
 viewer::paging_is_bounded
 viewer::pending_history_activity_and_detail_are_read
 viewer::reading_changes_nothing
+workspace::drafts_outlive_the_program
+workspace::help_is_built_in_and_keeps_the_owner_commands_out
+workspace::it_does_not_start_without_a_workspace_or_a_known_name
+workspace::the_owner_can_stop_an_open_session
+workspace::widening_needs_a_terminal
+workspace::wrong_calls_are_refused_and_leave_no_words

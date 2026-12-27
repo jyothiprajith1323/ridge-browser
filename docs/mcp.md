@@ -26,7 +26,7 @@ The queue accepts 32 pending single-line drafts, each up to 4,096 UTF-8 bytes. I
 
 The test suite launches the actual binary and covers lifecycle, discovery, calls, denied arguments, session reset, malformed JSON and oversized input. The Python SDK check is separate from integration with an installed coding assistant. To reproduce after a release build, install mcp==1.29.0 in a development virtual environment and run python scripts/check_mcp.py.
 
-To register the server with an installed assistant, see [Claude Code](claude-code-setup.md) and [Codex](codex-setup.md).
+For drafts that are kept, tasks and limits, see the [assistant workspace](assistant-workspace.md). To register the server with an installed assistant, see [Claude Code](claude-code-setup.md) and [Codex](codex-setup.md).
 
 ## Optional local audit
 

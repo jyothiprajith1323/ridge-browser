@@ -7,7 +7,9 @@
 | An assistant | A profile | No tool takes or returns one. The Rust server does not contain the profile code |
 | An assistant | A signed-in session | Agent sessions are new, empty folders outside the profiles, removed after use |
 | An assistant | Approval | No such tool; the reviewer is not reachable from MCP ([review](review.md)) |
-| An assistant | The network | `ridge mcp` has no network code. The experimental browser loads packaged files only |
+| An assistant | The network | `ridge mcp` has no network code. The experimental browser loads packaged files only. The page tools load one folder the owner chose and refuse every other request |
+| An assistant | Drafts and tasks of another assistant or profile | The name and profile come from the registration, never from a call ([workspace](assistant-workspace.md)) |
+| An assistant | Its own limits and permissions | No tool changes them. The commands that widen access need a terminal |
 | Ridge | Edge or another browser | No code reads one; their folders are refused as roots |
 | A checklist or backup file | A profile | Size cap, strict parsing, refused whole |
 | The registration script | Other settings | One entry through the client's own command, then a comparison |
@@ -16,9 +18,9 @@
 
 - A program running as the same user. It can read every profile, change the registration, replace the copied binary or turn the experimental adapter on.
 - An assistant with a shell. It can start any program, including the developer tool `ridge-profiles` and a browser. MCP limits apply to MCP only; the assistant's own permissions decide the rest.
-- Reading what is stored. Profiles, checklists and backups are not encrypted.
+- Reading what is stored. Profiles, checklists, backups, drafts and tasks are not encrypted.
 - A model choosing a wrong tool.
-- A flaw in Chromium. The headless runner is for packaged pages.
+- A flaw in Chromium. The headless runner is for packaged pages and for local pages of your own.
 
 ## Privacy
 
@@ -38,7 +40,11 @@ On 2026-12-27, in WSL2, with synthetic data. No model was called and no account 
 | `ridge mcp`: four tools, probe, cancellation, concurrent sessions, shutdown | VERIFIED on Linux and Windows | 94 Rust cases on Linux and the Windows list, in CI; Python SDK 1.29.0 and 2.4.0 on Linux |
 | Claude Code 2.1.358 and Codex 0.179.0 connect | VERIFIED on Linux, in throwaway configurations and in the owner's own. Codex also called all four tools | `register.test.ts` with `RIDGE_REAL_CLIENTS=1` |
 | Registration, repeat, update, failure, removal | VERIFIED on Linux | The same, and a stand-in client |
-| Claude Code and Codex on Windows | IMPLEMENTED, never run | |
+| Claude Code 2.1.357 on Windows, the four-tool server | VERIFIED: installed, repeated, checked and removed in throwaway settings, then installed in the owner's own | Run by hand on 2026-12-27 |
+| Codex on Windows | IMPLEMENTED, never run | |
+| Workspace: drafts, tasks, history, switch, limits, permissions | VERIFIED on Linux and Windows | `tests/assistant.rs`, `tests/workspace.rs`, in CI (run 52097926864) |
+| Page tools with hostile pages | VERIFIED on Linux; not offered on Windows | `site.test.ts`, `check_pages.ts`, same run |
+| Setup of the workspace in real assistants | IMPLEMENTED, not run | Stand-in clients only |
 | Headless runner: limits, cancelling, cleanup, pages, screenshot | VERIFIED on Linux | `headless.test.ts`, first part of `check_headless.ts` |
 | Headless runner: no listening port, every renderer sandboxed, killed owner, with a real Chromium | VERIFIED on Linux | `check_headless.ts`, in CI (run 52088448887) |
 | Experimental adapter | VERIFIED with a pretend browser; off by default | `ridge_browser_mcp.test.ts` |

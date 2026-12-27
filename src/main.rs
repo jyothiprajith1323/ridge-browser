@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod mcp;
+mod owner;
 use ridge_policy::store;
 use ridge_policy::{Broker, Error::*, Resource::*, Role::*};
 fn main() {
@@ -37,7 +38,7 @@ fn main() {
                     eprintln!("Audit database unavailable");
                     std::process::exit(1)
                 });
-            let result = mcp::serve(Some(&mut audit));
+            let result = mcp::serve(Some(&mut audit), None);
             let event = if result.is_ok() {
                 store::Event::Closed
             } else {
@@ -49,8 +50,24 @@ fn main() {
             }
             return;
         }
+        [cmd, rest @ ..] if cmd == "assistant" => std::process::exit(owner::main(rest)),
+        [cmd, w, folder, a, name, p, profile]
+            if cmd == "mcp" && w == "--workspace" && a == "--as" && p == "--profile" =>
+        {
+            let session = ridge_policy::assistant::Workspace::open(folder.as_ref())
+                .and_then(|space| space.session(name, profile))
+                .unwrap_or_else(|error| {
+                    eprintln!("{error}");
+                    std::process::exit(1)
+                });
+            if let Err(error) = mcp::serve(None, Some(session)) {
+                eprintln!("I/O failure: {error}");
+                std::process::exit(1)
+            }
+            return;
+        }
         [cmd] if cmd == "mcp" => {
-            if let Err(error) = mcp::serve(None) {
+            if let Err(error) = mcp::serve(None, None) {
                 eprintln!("I/O failure: {error}");
                 std::process::exit(1)
             }
@@ -59,7 +76,7 @@ fn main() {
         [] => {}
         [cmd] if cmd == "demo" => {}
         _ => {
-            eprintln!("usage: ridge demo | mcp [--audit DB] | store DB COMMAND | job DB COMMAND | review DB JOB [--ttl SECONDS]");
+            eprintln!("usage: ridge demo | mcp [--audit DB | --workspace FOLDER --as NAME --profile PROFILE] | assistant COMMAND | store DB COMMAND | job DB COMMAND | review DB JOB [--ttl SECONDS]");
             std::process::exit(2)
         }
     }

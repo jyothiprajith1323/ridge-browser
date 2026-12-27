@@ -1,5 +1,7 @@
 # MCP integration
 
+This page covers the four-tool server and the adapter for packaged pages. For drafts that are kept, tasks and checks of your own pages, see the [assistant workspace](assistant-workspace.md).
+
 | | `ridge mcp` | Experimental browser adapter |
 |---|---|---|
 | Program | The Rust binary | `integrations/experimental/ridge_browser_mcp.ts` |

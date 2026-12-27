@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { sorted } from "./register.ts";
@@ -14,10 +14,12 @@ const posix = { skip: process.platform === "win32" }; // the stand-ins are scrip
 const real = { skip: process.env.RIDGE_REAL_CLIENTS !== "1" };
 
 const SERVER = `#!${process.execPath}
-const tools = (process.env.FAKE_TOOLS ?? "draft.cancel,draft.create,draft.list,guide.read").split(",");
+if (process.argv[2] === "assistant") process.exit(process.env.FAKE_NO_SPACE ? 1 : 0);
+const space = process.argv.includes("--workspace");
+const tools = space ? ["help.list", "help.read", ...process.env.FAKE_EXTRA ? ["shell.run"] : []] : (process.env.FAKE_TOOLS ?? "draft.cancel,draft.create,draft.list,guide.read").split(",");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
-  if (m.id === 1) console.log(JSON.stringify({ id: 1, result: { serverInfo: { name: "ridge-fixture" } } }));
+  if (m.id === 1) console.log(JSON.stringify({ id: 1, result: { serverInfo: { name: space ? "ridge-workspace" : "ridge-fixture" } } }));
   if (m.id === 2) console.log(JSON.stringify({ id: 2, result: { tools: tools.map((name) => ({ name })) } }));
 });
 `;
@@ -113,6 +115,80 @@ test("an update does not drop settings added by hand", posix, (t) => {
   assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), mine);
 });
 
+test("the first version's entry becomes a workspace entry, and a failure puts the old one back", posix, (t) => {
+  const { base, call, server, config } = setup(t);
+  writeFileSync(config, seed);
+  call(["install", "claude", "--binary", server]);
+  const old = readFileSync(config, "utf8");
+  const install = ["install", "claude", "--binary", server, "--profile", "company"];
+  for (const env of [{ FAKE_BREAK: join(base, "broken") }, { FAKE_NO_SPACE: "1" }, { FAKE_EXTRA: "1" }]) {
+    assert.equal(call(install, env as Record<string, string>).status, 1);
+    assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), JSON.parse(old));
+  }
+  assert.match(call(install).stdout, /^Registered\./);
+  const { ridge } = JSON.parse(readFileSync(config, "utf8")).mcpServers;
+  assert.deepEqual(ridge.args, ["mcp", "--workspace", join(base, "home", "assistant"), "--as", "claude-code", "--profile", "company"]);
+  assert.match(call(install).stdout, /Already registered/);
+  assert.match(call(["status", "claude"]).stdout, /for the profile company/);
+  // An update without a profile keeps it, and an entry of an earlier version is not taken for one made by hand.
+  const older = JSON.parse(readFileSync(config, "utf8"));
+  older.mcpServers.ridge.timeout = 10_000;
+  writeFileSync(config, JSON.stringify(older));
+  writeFileSync(server, SERVER + "// a newer build\n");
+  assert.match(call(["install", "claude", "--binary", server]).stdout, /^Registered\./);
+  const updated = JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge;
+  assert.deepEqual(updated.args, ridge.args);
+  assert.ok(updated.command !== ridge.command && updated.timeout > 30_000);
+  assert.match(call(["verify", "claude"]).stdout, /connected/);
+  assert.match(call(["install", "claude", "--binary", server, "--profile", "other"]).stderr, /must be one of/);
+  // Something close to our entry is not ours.
+  const c = JSON.parse(readFileSync(config, "utf8"));
+  c.mcpServers.ridge.args[4] = "somebody";
+  writeFileSync(config, JSON.stringify(c));
+  assert.match(call(["uninstall", "claude"]).stderr, /not added by this script/);
+});
+
+const setupProgram = join(import.meta.dirname, "../setup/setup.ts");
+test("setup registers what it finds, repeats without a change, and removes only its own", posix, (t) => {
+  const { base, server, config } = setup(t);
+  // Only the stand-in is on the path, so an installed Codex is not found.
+  const run = (...args: string[]) => spawnSync(process.execPath, [setupProgram, ...args], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex") } });
+  writeFileSync(config, seed);
+  assert.match(run("--check").stdout, /Not registered/);
+  assert.equal(readFileSync(config, "utf8"), seed);
+  const first = run("--binary", server);
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  assert.match(first.stdout, /claude: Registered\.[\s\S]*connected[\s\S]*assistant status/);
+  assert.ok(existsSync(join(base, "home", "bin", "ridge")));
+  const once = readFileSync(config, "utf8");
+  assert.match(run("--binary", server).stdout, /Already registered/);
+  assert.equal(readFileSync(config, "utf8"), once);
+  const profile = () => JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge.args.at(-1);
+  assert.equal(profile(), "personal");
+  assert.equal(run("--binary", server, "--profile", "company").status, 0);
+  assert.equal(run("--binary", server).status, 0);
+  assert.equal(profile(), "company", "running it again does not move it");
+  mkdirSync(join(base, "site"));
+  if (process.platform === "linux") {
+    const pages = run("--binary", server, "--pages", join(base, "site"));
+    assert.equal(pages.status, 0, pages.stdout + pages.stderr);
+    const entry = JSON.parse(readFileSync(config, "utf8")).mcpServers["ridge-pages"];
+    assert.ok(existsSync(entry.args[0]) && entry.args.includes(join(base, "site")));
+    assert.match(run("--check").stdout, /Page checks: Registered/);
+    assert.equal(run("--binary", server, "--pages", base + "/none").status, 1);
+  }
+  assert.equal(run("--remove").status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), JSON.parse(seed));
+  assert.equal(run("--nonsense").status, 2);
+  const packed = join(base, "packed");
+  assert.equal(run("--pack", packed, "--binary", server).status, 0);
+  assert.ok(existsSync(join(packed, "setup.cmd")) && existsSync(join(packed, "ridge")));
+  const out = spawnSync(process.execPath, [join(packed, "integrations/setup/setup.ts")], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home2"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex") } });
+  assert.equal(out.status, 0, out.stdout + out.stderr);
+});
+
 test("key order is not a change, and a value or list order is", () => {
   const text = (v: unknown) => JSON.stringify(sorted(v));
   assert.equal(text({ a: { x: "1", y: "2" }, b: [1, 2] }), text({ b: [1, 2], a: { y: "2", x: "1" } }));
@@ -133,8 +209,8 @@ test("another program, another entry and an unreadable file are refused", posix,
   const { base, call, server, config } = setup(t);
   const refused = (args: string[], env = {}) => { const out = call(args, env); assert.equal(out.status, 1, out.stdout); return out.stderr; };
   const install = ["install", "claude", "--binary", server];
-  assert.match(refused(install, { FAKE_TOOLS: "draft.cancel,draft.create,draft.list,guide.read,shell.run" }), /not Ridge's restricted/);
-  assert.match(refused(install, { FAKE_TOOLS: "guide.read" }), /not Ridge's restricted/);
+  assert.match(refused(install, { FAKE_TOOLS: "draft.cancel,draft.create,draft.list,guide.read,shell.run" }), /not one of Ridge's restricted/);
+  assert.match(refused(install, { FAKE_TOOLS: "guide.read" }), /not one of Ridge's restricted/);
   refused(["install", "claude", "--binary", "relative"]);
   refused(["install", "claude", "--binary", join(base, "absent")]);
   assert.ok(!existsSync(config));
@@ -192,6 +268,17 @@ for (const name of ["claude", "codex"] as const) {
     assert.match(call(["install", name, "--binary", build(2)]).stderr, /added by hand/);
     assert.equal(readFileSync(file, "utf8"), before);
   });
+  test(`the installed ${name} connects to the workspace, and the real one is not touched`, real, (t) => {
+    const { base, call, server } = setup(t, process.env.RIDGE_BINARY);
+    const mine = join(homedir(), ".local/share/ridge/assistant/assistant.db");
+    const state = () => (existsSync(mine) ? readFileSync(mine).toString("base64") : "none");
+    const before = state();
+    assert.match(call(["install", name, "--binary", server, "--profile", "development"]).stdout, /^Registered\./);
+    assert.match(call(["verify", name]).stdout, name === "claude" ? /connected|answers/ : /lists 9 tools/);
+    assert.ok(existsSync(join(base, "home", "assistant", "assistant.db")));
+    assert.equal(state(), before);
+    assert.match(call(["uninstall", name]).stdout, /^Removed/);
+  });
   test(`the installed ${name} accepts, connects and lets go`, real, (t) => {
     const { base, call, server, config } = setup(t, process.env.RIDGE_BINARY);
     const toml = join(base, "codex", "config.toml");
@@ -200,7 +287,7 @@ for (const name of ["claude", "codex"] as const) {
     const step = (args: string[], expected: RegExp) => { const out = call(args); assert.match(out.stdout, expected, out.stderr); assert.ok(!out.stdout.includes("canary")); t.diagnostic(out.stdout.split("\n")[0]); };
     step(["install", name, "--binary", server], /^Registered\./);
     step(["install", name, "--binary", server], /Already registered/);
-    step(["verify", name], name === "claude" ? /connected|answers/ : /four tools/);
+    step(["verify", name], name === "claude" ? /connected|answers/ : /lists 4 tools/);
     step(["uninstall", name], /^Removed/);
     if (name === "claude") {
       const now = JSON.parse(readFileSync(config, "utf8"));

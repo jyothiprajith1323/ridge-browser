@@ -1,4 +1,7 @@
-//! Bounded, local, fixture-only MCP stdio adapter. A process owns one session.
+//! Bounded, local MCP stdio adapter. A process owns one session. Without a workspace it serves the
+//! four fixture tools and keeps nothing.
+pub mod space;
+use ridge_policy::assistant::Session;
 use ridge_policy::store::{Audit, Event};
 use ridge_policy::{Agent, Broker, Handle, Resource, Role};
 use serde_json::{json, Value};
@@ -27,6 +30,7 @@ struct Server {
     drafts: BTreeMap<String, Handle>,
     next: u64,
     event: Option<Event>,
+    space: Option<Session>,
 }
 fn failure(code: i32, message: &str) -> Value {
     json!({"code":code,"message":message})
@@ -49,7 +53,7 @@ fn tools() -> Value {
     ]})
 }
 impl Server {
-    fn new() -> Self {
+    fn new(space: Option<Session>) -> Self {
         let (broker, _) = Broker::new();
         Self {
             phase: Phase::New,
@@ -57,6 +61,7 @@ impl Server {
             drafts: BTreeMap::new(),
             next: 0,
             event: None,
+            space,
         }
     }
     fn call(&mut self, p: &Value) -> Result<Value, Value> {
@@ -120,14 +125,21 @@ impl Server {
                     return Err(invalid());
                 }
                 self.phase = Phase::Negotiated;
+                let (name, instructions) = match self.space {
+                    None => ("ridge-fixture", INSTRUCTIONS),
+                    Some(_) => ("ridge-workspace", space::INSTRUCTIONS),
+                };
                 Ok(
-                    json!({"protocolVersion":VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":"ridge-fixture","version":env!("CARGO_PKG_VERSION")},"instructions":INSTRUCTIONS}),
+                    json!({"protocolVersion":VERSION,"capabilities":{"tools":{}},"serverInfo":{"name":name,"version":env!("CARGO_PKG_VERSION")},"instructions":instructions}),
                 )
             }
             "ping" => Ok(json!({})),
             _ if self.phase != Phase::Ready => Err(failure(-32002, "Not initialized")),
-            "tools/list" => Ok(tools()),
-            "tools/call" => self.call(p),
+            "tools/list" => Ok(self.space.as_ref().map_or_else(tools, space::tools)),
+            "tools/call" => match &mut self.space {
+                None => self.call(p),
+                Some(session) => space::call(session, p),
+            },
             _ => Err(failure(-32601, "Method not found")),
         }
     }
@@ -159,8 +171,8 @@ impl Server {
         Some(response)
     }
 }
-pub fn serve(mut audit: Option<&mut Audit>) -> io::Result<()> {
-    let mut server = Server::new();
+pub fn serve(mut audit: Option<&mut Audit>, space: Option<Session>) -> io::Result<()> {
+    let mut server = Server::new(space);
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
     let mut frame = Vec::new();
