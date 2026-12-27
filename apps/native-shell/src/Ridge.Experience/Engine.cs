@@ -20,6 +20,10 @@ public sealed record ProfileContext(string Id, string Name, bool Temporary);
 public enum Ability
 {
     None = 0, Navigate = 1, History = 2, Reload = 4, Mute = 8, Suspend = 16, Downloads = 32, Permissions = 64,
+    /// <summary>Two views on screen at once, each with its own checks and its own origin.</summary>
+    Split = 128,
+    /// <summary>It can tell a Shift+click on a link from every other way a page asks for a window.</summary>
+    Peek = 256,
 }
 
 /// <summary>The one interface between the chrome and a browser engine. Events arrive on the interface thread.</summary>
@@ -35,6 +39,15 @@ public interface IEngine
     /// while a page is loading or refused. The engine keeps a view hidden unless its own checks also agree.
     /// </summary>
     void Show(Guid? tab);
+
+    /// <summary>
+    /// The same for a split view: the only tabs whose views may be visible. Either can be null while its page is
+    /// not ready. Called with a second tab only when <see cref="Ability.Split"/> or <see cref="Ability.Peek"/> is reported.
+    /// </summary>
+    void Show(Guid? first, Guid? second) => Show(first);
+
+    /// <summary>How long a tab is off screen before it is put to sleep, or null when that never happens by itself.</summary>
+    TimeSpan? SleepsAfter => null;
 
     /// <summary>Null when the address may be opened, otherwise the sentence shown instead. Must not use the network.</summary>
     string? Refusal(string address);
@@ -53,6 +66,13 @@ public interface IEngine
     event Action<Guid, EngineReport>? Reported;
     /// <summary>A page asked for something and was refused, and stays open. The host's words, never the page's.</summary>
     event Action<Guid, string>? Refused;
+    /// <summary>The person put the focus in this tab's view.</summary>
+    event Action<Guid>? Focused { add { } remove { } }
+    /// <summary>
+    /// The person Shift+clicked a link: the tab it is in, and its address. Raised only for a real click and an
+    /// address <see cref="Refusal"/> allows. Every other request for a window stays refused.
+    /// </summary>
+    event Action<Guid, string>? PeekWanted { add { } remove { } }
 }
 
 /// <summary>No engine at all: every address is refused and every engine control is disabled.</summary>
