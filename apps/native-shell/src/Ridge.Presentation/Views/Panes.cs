@@ -233,6 +233,8 @@ internal sealed class PaneState : Border
         SetResourceReference(BackgroundProperty, "Bg");
         Visibility = Visibility.Collapsed;
         title.SetResourceReference(StyleProperty, "Title");
+        title.Focusable = true;
+        title.SetResourceReference(FocusVisualStyleProperty, "FocusRing");
         text.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         site.SetResourceReference(TextBlock.FontFamilyProperty, "Mono");
         site.SetResourceReference(TextBlock.FontSizeProperty, "Size.Small");
@@ -267,7 +269,8 @@ internal sealed class PaneState : Border
 
     private void OnTab(object? sender, PropertyChangedEventArgs e) => Draw();
 
-    public bool FocusFirst() => IsVisible && (retry.IsVisible ? retry.Focus() : close.Focus());
+    /// <summary>Never the close button: a second Enter, or a space meant for the page, would close the tab.</summary>
+    public bool FocusFirst() => IsVisible && (retry.IsVisible ? retry.Focus() : title.Focus());
 
     private void Draw()
     {

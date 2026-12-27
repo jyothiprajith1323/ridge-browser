@@ -47,7 +47,7 @@ public static class SettingsSchema
     public static readonly IReadOnlyList<Setting> All =
     [
         Info("appearance.theme", "appearance", "Theme", "Ridge is dark. When Windows uses a contrast theme, Ridge uses its colours instead.", "Dark", "light colour color"),
-        Choice("appearance.density", "appearance", "Density", "Space around tabs and list rows.", "comfortable", "compact spacing", ("comfortable", "Comfortable"), ("compact", "Compact")),
+        Choice("appearance.density", "appearance", "Density", "Space around list rows and the tabs beside the page. Tabs above the page keep their height.", "comfortable", "compact spacing", ("comfortable", "Comfortable"), ("compact", "Compact")),
         Choice("appearance.background", "appearance", "Home background", "What is behind the new tab page.", "ridge", "wallpaper image picture", ("ridge", "Ridge lines"), ("dots", "Dot field"), ("none", "None"), ("image", "Picture")),
         Toggle("appearance.clock", "appearance", "Clock on home", "The time in dot-matrix figures.", true, "time"),
         Toggle("appearance.date", "appearance", "Date on home", "The day and date under the clock.", true, "calendar"),

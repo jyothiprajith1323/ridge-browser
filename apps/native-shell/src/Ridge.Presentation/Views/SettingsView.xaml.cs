@@ -69,7 +69,12 @@ public partial class SettingsView : UserControl
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ShellModel.Section) or nameof(ShellModel.SettingsQuery)) Fill();
+        if (e.PropertyName == nameof(ShellModel.SettingsQuery) && shell!.SettingsQuery.Length > 0) Tell(Query, Heading.Text);
     }
+
+    /// <summary>Say how much a search found. Only the newest answer is spoken.</summary>
+    internal static void Tell(UIElement field, string text) => System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(field)?.RaiseNotificationEvent(
+        AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, text, "ridge.found");
 
     /// <summary>When narrow the section button already names the section, so the heading is only for search results.</summary>
     private void PlaceHeading()

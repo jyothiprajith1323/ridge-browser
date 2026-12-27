@@ -55,6 +55,10 @@ internal static class Cases
         "profile names are checked",
         "a profile form waits for its answer",
         "what failed is not said as done",
+        "a tab says its group and its pair",
+        "closing the others is announced",
+        "a group name that cannot be used is explained",
+        "zoom waits for the engine",
 
         "the palette ranks titles", "the palette has a limit", "the palette shows refused addresses", "a refused row gives its reason once",
         "the palette follows the history setting", "the palette opens with the given text", "an empty palette offers what can be done",
@@ -131,7 +135,7 @@ internal static class Cases
         Same(session.Current, session.Workspaces.Single(w => w.Current));
     }
 
-    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Two(), .. People(), .. Search(), .. Files()];
+    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Two(), .. People(), .. Reviewed(), .. Search(), .. Files()];
 
     private static IEnumerable<(string Name, Action Body)> Text()
     {
@@ -525,7 +529,8 @@ internal static class Cases
                 True(Of(keeps, key).Standing == Standing.Works && Of(forgets, key).Standing != Standing.Works, key);
             foreach (var key in new[] { "privacy.disk", "privacy.plain" }) True(Of(forgets, key).Target == "None" && Of(keeps, key).Target != "None", key);
             True(!forgets.SettingList.Any(s => s.Description.Contains("is saved") || s.Description.Contains("are stored")), "nothing is said to be kept");
-            True(!SettingsSchema.Search("unencrypted", forgets.SettingList).Any() && SettingsSchema.Search("unencrypted", keeps.SettingList).Any());
+            // The drafts of an assistant are another program's file, so that text stays.
+            True(SettingsSchema.Search("unencrypted", forgets.SettingList).All(s => s.Key == "ai.drafts") && SettingsSchema.Search("unencrypted", keeps.SettingList).Any(s => s.Key == "privacy.plain"));
 
             Same(Standing.NotBuilt, Of(keeps, "tabs.sleep").Standing);
             engine.SleepsAfter = TimeSpan.FromMinutes(15);
@@ -878,6 +883,57 @@ internal static class Cases
             True(shell.Status == "No." && shell.Alert);
             shell.Do(Task.FromResult<string?>(null), "Done.").Wait();
             True(shell.Status == "Done." && !shell.Alert);
+        });
+    }
+
+    private static IEnumerable<(string Name, Action Body)> Reviewed()
+    {
+        yield return ("a tab says its group and its pair", () =>
+        {
+            var (shell, _, one, two) = Pair();
+            var group = shell.Session.Group(one, "Review")!;
+            True(one.Spoken.Contains("in Review") && !two.Spoken.Contains("in Review"), one.Spoken);
+            shell.Rename(group, "Later");
+            True(one.Spoken.Contains("in Later"), one.Spoken);
+            shell.Session.Ungroup(one);
+            True(!one.Spoken.Contains("in Later"), one.Spoken);
+            shell.Session.Select(one);
+            shell.Beside(two);
+            True(one.Paired && two.Paired && two.Spoken.Contains("one of two pages shown"), two.Spoken);
+            shell.Run("split.swap");
+            True(one.Paired && two.Paired);
+            shell.Run("split.end");
+            True(!one.Paired && !two.Paired);
+        });
+
+        yield return ("closing the others is announced", () =>
+        {
+            var (shell, _) = Shell();
+            while (shell.Session.Current.Tabs.Count < 4) shell.Session.NewTab("https://more.example/");
+            List<string> said = [];
+            shell.Announced += said.Add;
+            shell.CloseOthers(shell.Tab);
+            True(shell.Session.Current.Tabs.Count(t => !t.Pinned) == 1 && said[^1].StartsWith("Closed "), string.Join("|", said));
+        });
+
+        yield return ("a group name that cannot be used is explained", () =>
+        {
+            var (shell, _) = Shell();
+            var group = shell.Session.Group(shell.Tab, "Play")!;
+            shell.Rename(group, "  ");
+            True(group.Name == "Play" && shell.Status.Contains("still Play"), shell.Status);
+        });
+
+        yield return ("zoom waits for the engine", () =>
+        {
+            var (shell, engine) = Shell();
+            foreach (var id in new[] { "page.larger", "page.smaller", "page.normal", "page.find" }) True(shell.WhyNot(id) is not null, id);
+            Same("page.normal", new KeyChoices().Find("Ctrl+D0"));
+            engine.Abilities |= Ability.Zoom;
+            var page = shell.Session.NewTab("https://size.example/")!;
+            engine.Ready(page);
+            True(shell.Run("page.larger") && shell.Run("page.normal"));
+            Same("zoom 1,zoom 0", string.Join(",", engine.Calls.Where(c => c.StartsWith("zoom"))));
         });
     }
 

@@ -51,8 +51,12 @@ public sealed class PageStage : Panel
     public bool FocusPage(Guid? tab = null) =>
         (tab ?? first) is { } id && (id == first || id == second) && views.TryGetValue(id, out var view) && view.IsVisible && view.Focus();
 
-    /// <summary>Whether the focus is in this tab's view.</summary>
-    internal bool Holds(Guid tab) => views.TryGetValue(tab, out var view) && view.IsKeyboardFocusWithin;
+    /// <summary>
+    /// Whether the focus is in this tab's view. A web view is a window of its own, so WPF can say that nothing has
+    /// the focus while a person types in it. The view is asked too.
+    /// </summary>
+    internal bool Holds(Guid tab) => views.TryGetValue(tab, out var view)
+        && (view.IsKeyboardFocusWithin || (view is System.Windows.Interop.IKeyboardInputSink sink && sink.HasFocusWithin()));
 
     private bool Is(UIElement view, Guid? tab) => tab is { } id && views.TryGetValue(id, out var open) && ReferenceEquals(open, view);
 

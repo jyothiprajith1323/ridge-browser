@@ -124,7 +124,7 @@ public sealed partial class ShellModel : Observable
             ["tab.sleep"] = () => Sleep(Tab),
             ["tab.up"] = () => Step(-1),
             ["tab.down"] = () => Step(1),
-            ["tab.others"] = () => Session.CloseOthers(Tab),
+            ["tab.others"] = () => CloseOthers(Tab),
             ["tab.tidy"] = Tidy,
             ["workspace.undo"] = () => { var (done, words) = undo!(); if (done) undo = null; Say(words); },
             ["view.tabs"] = () => { Settings["tabs.layout"] = Across ? "vertical" : "horizontal"; Session.Touch(); Say(Across ? "Tabs are above the page." : "Tabs are beside the page."); },
@@ -132,6 +132,9 @@ public sealed partial class ShellModel : Observable
             ["go.forward"] = () => Engine.Forward(Tab.Id),
             ["go.reload"] = () => Reload(Tab),
             ["go.stop"] = () => Engine.Stop(Tab.Id),
+            ["page.larger"] = () => Engine.Zoom(Tab.Id, 1),
+            ["page.smaller"] = () => Engine.Zoom(Tab.Id, -1),
+            ["page.normal"] = () => Engine.Zoom(Tab.Id, 0),
             ["go.address"] = () => { Overlay = Overlay.None; AddressWanted?.Invoke(); },
             ["go.home"] = () => { if (Tab.IsHome) Page(); else NewTab(); },
             ["workspace.new"] = () => Edit(null),
@@ -179,7 +182,7 @@ public sealed partial class ShellModel : Observable
     private static readonly HashSet<string> OnTab =
     [
         "tab.duplicate", "tab.pin", "tab.mute", "tab.sleep", "tab.up", "tab.down", "tab.others", "tab.group", "tab.ungroup",
-        "go.back", "go.forward", "go.reload", "go.stop", "split.open", "split.other", "split.swap", "split.end", "peek.keep", "peek.end", "save.bookmark", "save.reading", "save.shortcut",
+        "go.back", "go.forward", "go.reload", "go.stop", "page.larger", "page.smaller", "page.normal", "split.open", "split.other", "split.swap", "split.end", "peek.keep", "peek.end", "save.bookmark", "save.reading", "save.shortcut",
     ];
 
     public bool Handles(string id) => handlers.ContainsKey(id);
@@ -199,7 +202,7 @@ public sealed partial class ShellModel : Observable
             "go.back" when !Tab.CanGoBack => "Nothing to go back to",
             "go.forward" when !Tab.CanGoForward => "Nothing to go forward to",
             "go.stop" when !Tab.Loading => "Nothing is loading",
-            "go.reload" or "tab.mute" or "tab.sleep" or "tab.duplicate" or "save.bookmark" or "save.reading" or "save.shortcut"
+            "page.larger" or "page.smaller" or "page.normal" or "go.reload" or "tab.mute" or "tab.sleep" or "tab.duplicate" or "save.bookmark" or "save.reading" or "save.shortcut"
                 when Tab.IsHome => "Open a page first",
             "tab.sleep" when Tab.Suspended => "Already asleep",
             "tab.ungroup" when !Tab.Grouped => "This tab is not in a group",
@@ -361,9 +364,23 @@ public sealed partial class ShellModel : Observable
         Announced?.Invoke($"Closed {tab.Title}. {Tab.Title} is open.");
     }
 
+    public void CloseOthers(Tab keep)
+    {
+        if (Asking) return;
+        var before = Session.Home(keep)?.Tabs.Count ?? 0;
+        Session.CloseOthers(keep);
+        Announced?.Invoke($"Closed {before - (Session.Home(keep)?.Tabs.Count ?? 0)} tabs. {Tab.Title} is open.");
+    }
+
+    /// <summary>Give a group another name, or say why not.</summary>
+    public void Rename(TabGroup group, string name)
+    {
+        if (!Session.Rename(group, name)) Say($"A group needs a name that no other group here has. It is still {group.Name}.");
+    }
+
     private void Step(int by)
     {
-        if (Session.Step(Tab, by)) Announced?.Invoke($"Moved {(by < 0 ? "earlier" : "later")}");
+        if (Session.Step(Tab, by)) Announced?.Invoke($"Moved to {Session.Current.Tabs.IndexOf(Tab) + 1} of {Session.Current.Tabs.Count}");
         else Say(by < 0 ? "It is already first in its section." : "It is already last in its section.");
     }
 

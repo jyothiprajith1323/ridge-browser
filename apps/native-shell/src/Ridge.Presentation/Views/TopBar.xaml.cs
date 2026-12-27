@@ -71,7 +71,7 @@ public partial class TopBar : UserControl
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ShellModel.Tab)) Watch();
-        else if (e.PropertyName == nameof(ShellModel.Surface)) Draw();
+        else if (e.PropertyName == nameof(ShellModel.Surface)) { Draw(); MarkLists(); }
     }
 
     private void Watch()
@@ -210,6 +210,8 @@ public partial class TopBar : UserControl
         content.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
     }
 
+    internal bool PanelOpen => Panel.IsOpen;
+
     /// <summary>False when no panel was open.</summary>
     internal bool ClosePanel()
     {
@@ -228,6 +230,8 @@ public partial class TopBar : UserControl
     private void OnPermissions(object sender, RoutedEventArgs e) => Open(new SitePanel(shell!, () => Panel.IsOpen = false), PermissionsButton);
     private void OnSave(object sender, RoutedEventArgs e) => Menus.Open(Menus.ForSaving(shell!), SaveButton);
     private static readonly (string, string)[] Lists = [("view.closed", "closed"), ("view.bookmarks", "bookmark"), ("view.reading", "reading"), ("view.history", "history")];
+    /// <summary>With tabs above the page this one button stands for every list.</summary>
+    private void MarkLists() => Act.SetOn(ListsButton, shell!.Surface is Surface.Closed or Surface.Bookmarks or Surface.Reading or Surface.History);
     private void OnLists(object sender, RoutedEventArgs e) => Menus.Open(Menus.Of(shell!, Lists), ListsButton);
 
     private void OnMore(object sender, RoutedEventArgs e)
@@ -307,6 +311,8 @@ internal sealed class SitePanel : Border
         rows.Children.Add(Small("Ridge refuses these for every site. They cannot be changed yet.", 10));
         var more = new Button { Content = "Security settings", HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 12, 0, 0) };
         more.SetResourceReference(StyleProperty, "Secondary");
+        // The only thing here that takes the focus, so it also says what the panel shows.
+        AutomationProperties.SetHelpText(more, string.Join(" ", rows.Children.OfType<TextBlock>().Select(t => t.Text)) + $" Refused: {string.Join(", ", Kinds.Select(k => k.Name))}.");
         more.Click += (_, _) => { close(); shell.ShowSettings("security"); };
         rows.Children.Add(more);
     }

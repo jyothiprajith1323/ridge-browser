@@ -57,6 +57,7 @@ public partial class Overlays : UserControl
             case Overlay.WorkspaceEditor:
                 var w = shell.Editing;
                 AutomationProperties.SetName(WorkspaceName, "Workspace name");
+                AutomationProperties.SetName(Editor, w is null ? "New workspace" : "Edit workspace");
                 EditorTitle.Text = w is null ? "New workspace" : "Edit workspace";
                 AutomationProperties.SetHelpText(WorkspaceName, EditorTitle.Text);
                 Save.Content = w is null ? "Create" : "Save";
@@ -67,6 +68,7 @@ public partial class Overlays : UserControl
                 break;
             case Overlay.ProfileName:
                 AutomationProperties.SetName(WorkspaceName, "Profile name");
+                AutomationProperties.SetName(Editor, shell.Renaming is null ? "New profile" : "Rename profile");
                 EditorTitle.Text = shell.Renaming is null ? "New profile" : "Rename profile";
                 AutomationProperties.SetHelpText(WorkspaceName, EditorTitle.Text);
                 Save.Content = shell.Renaming is null ? "Create" : "Save";
@@ -161,7 +163,15 @@ public partial class Overlays : UserControl
 
     // Editor
 
-    private void OnName(object sender, TextChangedEventArgs e) => Problem.Text = "";
+    private void OnName(object sender, TextChangedEventArgs e) => Explain("");
+
+    /// <summary>The field says what is wrong with it, also when the focus comes back to it.</summary>
+    private void Explain(string problem)
+    {
+        Problem.Text = problem;
+        AutomationProperties.SetHelpText(WorkspaceName, problem.Length > 0 ? problem : EditorTitle.Text);
+    }
+
     private void OnLook(object sender, SelectionChangedEventArgs e)
     {
         // The pictures are shown in the chosen colour, so the two choices are seen together.
@@ -191,7 +201,7 @@ public partial class Overlays : UserControl
         }
         else problem = shell.SaveWorkspace(WorkspaceName.Text, (string)Icons.SelectedItem, (string)Colours.SelectedItem);
         if (problem is null) return;
-        Problem.Text = problem;
+        Explain(problem);
         UIElementAutomationPeer.CreatePeerForElement(Problem)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         WorkspaceName.Focus();
     }

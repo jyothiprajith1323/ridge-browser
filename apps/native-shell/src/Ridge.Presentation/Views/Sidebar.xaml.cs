@@ -45,7 +45,10 @@ public partial class Sidebar : UserControl
         DataContextChanged += (_, e) => Connect(e.NewValue as ShellModel);
         SizeChanged += (_, _) => Shape();
         AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler(OnNear), handledEventsToo: true);
-        foreach (var part in new FrameworkElement[] { Head, WorkspaceButton, NewButton, End, Pins }) part.SizeChanged += (_, _) => Fit();
+        foreach (var part in new FrameworkElement[] { Head, WorkspaceButton, NewButton, End, Pins, FindButton }) part.SizeChanged += (_, _) => Fit();
+        // A part that goes away does not report a new size.
+        Pins.IsVisibleChanged += (_, _) => Fit();
+        foreach (var list in new[] { Pins, Rows }) list.PreviewGotKeyboardFocus += OnEnter;
         Shape();
     }
 
@@ -73,7 +76,10 @@ public partial class Sidebar : UserControl
     private void OnSession(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(Session.Current)) Fill();
-        if (e.PropertyName == nameof(Session.Active)) Reveal();
+        if (e.PropertyName != nameof(Session.Active)) return;
+        // The open tab is wider than the others.
+        FindIn<Strip>(Rows)?.InvalidateMeasure();
+        Reveal();
     }
 
     /// <summary>Bring the lists up to date without rebuilding rows, so focus and hover survive.</summary>
@@ -90,6 +96,42 @@ public partial class Sidebar : UserControl
         }
         wanted.AddRange(w.Tabs.Where(t => !t.Pinned && !t.Grouped));
         Sync(rows, wanted);
+        // Moved, pinned or grouped: it can be out of view now. The engine's reports come here too and move nothing.
+        var now = (w.Active, pins.IndexOf(w.Active), rows.IndexOf(w.Active));
+        if (now == placed) return;
+        placed = now;
+        Reveal();
+    }
+
+    private (Tab, int, int) placed;
+
+    /// <summary>Tab comes in at the open tab, not at the first row or the one that had the focus last.</summary>
+    private void OnEnter(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (!Keyboard.IsKeyDown(Key.Tab) || Keyboard.Modifiers.HasFlag(ModifierKeys.Control) || e.NewFocus is not DependencyObject to) return;
+        var list = (ItemsControl)sender;
+        if ((e.OldFocus is Visual from && list.IsAncestorOf(from)) || shell is null || ButtonFor(shell.Tab) is not { IsVisible: true } open || open == to || !list.IsAncestorOf(open)) return;
+        e.Handled = true;
+        open.Focus();
+    }
+
+    private void OnScrolled(object sender, ScrollChangedEventArgs e) => MarkEnds();
+
+    /// <summary>A line at the end of the row where more tabs are out of view.</summary>
+    private void MarkEnds()
+    {
+        Visibility If(bool on) => !Across ? Visibility.Collapsed : on ? Visibility.Visible : Visibility.Hidden;
+        MoreBefore.Visibility = If(Scroll.HorizontalOffset > 1);
+        MoreAfter.Visibility = If(Scroll.HorizontalOffset < Scroll.ScrollableWidth - 1);
+    }
+
+    /// <summary>While a tab is dragged near the end of its list, the list moves on.</summary>
+    private void OnRowOver(object sender, DragEventArgs e)
+    {
+        const double near = 28, by = 12;
+        var at = e.GetPosition(Scroll);
+        if (Across) Scroll.ScrollToHorizontalOffset(Scroll.HorizontalOffset + (at.X < near ? -by : at.X > Scroll.ActualWidth - near ? by : 0));
+        else Scroll.ScrollToVerticalOffset(Scroll.VerticalOffset + (at.Y < near ? -by : at.Y > Scroll.ActualHeight - near ? by : 0));
     }
 
     internal static void Sync<T>(ObservableCollection<T> shown, List<T> wanted) where T : class
@@ -112,15 +154,15 @@ public partial class Sidebar : UserControl
     internal bool Usable
     {
         get => Scroll.IsEnabled;
-        set { foreach (var part in new UIElement[] { Head, WorkspaceButton, Pins, NewButton, Scroll, FootFrame }) part.IsEnabled = value; }
+        set { foreach (var part in new UIElement[] { Head, WorkspaceButton, Pins, NewButton, FindButton, Scroll, FootFrame }) part.IsEnabled = value; }
     }
 
     /// <summary>What the tabs may use of the row: all of it but the other parts, and a piece to drag the window by.</summary>
     private void Fit()
     {
         if (!Across) return;
-        double Taken(FrameworkElement part) => part.Visibility == Visibility.Visible ? part.ActualWidth + part.Margin.Left + part.Margin.Right : 0;
-        var room = Math.Max(92, ActualWidth - Taken(Head) - Taken(WorkspaceButton) - Taken(NewButton) - Taken(End) - (ActualWidth < 420 ? 24 : 48));
+        double Taken(FrameworkElement part) => part.Visibility != Visibility.Collapsed ? part.ActualWidth + part.Margin.Left + part.Margin.Right : 0;
+        var room = Math.Max(92, ActualWidth - Taken(Head) - Taken(WorkspaceButton) - Taken(NewButton) - Taken(FindButton) - Taken(MoreBefore) - Taken(MoreAfter) - Taken(End) - (ActualWidth < 420 ? 24 : 48));
         if (Scroll.MaxWidth != room) Reveal();
         Scroll.MaxWidth = room;
         if (FindIn<Strip>(Rows) is not { } strip) return;
@@ -131,7 +173,8 @@ public partial class Sidebar : UserControl
     private void Shape()
     {
         static Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
-        var small = ActualWidth is > 0 and < 900;
+        // Above the page the tabs need the room more than the names of Ridge and of the workspace do.
+        var small = ActualWidth > 0 && ActualWidth < (Across ? 1100 : 900);
         Panel.Width = Across ? double.NaN : Rail ? 56 : 256;
         Frame.BorderThickness = Across ? new(0, 0, 0, 1) : new(0, 0, 1, 0);
         foreach (var part in new UIElement[] { WorkspaceName, WorkspaceTurn }) part.Visibility = If(Across ? !small : !Rail);
@@ -152,6 +195,13 @@ public partial class Sidebar : UserControl
             Panel.Children.Remove(NewButton);
             Panel.Children.Insert(Across ? Panel.Children.Count : Panel.Children.IndexOf(Scroll), NewButton);
         }
+        // The keyboard and a screen reader go through the parts in the order they are seen: the window's buttons last.
+        Panel.Children.Remove(End);
+        Panel.Children.Insert(Across ? Panel.Children.Count : 0, End);
+        var order = Across ? new UIElement[] { Head, WorkspaceButton, Scroll, NewButton, FindButton, End } : [Head, WorkspaceButton, Pins, NewButton, Scroll, FootFrame, End];
+        for (var i = 0; i < order.Length; i++) KeyboardNavigation.SetTabIndex(order[i], i);
+        FindButton.Visibility = If(Across && ActualWidth is 0 or >= 420 && Across);
+        MarkEnds();
         Panel.LastChildFill = !Across;
         Stack.Orientation = Across ? Orientation.Horizontal : Orientation.Vertical;
         var panel = (ItemsPanelTemplate)Resources[Across ? "Along" : "Down"];
@@ -253,8 +303,19 @@ public partial class Sidebar : UserControl
 
     private void OnTabKey(object sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Delete || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (Keyboard.Modifiers != ModifierKeys.None) return;
+        if (e.Key is Key.Home or Key.End)
+        {
+            var list = Of(sender).Pinned ? Pins : Rows;
+            var tabs = list.Items.OfType<Tab>().ToList();
+            e.Handled = true;
+            ButtonFor(e.Key == Key.Home ? tabs[0] : tabs[^1])?.Focus();
+            return;
+        }
+        if (e.Key != Key.Delete) return;
         e.Handled = true;
+        // Held down, it would close one tab after another.
+        if (e.IsRepeat) return;
         shell!.Close(Of(sender));
         FocusNear();
     }
@@ -312,11 +373,15 @@ public partial class Sidebar : UserControl
     {
         e.Handled = true;
         e.Effects = Carried(e) is null ? DragDropEffects.None : DragDropEffects.Move;
+        if (e.Effects == DragDropEffects.Move) ((Button)sender).SetResourceReference(BorderBrushProperty, "Ink");
     }
+
+    private void OnGroupLeave(object sender, DragEventArgs e) => ((Button)sender).ClearValue(BorderBrushProperty);
 
     private void OnGroupDrop(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        OnGroupLeave(sender, e);
         if (Carried(e) is { } tab) shell!.Session.Group(tab, GroupOf(sender).Name);
     }
 
@@ -375,7 +440,7 @@ public partial class Sidebar : UserControl
         };
         popup.Closed += (_, _) =>
         {
-            if (keep) shell!.Session.Rename(group, box.Text);
+            if (keep) shell!.Rename(group, box.Text);
             FocusNear();
         };
         popup.IsOpen = true;
@@ -398,6 +463,6 @@ public partial class Sidebar : UserControl
         var box = (TextBox)sender;
         if (box.Visibility != Visibility.Visible) return;
         box.Visibility = Visibility.Collapsed;
-        if (box.DataContext is TabGroup group) shell!.Session.Rename(group, box.Text);
+        if (box.DataContext is TabGroup group) shell!.Rename(group, box.Text);
     }
 }

@@ -31,6 +31,10 @@ public static class Commands
         new("go.forward", "Forward", "Navigation", "Alt+Right", Ability.History),
         new("go.reload", "Reload", "Navigation", "Ctrl+R", Ability.Reload),
         new("go.stop", "Stop loading", "Navigation", "", Ability.Reload),
+        new("page.larger", "Make the page larger", "Navigation", "Ctrl+OemPlus", Ability.Zoom),
+        new("page.smaller", "Make the page smaller", "Navigation", "Ctrl+OemMinus", Ability.Zoom),
+        new("page.normal", "Show the page at 100%", "Navigation", "Ctrl+D0", Ability.Zoom),
+        new("page.find", "Find on this page", "Navigation", Missing: "Not built yet"),
         new("go.address", "Edit address", "Navigation", "Ctrl+L"),
         new("go.home", "Show home screen", "Navigation", "Alt+Home"),
 

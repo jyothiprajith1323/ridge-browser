@@ -135,6 +135,14 @@
     <Setter Property="Height" Value="24"/>
     <Setter Property="MinHeight" Value="24"/>
     <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+    <Style.Triggers>
+      <!-- On a tab that is lit itself, a fill alone would not show. -->
+      <Trigger Property="IsMouseOver" Value="True">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource Edge}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+      </Trigger>
+    </Style.Triggers>
   </Style>
   <!-- Window buttons keep Windows' own size and order. -->
   <Style x:Key="Caption" TargetType="ButtonBase" BasedOn="{StaticResource IconButton}">

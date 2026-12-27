@@ -39,6 +39,7 @@ internal sealed class FakeEngine : IEngine
     public void Stop(Guid tab) => Calls.Add("stop");
     public void SetMuted(Guid tab, bool muted) => Calls.Add(muted ? "mute" : "unmute");
     public void Suspend(Guid tab) => Calls.Add("suspend");
+    public void Zoom(Guid tab, int step) => Calls.Add($"zoom {step}");
 
     public event Action<Guid, EngineReport>? Reported;
     public event Action<Guid, string>? Refused;

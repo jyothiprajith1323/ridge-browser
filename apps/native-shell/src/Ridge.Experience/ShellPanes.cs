@@ -56,6 +56,13 @@ public sealed partial class ShellModel
     /// <summary>Tabs that can be opened beside this one.</summary>
     public IReadOnlyList<Tab> Partners => [.. Session.Current.Tabs.Where(t => t != Tab && !t.IsHome)];
 
+    private void Pair(Tab? one, Tab? other)
+    {
+        foreach (var tab in new[] { left, right }) if (tab is not null) tab.Paired = false;
+        (left, right) = (one, other);
+        foreach (var tab in new[] { left, right }) if (tab is not null) tab.Paired = true;
+    }
+
     private bool InPair(Tab tab) => left is not null && (tab == left || tab == right);
     private bool OnScreen(Tab tab) => tab == Tab || tab == Other || tab == peek;
     private Tab? Known(Guid id) => peek?.Id == id ? peek : Session.Find(id);
@@ -81,7 +88,8 @@ public sealed partial class ShellModel
         {
             Page();
             DropPeek();
-            (left, right, share) = (Tab, other, 0.5);
+            Pair(Tab, other);
+            share = 0.5;
             Raise(nameof(Second));
             Wake();
         });
@@ -99,7 +107,7 @@ public sealed partial class ShellModel
     private void Unpair()
     {
         if (left is null) return;
-        left = right = null;
+        Pair(null, null);
         Raise(nameof(Second));
         Shown();
     }
