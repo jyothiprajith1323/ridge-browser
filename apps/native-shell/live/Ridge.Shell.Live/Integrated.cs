@@ -22,6 +22,7 @@ internal sealed partial class Checks
     {
         await Recovery();
         await FocusInPage();
+        await Acceptance();
         await History();
         await Addresses();
         await Overlays();
