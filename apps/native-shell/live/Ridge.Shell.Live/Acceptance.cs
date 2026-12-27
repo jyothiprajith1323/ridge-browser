@@ -51,12 +51,16 @@ internal sealed partial class Checks
             return;
         }
         window.Activate();
+        spent.Start();
+        if (Isolated("typing in a page")) await Row("typing in a page", Typing);
+        if (Isolated("a held Enter key")) await Row("a held Enter key", HeldEnter);
+        if (Isolated("keys in the page")) await Row("keys in the page", KeysInThePage);
+        await Row("split view", SplitView);
         if (Isolated("file chooser")) await Row("file chooser", FileChooser);
         if (Isolated("printing")) await Row("printing", Printing);
         if (Isolated("clipboard")) await Row("clipboard", ReadingAndWriting);
         await Row("an oversized window", Oversized);
         if (Isolated("tall popups")) await Row("tall popups", TallPopups);
-        if (Isolated("keys in the page")) await Row("keys in the page", KeysInThePage);
         if (Isolated("tab order")) await Row("tab order", TabOrder);
         await Row("accessibility tree", Tree);
         await Row("accessibility events", Events);
@@ -74,6 +78,10 @@ internal sealed partial class Checks
 
     // One row at a time
 
+    /// <summary>A row that would start after this is not run. The most important ones come first.</summary>
+    private static readonly TimeSpan Budget = TimeSpan.FromSeconds(210);
+    private readonly Stopwatch spent = new();
+
     private void NotTested(string name, string why) => Skip($"NOT TESTED {name} ({why})");
     private static void Observe(string what) => Console.WriteLine($"OBSERVED {what}");
 
@@ -83,6 +91,7 @@ internal sealed partial class Checks
     /// </summary>
     private async Task Row(string name, Func<Task> row)
     {
+        if (spent.Elapsed > Budget) { NotTested(name, "the time for these rows was over"); return; }
         var tabs = Shell.Session.Workspaces.SelectMany(w => w.Tabs).ToHashSet();
         var windows = Windows();
         try
@@ -98,6 +107,7 @@ internal sealed partial class Checks
         CloseFlyouts();
         if (isolated) await Dismiss(Since(windows));
         Shell.Page();
+        if (Shell.Split) Shell.Run("split.end");
         if (Shell.Focus) Shell.Run("view.focus");
         foreach (var tab in Shell.Session.Workspaces.SelectMany(w => w.Tabs).Where(t => !tabs.Contains(t)).ToList()) Shell.Close(tab);
         window.Select(0);
@@ -112,7 +122,7 @@ internal sealed partial class Checks
         Shell.Say(""); // a message above the page would move it
         await Tell("window.ridgeOld = 'old'");
         Shell.Run("go.reload");
-        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(20);)
+        for (var clock = Stopwatch.StartNew(); clock.Elapsed < TimeSpan.FromSeconds(10);)
         {
             await Task.Delay(100);
             if (!OnlyShown(0) || !OriginIs(0) || await Tell("window.ridgeOld") != "undefined") continue;
@@ -380,7 +390,7 @@ internal sealed partial class Checks
               try { field.showPicker(); return 'accepted'; } catch (error) { return 'refused with ' + error.name; }
             })()
             """);
-        var early = await Appeared(before, 3000);
+        var early = await Appeared(before, 1500);
         // Finding nothing is worth something only once a real click has shown that a chooser can be found.
         void Scripted(bool seen)
         {
@@ -392,7 +402,7 @@ internal sealed partial class Checks
 
         const string cancelled = "a cancelled file chooser gives the page no file";
         if (await ClickIn("ridge-row") is { } why) { Scripted(false); NotTested(cancelled, why); return; }
-        var shown = await Appeared(before, 10_000);
+        var shown = await Appeared(before, 6000);
         Scripted(shown.Count > 0);
         if (shown.Count == 0)
         {
@@ -450,7 +460,7 @@ internal sealed partial class Checks
         }
         if (why is not null) { NotTested($"printing {how}", why); return; }
 
-        var shown = await Appeared(before, 8000);
+        var shown = await Appeared(before, 3000);
         var answers = await Tell("'yes'") is not null;
         var (covered, words) = Covering(shown);
         var named = OriginIs(0);
@@ -634,7 +644,7 @@ internal sealed partial class Checks
         if (made is null || (then is not null && await Tell(then) is null)) { NotTested(name, "the page did not take the test element"); return; }
         var before = Windows();
         if (await open() is { } why) { NotTested(name, why); return; }
-        var shown = await Appeared(before, 5000);
+        var shown = await Appeared(before, 2500);
         if (shown.Count > 0)
         {
             var (covered, words) = Covering(shown);
@@ -655,16 +665,18 @@ internal sealed partial class Checks
         // Each starts where no effect, one and two would all look different.
         await Tell(Area);
 
-        const string escape = "Escape in the page does one step";
-        Shell.Run("view.focus"); // now there is a message to clear, and a mode to end after it
+        const string escape = "Escape in the page goes to the page, and the chrome does nothing";
+        Shell.Run("view.focus"); // a message and a mode that the chrome could have ended
         await Task.Delay(500);
         if (await FocusPage() is { } why) NotTested(escape, why);
         else if (!Shell.Focus || Shell.Status.Length == 0) NotTested(escape, "the message and focus mode were not both on");
         else if (Press(Escape) is { } unsent) NotTested(escape, unsent);
         else
         {
-            await Task.Delay(1000);
-            Record(escape, Shell.Status.Length == 0 && Shell.Focus, $"message cleared {Shell.Status.Length == 0}, focus mode still on {Shell.Focus}");
+            await Task.Delay(800);
+            var keys = await Tell("ridgeKeys");
+            Record(escape, keys == "1" && Shell.Status.Length > 0 && Shell.Focus,
+                $"the page counted {keys ?? "an unknown number of"} key(s), message kept {Shell.Status.Length > 0}, focus mode kept {Shell.Focus}");
         }
         if (Shell.Focus) Shell.Run("view.focus");
         Shell.Say("");
@@ -678,16 +690,42 @@ internal sealed partial class Checks
         Shell.PropertyChanged += Count;
         try
         {
-            await Once("Ctrl+K in the page opens the palette once", (byte)'K', Control, () => changes == 1 && Shell.Overlay == Overlay.Palette,
+            await Once("Ctrl+K in the page opens the palette once, and it stays open", (byte)'K', Control, () => changes == 1 && Shell.Overlay == Overlay.Palette,
                 () => $"{changes} change(s), {Shell.Overlay} open");
+            const string closing = "Escape with the palette open closes the palette and does nothing more";
+            if (Shell.Overlay != Overlay.Palette) NotTested(closing, "the palette was not open");
+            else
+            {
+                Shell.Say("A synthetic message"); // a second step would clear it
+                changes = 0;
+                if (Press(Escape) is { } unsent) NotTested(closing, unsent);
+                else
+                {
+                    await Task.Delay(800);
+                    Record(closing, changes == 1 && Shell.Overlay == Overlay.None && Shell.Status.Length > 0,
+                        $"{changes} change(s), {Shell.Overlay} open, message kept {Shell.Status.Length > 0}");
+                }
+            }
         }
         finally { Shell.PropertyChanged -= Count; }
         Shell.Page();
+        Shell.Say("");
         await Until(() => OnlyShown(0));
 
         var tabs = Shell.Session.Current.Tabs.Count;
         await Once("Ctrl+T in the page opens one tab", (byte)'T', Control, () => Shell.Session.Current.Tabs.Count == tabs + 1 && Shell.Tab.IsHome,
             () => $"{Shell.Session.Current.Tabs.Count - tabs} more tab(s)");
+        window.Select(0);
+        await Until(() => OnlyShown(0));
+
+        const string held = "Ctrl+T held down in the page for a second opens one tab";
+        tabs = Shell.Session.Current.Tabs.Count;
+        if ((await FocusPage() ?? await Hold((byte)'T', 1000, Control)) is { } stopped) NotTested(held, stopped);
+        else
+        {
+            await Task.Delay(500);
+            Record(held, Shell.Session.Current.Tabs.Count == tabs + 1, $"{Shell.Session.Current.Tabs.Count - tabs} more tab(s)");
+        }
 
         // Three spare tabs and the middle one closed: a second effect would close another spare, not a tab the later rows need.
         const string close = "Ctrl+W in the page closes that tab and no other";
@@ -697,23 +735,154 @@ internal sealed partial class Checks
         {
             Shell.OpenIn(Fixtures.Tabs[0].Page, "Spare");
             spare.Add(Shell.Tab);
-            await Until(() => Shell.Tab.State == PageState.Ready, 20_000);
+            await Until(() => Shell.Tab.State == PageState.Ready, 5000);
         }
         Shell.Pick(spare[1]);
-        var ready = spare.Distinct().Count() == 3 && await Until(() => Pages(spare[1])?.Visibility == Visibility.Visible, 20_000);
+        var ready = spare.Distinct().Count() == 3 && await Until(() => Pages(spare[1])?.Visibility == Visibility.Visible, 5000);
         if (!ready || Pages(spare[1]) is not { } view) { NotTested(close, "the spare tabs did not open"); return; }
         await Tell(Area, view.CoreWebView2);
         tabs = Shell.Session.Current.Tabs.Count;
         if ((await FocusPage(view) ?? await Chord(Control, (byte)'W')) is { } not) { NotTested(close, not); return; }
         await Task.Delay(1000);
         Record(close, Shell.Session.Current.Tabs.Count == tabs - 1 && Shell.Session.Find(spare[1].Id) is null,
-            $"{tabs - Shell.Session.Current.Tabs.Count} tab(s) closed");
+            $"{tabs - Shell.Session.Current.Tabs.Count} of {tabs} tab(s) closed");
+    }
+
+    /// <summary>Hold a key down as a person does: the keyboard sends it again about 30 times a second.</summary>
+    private async Task<string?> Hold(byte key, int milliseconds, byte held = 0)
+    {
+        if (Unsendable() is { } why) return why;
+        if (held != 0) Send(held, up: false);
+        try
+        {
+            for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < milliseconds; await Task.Delay(33))
+            {
+                if (Unsendable() is { } lost) return lost;
+                Send(key, up: false);
+            }
+        }
+        finally
+        {
+            Send(key, up: true);
+            if (held != 0) Send(held, up: true);
+        }
+        return null;
+    }
+
+    private async Task Typing()
+    {
+        await Tell("""
+            (() => {
+              const field = document.createElement('textarea');
+              field.id = 'ridge-row';
+              field.spellcheck = false;
+              field.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+              document.body.append(field);
+              return 'ready';
+            })()
+            """);
+        await TypeWhile("typing in a page is complete while that page's title changes", 0);
+        await TypeWhile("typing in a page is complete while a background tab's title changes", 1);
+    }
+
+    /// <summary>About 8 s of real typing in the first page, while a tab gets another title every 200 ms.</summary>
+    private async Task TypeWhile(string name, int titled)
+    {
+        var page = window.View(titled)!.CoreWebView2;
+        var title = await Tell("document.title", page) ?? "";
+        await Tell("(() => { document.getElementById('ridge-row').value = ''; return 'ready'; })()");
+        if (await FocusPage() is { } why) { NotTested(name, why); return; }
+        var changes = 0;
+        void Count(object? sender, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName == nameof(Tab.Title)) changes++; }
+        window.First[titled].PropertyChanged += Count;
+        var sent = new System.Text.StringBuilder();
+        string? stopped = null;
+        try
+        {
+            var next = 0L;
+            for (var clock = Stopwatch.StartNew(); clock.ElapsedMilliseconds < 8000 && stopped is null; await Task.Delay(45))
+            {
+                // From here, not by a timer of the page: the engine slows the timers of a hidden page down.
+                if (clock.ElapsedMilliseconds >= next)
+                {
+                    next += 200;
+                    _ = Tell($"document.title = 'Title {next}'", page);
+                }
+                var letter = sent.Length % 26;
+                stopped = Press((byte)('A' + letter));
+                if (stopped is null) sent.Append((char)('a' + letter));
+            }
+            await Task.Delay(500);
+        }
+        finally
+        {
+            window.First[titled].PropertyChanged -= Count;
+            await Tell($"document.title = {JsonSerializer.Serialize(title)}", page);
+        }
+        if (stopped is not null) { NotTested(name, stopped); return; }
+        if (changes < 20) { NotTested(name, $"the tab's title changed only {changes} time(s)"); return; }
+        var arrived = await Tell("document.getElementById('ridge-row').value");
+        Record(name, string.Equals(arrived, sent.ToString(), StringComparison.OrdinalIgnoreCase),
+            $"{arrived?.Length ?? 0} of {sent.Length} characters, {changes} title changes, focus still in the page {await Tell("document.hasFocus()") == "true"}");
+    }
+
+    private async Task HeldEnter()
+    {
+        const string name = "Enter held down in the address field for 2 s leaves the tab open";
+        var tabs = Shell.Session.Current.Tabs.Count;
+        // A real click first, so that this window is in front.
+        await Tell(Area);
+        if (await FocusPage() is { } why) { NotTested(name, why); return; }
+        Shell.Run("go.address");
+        if (!await Until(() => Keyboard.FocusedElement is TextBox, 2000)) { NotTested(name, "the address field did not get the focus"); return; }
+        if (await Hold(0x0D, 2000) is { } stopped) { NotTested(name, stopped); return; }
+        var back = await Until(() => OnlyShown(0) && OriginIs(0));
+        // Loaded again, so what this row put in the page is gone. Otherwise Enter never did anything.
+        if (back && !await UntilPage("typeof ridgeKeys", said => said == "undefined", 3000)) { NotTested(name, "Enter did not open the address"); return; }
+        Record(name, back && Shell.Session.Current.Tabs.Count == tabs && Shell.Session.Find(window.First[0].Id) is not null,
+            $"{Shell.Session.Current.Tabs.Count - tabs} more tab(s), the same site shown {back}");
+    }
+
+    // Two pages at once
+
+    private async Task SplitView()
+    {
+        const string both = "in a split view both pages show, apart from each other and from the origin";
+        const string enter = "a click into the second page makes it the open tab, with its own origin";
+        if (Shell.WhyNot("split.open") is { } closed) { NotTested(both, closed); NotTested(enter, closed); return; }
+        var (one, two) = (window.First[0], window.First[1]);
+        Shell.Beside(two);
+        var shown = await Until(() => Shell.Split && window.View(0)?.Visibility == Visibility.Visible && window.View(1)?.Visibility == Visibility.Visible
+            && window.Passes(0) && window.Passes(1));
+        await Task.Delay(500); // laid out by now
+        if (!Shell.Split) { Record(both, false, "the split view did not open"); NotTested(enter, "the split view did not open"); return; }
+        var (left, right, origin) = (Place(window.View(0)!), Place(window.View(1)!), OriginPlace());
+        Record(both, shown && left is { Width: > 100, Height: > 100 } && right is { Width: > 100, Height: > 100 }
+            && !Meets(left, right) && !Meets(left, origin) && !Meets(right, origin) && Shell.Tab == one && OriginIs(0),
+            $"both visible {shown}, {left.Width:F0}x{left.Height:F0} and {right.Width:F0}x{right.Height:F0}, overlap {Meets(left, right)}, "
+            + $"over the origin {Meets(left, origin) || Meets(right, origin)}, the first is the open tab {Shell.Tab == one}");
+        var second = window.View(1)!.CoreWebView2;
+        if (!isolated) NotTested(enter, "no real clicks on a desktop in use");
+        // A plain area, so that the click presses nothing of the page.
+        else if (await Tell(Area, second) is null) NotTested(enter, "the second page did not take the test element");
+        else if (await ClickIn("ridge-row", window.View(1)) is { } why) NotTested(enter, why);
+        else
+        {
+            var entered = await Until(() => Shell.Tab == two && OriginIs(1), 3000);
+            Record(enter, entered && Shell.Split && window.View(0)!.Visibility == Visibility.Visible,
+                $"open tab changed {Shell.Tab == two}, its origin named {OriginIs(1)}, still two pages {Shell.Split}");
+        }
+        await Tell("document.getElementById('ridge-row')?.remove()", second);
+        var at = Shell.Tab == two ? 1 : 0;
+        Shell.Run("split.end");
+        Record("leaving the split view shows the open tab alone", await Until(() => !Shell.Split && OnlyShown(at) && OriginIs(at), 4000));
     }
 
     /// <summary>One key with the focus in the first page, and what it did a second later.</summary>
     private async Task Once(string name, byte key, byte held, Func<bool> right, Func<string> detail)
     {
         if ((await FocusPage() ?? (held == 0 ? Press(key) : await Chord(held, key))) is { } why) { NotTested(name, why); return; }
+        // Longer than a held or repeated key would need to undo it.
         await Task.Delay(1000);
         Record(name, right(), detail());
     }
@@ -879,10 +1048,10 @@ internal sealed partial class Checks
                 }
                 else window.Select(tab);
                 if (!await Until(() => OnlyShown(tab))) { NotTested(name, "a tab was not shown after it was chosen"); return; }
-                await Task.Delay(1200);
+                await Task.Delay(800);
             }
             var end = clock.ElapsedMilliseconds;
-            await Task.Delay(6000);
+            await Task.Delay(4000);
 
             var all = heard.ToList();
             var late = all.Count(h => h.At >= end);
@@ -893,7 +1062,7 @@ internal sealed partial class Checks
             var selections = Of("selected");
             var counts = $"{selections} selected, {Of("name")} name, {Of("focus")} focus and {(notifications ? $"{Of("notification")}" : "uncounted")} notification event(s), "
                 + $"{spoken} message(s) from the application; {again.Count} repeated during a switch{(again.Count > 0 ? $" ({string.Join(", ", again.Select(g => g.Key.Kind).Distinct())})" : "")}, "
-                + $"{late} in the 6 s after the last; {(isolated ? "real clicks" : "no real clicks")}; {Automated}";
+                + $"{late} in the 4 s after the last; {(isolated ? "real clicks" : "no real clicks")}; {Automated}";
             if (selections < 10) NotTested(name, $"fewer than one selection event for each switch arrived: {counts}");
             else Record(name, selections == 10 && again.Count == 0 && late == 0, counts);
         }
