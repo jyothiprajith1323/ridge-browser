@@ -4,6 +4,7 @@
 //! the switch, the permission and the limit, do the work, write the history row. The name and the
 //! profile of an assistant come from its registration, never from a tool argument.
 mod live;
+mod turn;
 use crate::store::{connect, connect_with, definitions, reserve};
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
@@ -765,15 +766,21 @@ impl Workspace {
     pub fn folder(&self) -> &Path {
         &self.folder
     }
-    /// A program that writes one time after the other leaves a gap in which all that wait look at
-    /// least once. Without it, one of them could miss every gap until its time was over.
+    /// The right to write, in the order in which programs asked for it.
     fn begin(&mut self) -> Outcome<Transaction<'_>> {
-        if WROTE.get().is_some_and(|at| at.elapsed() < PATIENCE) {
+        let start = Instant::now();
+        let (folder, db) = (&self.folder, &mut self.db);
+        // One limit for both waits together.
+        let tx = patiently(move || {
+            let _turn = turn::wait_for_turn(folder);
+            Ok(db.transaction_with_behavior(TransactionBehavior::Immediate)?)
+        })?;
+        // Others can read until this one is written down. When writes follow each other closely, all
+        // who wait to read get the time to look at least once.
+        let busy = start.elapsed() > LOOK;
+        if busy || WROTE.get().is_some_and(|at| at.elapsed() < PATIENCE) {
             std::thread::sleep(LOOK * 2);
         }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
         WROTE.set(Some(Instant::now()));
         Ok(tx)
     }

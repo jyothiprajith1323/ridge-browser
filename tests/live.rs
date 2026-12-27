@@ -401,6 +401,96 @@ fn programs_at_the_same_time_lose_nothing() {
     assert!(slowest < Duration::from_secs(10), "{slowest:?}");
 }
 
+/// Waits until so many programs stand in the queue.
+fn queued(place: &Place, wanted: usize) {
+    let since = Instant::now();
+    loop {
+        let all = std::fs::read_dir(place.folder().join("queue")).unwrap();
+        let names = all.flatten().map(|e| e.file_name());
+        let now = names
+            .filter(|n| !n.to_str().unwrap().starts_with("00"))
+            .count();
+        if now == wanted {
+            return;
+        }
+        assert!(since.elapsed() < Duration::from_secs(8), "{now} wait");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Who asked first writes first, and what a crash left in the queue holds nobody up.
+#[test]
+fn writers_have_their_turn_in_order() {
+    let place = Place::new();
+    place.session().create("note", "", "first").unwrap();
+    queued(&place, 0);
+    let left = place.folder().join("queue/00000000000000000001-1-0");
+    std::fs::write(&left, "").unwrap();
+    let mut all: Vec<_> = (0..6).map(|_| place.session()).collect();
+    let db = raw(&place.folder().join("assistant.db"));
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    std::thread::scope(|scope| {
+        for (n, s) in all.iter_mut().enumerate() {
+            scope.spawn(move || s.create("note", "", &n.to_string()).unwrap());
+            queued(&place, n + 1);
+        }
+        db.execute_batch("COMMIT").unwrap();
+    });
+    let drafts = place.owner().drafts().unwrap();
+    let texts: Vec<_> = drafts.iter().map(|d| d.text.as_str()).collect();
+    assert_eq!(texts, ["first", "0", "1", "2", "3", "4", "5"]);
+    queued(&place, 0);
+    assert!(!left.exists());
+}
+
+/// Its caller has gone, so nothing may be written for it, and the next one moves up.
+#[test]
+fn a_program_killed_while_it_is_first_in_the_queue_holds_nobody_up() {
+    let place = Place::new();
+    let mut first = place.start();
+    first.call("help.list", json!({}));
+    let mut second = place.session();
+    let db = raw(&place.folder().join("assistant.db"));
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    std::thread::scope(|scope| {
+        first.send(json!(2), "draft.create", json!({"text":"killed"}));
+        queued(&place, 1);
+        let next = scope.spawn(move || second.create("note", "", "next"));
+        queued(&place, 2);
+        first.child.kill().unwrap();
+        first.child.wait().unwrap();
+        db.execute_batch("COMMIT").unwrap();
+        let since = Instant::now();
+        next.join().unwrap().unwrap();
+        assert!(since.elapsed() < Duration::from_secs(5));
+    });
+    let drafts = place.owner().drafts().unwrap();
+    assert_eq!(drafts.len(), 1);
+    assert_eq!(drafts[0].text, "next");
+}
+
+/// A program answers before its caller gives up (45 seconds), and after "unavailable" it writes nothing.
+#[test]
+fn a_wait_that_is_too_long_ends_and_leaves_nothing() {
+    let place = Place::new();
+    let (mut one, mut two) = (place.session(), place.session());
+    one.create("note", "", "before").unwrap();
+    let db = raw(&place.folder().join("assistant.db"));
+    db.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let since = Instant::now();
+    std::thread::scope(|scope| {
+        let one = scope.spawn(move || one.create("note", "", "late").err());
+        let two = scope.spawn(move || two.create("note", "", "late").err());
+        assert_eq!(one.join().unwrap(), Some(Refusal::Unavailable));
+        assert_eq!(two.join().unwrap(), Some(Refusal::Unavailable));
+    });
+    assert!(since.elapsed() < Duration::from_secs(20));
+    db.execute_batch("COMMIT").unwrap();
+    queued(&place, 0);
+    assert_eq!(place.owner().drafts().unwrap().len(), 1);
+    place.session().create("note", "", "after").unwrap();
+}
+
 /// A workspace that an earlier Ridge set up, in version 2.
 fn earlier(place: &Place) -> PathBuf {
     let file = place.folder().join("assistant.db");
