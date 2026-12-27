@@ -1,0 +1,19 @@
+commit 223729dc8128fea36fa151cc46b460959a5afaef328956a972d1222f6297af76
+sdk 10.0.405
+publish: Release, win-x64, self-contained, restore without lock file
+f8a95032eca4ad44e44eebd03b14b4e3320065c645a4b175a3770cdbe8d9f6fe  Bench/Ridge.Shell.Bench.dll
+9cf8f8c9489a9a4fa8cf01f040c4371d9de477fb966cc0c72df80f12597a6b5c  Bench/Ridge.Shell.Policy.dll
+7dd4414349b9420f25fe9dd7f699292dd249dddddf74a375efa4f8d8741d97f8  Bench/Ridge.Shell.dll
+ade191ee4c298a9ffc8636fa45d37376e5d6779d8ec190ba360381fab1910f20  Live/Ridge.Shell.Live.dll
+9cf8f8c9489a9a4fa8cf01f040c4371d9de477fb966cc0c72df80f12597a6b5c  Live/Ridge.Shell.Policy.dll
+7dd4414349b9420f25fe9dd7f699292dd249dddddf74a375efa4f8d8741d97f8  Live/Ridge.Shell.dll
+6d7cc59243ef4d7dfa4a5785eb4b37f40193f7ac6ba13d17f54679cae267b3f3  Preflight/Ridge.Preflight.dll
+9cf8f8c9489a9a4fa8cf01f040c4371d9de477fb966cc0c72df80f12597a6b5c  Preflight/Ridge.Shell.Policy.dll
+9cf8f8c9489a9a4fa8cf01f040c4371d9de477fb966cc0c72df80f12597a6b5c  Shell/Ridge.Shell.Policy.dll
+7dd4414349b9420f25fe9dd7f699292dd249dddddf74a375efa4f8d8741d97f8  Shell/Ridge.Shell.dll
+opening: Bench = 223729d; Before = 2e3f535; Native = experiments/native-window at 223729d, Rust 1.100.1, linked with Zig
+aab9cedc175f7c4173a864e4d8b5708ccde7a2bd5fd07ea7365e85944e6aaff3  Native/WebView2Loader.dll
+d6470a2783cfce605b26bcb47b5284f31f1c22e36d9b850fd048167bbef7ff20  Native/ridge-native-window.exe
+33db4f8dd51168b69719600ce2dffd29996adfeb370987607918939b77ce7b67  Before/Ridge.Shell.Bench.dll
+1e536fa75f35e20fbed831809b7e2b29d17037f6e9f93f5da055f451b5004d64  Before/Ridge.Shell.Policy.dll
+7bdf8273fdf0d59adfc9ad1148d5ea37557838eef36e23f3cc61a4c80d4382b0  Before/Ridge.Shell.dll
