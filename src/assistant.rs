@@ -29,6 +29,14 @@ const SENDING: i64 = 300;
 /// Where an approved text can go. `practice` writes nowhere. The others are refused while
 /// `REAL_ACCOUNTS` is false.
 pub const DESTINATIONS: [&str; 3] = ["practice", "linkedin", "instagram"];
+/// The most characters a destination takes.
+fn longest(destination: &str) -> usize {
+    match destination {
+        "linkedin" => 3000,
+        "instagram" => 2200,
+        _ => MAX_TEXT,
+    }
+}
 /// The owner's later decision. No option, variable or file changes it.
 pub const REAL_ACCOUNTS: bool = false;
 /// What is counted each day, with the first limit.
@@ -1476,6 +1484,9 @@ impl Session {
             let d = mine(tx, &name, &profile, draft)?;
             if d.revision != revision {
                 return Err(Refusal::Changed);
+            }
+            if d.text.chars().count() > longest(destination) {
+                return Err(Refusal::Invalid);
             }
             let own = "name = ?1 AND profile = ?2 AND state IN ('waiting', 'approved', 'sending', 'unknown')";
             let open = read_requests(tx, own, [&name, &profile])?;

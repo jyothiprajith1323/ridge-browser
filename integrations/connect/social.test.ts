@@ -92,6 +92,17 @@ test("an approved post is published once, and a doubt is never repeated", needsL
     assert.ok(!log.slice(before).some((l) => l.url.endsWith("/media_publish")), "nothing was published");
   }
 
+  // Too late for Ridge: nothing is published, also when the service is ready in the end.
+  mode = "stuck";
+  const from = log.length;
+  assert.deepEqual(await deliver(desk(INSTAGRAM), network, account, 2, { pause: 60_000, within: 200 }), { outcome: "failed", code: "timeout" });
+  mode = "";
+  const slow = desk(LINKEDIN);
+  const claim = slow.claim;
+  slow.claim = async (id) => { await new Promise((r) => setTimeout(r, 80)); return claim(id); };
+  assert.deepEqual(await deliver(slow, network, account, 1, { within: 40 }), { outcome: "failed", code: "timeout" });
+  assert.ok(log.length > from && !log.slice(from).some((l) => l.url.endsWith("/media_publish") || l.url.endsWith("/rest/posts")));
+
   const before = log.length;
   for (const bad of [{ ...LINKEDIN, text: " " }, { ...LINKEDIN, text: "x".repeat(3001) }, { ...LINKEDIN, details: {} }, { ...LINKEDIN, details: { account: "42/../43" } }, { ...LINKEDIN, details: { account: "42", picture: "https://a.example/b.jpg" } },
     { ...LINKEDIN, destination: "practice" }, { ...INSTAGRAM, text: "x".repeat(2201) }, { ...INSTAGRAM, details: { account: "43" } }, { ...INSTAGRAM, details: { account: "43", picture: "http://a.example/b.jpg" } },

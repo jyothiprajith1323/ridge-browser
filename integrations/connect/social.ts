@@ -3,6 +3,7 @@
 // Shapes: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api
 //         https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/little-text-format
 //         https://developers.facebook.com/docs/instagram-platform/content-publishing/
+import { setTimeout as wait } from "node:timers/promises";
 import { FetchError, isHost, type Network } from "./fetch.ts";
 import { json, service, string, type Account } from "./service.ts";
 
@@ -10,6 +11,9 @@ import { json, service, string, type Account } from "./service.ts";
 export const LINKEDIN_VERSION = "202611";
 /** Not stated on the pages above. Texts over these are refused before anything is sent. */
 const LONGEST = { linkedin: 3000, instagram: 2200 } as const;
+
+/** Ridge gives up on a claimed approval after 300 seconds. Nothing may be published near or after that. */
+export const WITHIN = 240_000;
 
 /** What Ridge hands over when the owner's approval is used. */
 export interface Approved { id: number; destination: string; text: string; details: { account?: string; picture?: string } }
@@ -43,7 +47,7 @@ async function linkedin(network: Network, account: Account, { text, details }: A
   if (reply.status !== 201 || !/^urn:li:(share|ugcPost):\d+$/.test(reply.headers["x-restli-id"] ?? "")) throw new FetchError("doubtful", true);
 }
 
-async function instagram(network: Network, account: Account, { text, details }: Approved, signal: AbortSignal, pause: number): Promise<void> {
+async function instagram(network: Network, account: Account, { text, details }: Approved, signal: AbortSignal, pause: number, late: () => boolean): Promise<void> {
   const base = "https://graph.instagram.com";
   let container: string;
   try {
@@ -57,8 +61,9 @@ async function instagram(network: Network, account: Account, { text, details }: 
     const state = string(json(await service(network, account, `${base}/${container}?fields=status_code`, { signal })).status_code);
     if (state === "FINISHED") break;
     if (state !== "IN_PROGRESS" || tries >= 4) throw new FetchError("http_error");
-    await new Promise((r) => setTimeout(r, pause));
+    await wait(pause, undefined, { signal }).catch(() => { throw new FetchError("timeout"); });
   }
+  if (late()) throw new FetchError("timeout");
   const reply = await service(network, account, `${base}/${details.account}/media_publish`, { signal, body: { creation_id: container } });
   let made = "";
   try { made = string(json(reply).id); } catch { /* accepted, but not clearly */ }
@@ -66,14 +71,19 @@ async function instagram(network: Network, account: Account, { text, details }: 
 }
 
 /** Uses one approval. Whatever happens, it is reported to Ridge, and nothing is tried twice. */
-export async function deliver(desk: Desk, network: Network, account: Account, id: number, { signal = new AbortController().signal, pause = 60_000 } = {}): Promise<{ outcome: Outcome; code: string }> {
+export async function deliver(desk: Desk, network: Network, account: Account, id: number, { signal = new AbortController().signal, pause = 45_000, within = WITHIN } = {}): Promise<{ outcome: Outcome; code: string }> {
+  // Measured from before the claim, and by the clock too, because a sleeping computer stops timers.
+  const start = Date.now();
+  const end = AbortSignal.any([signal, AbortSignal.timeout(within)]);
+  const late = () => end.aborted || Date.now() - start >= within;
   const post = await desk.claim(id);
   let outcome: Outcome = "sent";
   let code = "ok";
   try {
     check(post);
-    if (post.destination === "linkedin") await linkedin(network, account, post, signal);
-    else await instagram(network, account, post, signal, pause);
+    if (late()) throw new FetchError("timeout");
+    if (post.destination === "linkedin") await linkedin(network, account, post, end);
+    else await instagram(network, account, post, end, pause, late);
   } catch (error) {
     code = error instanceof FetchError ? error.code : "failed";
     // An error nobody foresaw is a doubt as well, not a plain no.
