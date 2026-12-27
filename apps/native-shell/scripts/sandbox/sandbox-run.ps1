@@ -36,7 +36,8 @@ UNVERIFIED (each needs a first real run to confirm):
   U5 resolved: live-check.ps1 has -BinDir since 0.11.
 #>
 # -Bench takes scenario names for bench.ps1, such as "tabs,window", and runs only that (ridge-bench.wsb).
-param([switch]$Accessibility, [string]$Bench = "")
+# -BenchRuns sets the runs of each condition. "opening" needs a multiple of 4 for a balanced order.
+param([switch]$Accessibility, [string]$Bench = "", [int]$BenchRuns = 5)
 $ErrorActionPreference = "Stop"
 $In = "C:\RidgeLive\input"
 $Out = "C:\RidgeLive\results"
@@ -211,7 +212,7 @@ if ($Bench) {
     $benchResults = Join-Path $userResults "bench"
     Note "starting bench.ps1 -Scenario $Bench as the throwaway user"
     $p = Start-Process $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $userResults -PassThru `
-        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$benchScript`"", "-BinDir", "`"$Work\bin`"", "-Results", "`"$benchResults`"", "-Scenario", $Bench `
+        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$benchScript`"", "-BinDir", "`"$Work\bin`"", "-Results", "`"$benchResults`"", "-Scenario", $Bench, "-Runs", $BenchRuns `
         -RedirectStandardOutput (Join-Path $userResults "console.txt") -RedirectStandardError (Join-Path $userResults "console-error.txt")
     $null = $p.Handle
     $deadline = (Get-Date).AddMinutes(90)

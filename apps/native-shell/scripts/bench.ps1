@@ -72,6 +72,7 @@ $enoughForP95 = 20
 $needed = 5
 $both = @("ridge", "edge")
 $own = "ridge", "before", "native" # programs that print their own marks
+$fourOrders = @((0, 1, 3, 2), (1, 2, 0, 3), (2, 3, 1, 0), (3, 0, 2, 1))
 
 function Condition([string]$scenario, [string]$condition, [int]$tabs, [int]$load, [string[]]$kinds, [int]$seconds, [int]$churn = 0) {
     [pscustomobject]@{ scenario = $scenario; condition = $condition; tabs = $tabs; load = $load; churn = $churn; kinds = $kinds; seconds = $seconds }
@@ -124,6 +125,7 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
@@ -228,6 +230,7 @@ function New-Row($c, [string]$kind, [int]$run, [int]$order, [string]$phase) {
         complete = $false; note = ""; tabs = $c.tabs; pages_requested = $c.load; pages_loaded = ""; pages_evidence = ""
         window_ms = ""; first_shown_ms = ""; all_loaded_ms = ""; restore_ms = ""; phase_s = ""
         cpu_ms_total = ""; cpu_ms_phase = ""; cpu_pct_of_one_core = ""
+        window_gone_ms = ""; exited_ms = ""
         private_mib = ""; working_set_mib = ""; private_growth_mib = ""; processes = ""; renderers = ""
         io_read_mib = ""; io_write_mib = ""; free_mib_at_start = ""; free_mib = ""; other_engine_processes_at_start = ""
     }
@@ -351,8 +354,11 @@ function Close-One($launch) {
     if (-not $launch.process.HasExited) {
         try { Observe $launch } catch { $said = "the last look at the processes failed" }
         $launch.process.Refresh()
+        $clock = [Diagnostics.Stopwatch]::StartNew()
         $launch.process.CloseMainWindow() | Out-Null
-        if (-not $launch.process.WaitForExit(30000)) { $said = "did not close when asked" }
+        # What a person sees, then what is really finished.
+        if ($launch.handle -ne [IntPtr]::Zero -and (Until { -not [Win]::IsWindowVisible($launch.handle) } 30 10)) { $launch.gone = [int]$clock.ElapsedMilliseconds }
+        if ($launch.process.WaitForExit(30000)) { $launch.exited = [int]$clock.ElapsedMilliseconds } else { $said = "did not close when asked" }
     }
     # Anything of this launch still running would be measured, or compete, in the next one. Only processes
     # seen in this tree, with the same start time, are stopped.
@@ -374,7 +380,7 @@ function Measure-Launch($c, [string]$kind, [int]$run, [int]$order) {
     $launch = @{
         process = $null; handle = [IntPtr]::Zero; seen = @{}; live = @{}; rows = [System.Collections.Generic.List[object]]::new()
         output = Join-Path $temp "ridge-bench-out-$id.txt"; data = Join-Path $temp "ridge-bench-edge-$id"
-        window = ""; shown = ""; free = ""; others = ""; watch = $null; phaseClock = $null; phaseCpu = 0.0; firstPrivate = 0.0
+        window = ""; shown = ""; gone = ""; exited = ""; free = ""; others = ""; watch = $null; phaseClock = $null; phaseCpu = 0.0; firstPrivate = 0.0
     }
     $why = ""; $allLoaded = ""; $loaded = ""; $evidence = ""
     $at = @($c, $kind, $run, $order)
@@ -442,6 +448,7 @@ function Measure-Launch($c, [string]$kind, [int]$run, [int]$order) {
             $script:incomplete = $true
         }
         foreach ($row in $launch.rows) {
+            $row.window_gone_ms = $launch.gone; $row.exited_ms = $launch.exited
             $row.all_loaded_ms = $allLoaded; $row.pages_loaded = $loaded; $row.pages_evidence = $evidence
             $row.note = (@($why, $closing) | Where-Object { $_ }) -join "; "
             if ($why -like "Edge had *") { $row.complete = $false }
@@ -478,8 +485,8 @@ try {
                 # sides have the same number of launches.
                 $order = [string[]]$c.kinds.Clone()
                 if ($run % 2 -eq 0) { [array]::Reverse($order) }
-                # With four, the start also moves on each time, so none always goes first or follows the same one.
-                if ($order.Count -gt 2) { $order = [string[]]@(foreach ($i in 0..($order.Count - 1)) { $order[($i + $run - 1) % $order.Count] }) }
+                # With four: over every four runs each takes each place once and follows each other one once.
+                if ($order.Count -eq 4) { $order = [string[]]@($fourOrders[($run - 1) % 4] | ForEach-Object { $c.kinds[$_] }) }
                 foreach ($i in 0..($order.Count - 1)) { Measure-Launch $c $order[$i] $run ($i + 1) }
             }
             if ($script:lowest -lt $FloorMiB) {
@@ -500,7 +507,7 @@ finally {
     if (Test-Path $raw) {
         # Built from the file, so an interrupted run is summarised from what it kept.
         $rows = @(Import-Csv $raw | Where-Object { [int]$_.run -gt 0 -and $_.kind -ne "none" })
-        $measures = "window_ms", "first_shown_ms", "restore_ms", "cpu_ms_total", "cpu_ms_phase", "cpu_pct_of_one_core", "private_mib",
+        $measures = "window_ms", "first_shown_ms", "window_gone_ms", "exited_ms", "restore_ms", "cpu_ms_total", "cpu_ms_phase", "cpu_pct_of_one_core", "private_mib",
             "private_growth_mib", "working_set_mib", "io_read_mib", "io_write_mib", "processes", "renderers"
         $summary = foreach ($group in ($rows | Where-Object { $_.phase -ne "failed" } | Group-Object scenario, condition, phase)) {
             $first = $group.Group[0]

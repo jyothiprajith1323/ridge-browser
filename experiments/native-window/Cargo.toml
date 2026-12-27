@@ -1,0 +1,23 @@
+[package]
+name = "ridge-native-window"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Experiment: how fast a Rust window can open a page in WebView2. Not part of Ridge."
+
+[workspace]
+
+[dependencies]
+webview2-com = "=0.39.1"
+windows = { version = "0.62.2", features = [
+  "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem",
+  "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_SystemInformation",
+  "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
