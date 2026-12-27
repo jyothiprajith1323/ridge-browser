@@ -43,6 +43,9 @@ internal partial class ShellWindow : Window
     private readonly Stage[] stages;
     private readonly TaskCompletionSource?[] starts;
     private readonly List<RadioButton> buttons = [];
+    private readonly TabSleep sleep;
+    /// <summary>Runs only while a tab is waiting to sleep, and once per wait: an idle window stays idle.</summary>
+    private readonly DispatcherTimer nap = new();
     private CoreWebView2Environment? environment;
     private Task<CoreWebView2Environment>? starting;
     /// <summary>True once the engine has passed its checks, false if no tab may ever start.</summary>
@@ -79,6 +82,10 @@ internal partial class ShellWindow : Window
         stages = new Stage[setup.Tabs.Count];
         starts = new TaskCompletionSource?[setup.Tabs.Count];
         message = $"WebView2 Runtime {setup.Runtime}. Temporary data is removed on close.";
+        sleep = new TabSleep(setup.Tabs.Count, TabSleep.Default);
+        // The engine starts first, so that it works while the window is built and laid out. No view
+        // exists until its tab is selected, and each view gets every rule before it loads anything.
+        starting = StartEngine();
         InitializeComponent();
         FitScreen();
         DrawWordmark();
@@ -104,9 +111,11 @@ internal partial class ShellWindow : Window
         SourceInitialized += (_, _) => System.Windows.Interop.HwndSource
             .FromHwnd(new System.Windows.Interop.WindowInteropHelper(this).Handle)!.AddHook(WorkArea.Hook);
         PreviewKeyDown += Shortcuts;
-        // The engine starts now, while the window is still being laid out. No view exists until
-        // its tab is selected, and each view gets every rule before it loads anything.
-        starting = StartEngine();
+        nap.Tick += (_, _) =>
+        {
+            foreach (var tab in sleep.Due(Now)) _ = Sleep(tab);
+            PlanSleep();
+        };
         StartupMarks.Mark("window");
         Loaded += async (_, _) => await StartViews();
         Closing += async (_, e) =>
@@ -116,10 +125,21 @@ internal partial class ShellWindow : Window
             if (closing) return;
             closing = true;
             pause.Stop();
-            await Shutdown();
-            closed = true;
-            // Close() may not be called from inside the Closing handler itself.
-            _ = Dispatcher.BeginInvoke(Close);
+            nap.Stop();
+            // The window goes at once and the cleanup follows, bounded as before. Neither Hide() nor Close()
+            // may be called from inside the Closing handler itself.
+            await Dispatcher.Yield(DispatcherPriority.Normal);
+            try
+            {
+                Hide();
+                await Shutdown();
+            }
+            finally
+            {
+                // Whatever went wrong, a window nobody can see must not keep the process alive.
+                closed = true;
+                _ = Dispatcher.BeginInvoke(Close);
+            }
         };
         buttons[0].IsChecked = true;
         Update();
@@ -141,11 +161,53 @@ internal partial class ShellWindow : Window
 
     internal void Select(int index)
     {
+        if (active != index && starts[active] is not null) sleep.Left(active, Now);
         active = index;
+        sleep.Settled(index);
+        PlanSleep();
         buttons[index].IsChecked = true;
-        Update();
+        Update(); // showing a sleeping view wakes it, with its page as it was
         // Until the engine is ready nothing starts here; StartViews starts whichever tab is selected then.
         if (environment is not null) _ = StartTab(index);
+    }
+
+    private static TimeSpan Now => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    private void PlanSleep()
+    {
+        nap.Stop();
+        if (closing || stopped || sleep.Wait(Now) is not { } wait) return;
+        nap.Interval = wait > TimeSpan.FromSeconds(1) ? wait : TimeSpan.FromSeconds(1);
+        nap.Start();
+    }
+
+    /// <summary>
+    /// Put a tab that is not on screen to sleep: its page stops, its memory can be reused, and nothing in it
+    /// is lost. A page that is playing sound, or that the engine will not suspend, is tried again later.
+    /// </summary>
+    /// <returns>Whether it is asleep.</returns>
+    internal async Task<bool> Sleep(int tab)
+    {
+        sleep.Again(tab, Now);
+        if (closing || stopped || tab == active || stages[tab] != Stage.Ruled || !gates[tab].Visible) return false;
+        try
+        {
+            if (views[tab]?.CoreWebView2 is not { } core || core.IsDocumentPlayingAudio) return false;
+            if (!core.IsSuspended && !await core.TrySuspendAsync()) return false;
+            if (closing || stopped) return false;
+            // Chosen while the engine was suspending it: it must not stay asleep on screen.
+            if (tab == active)
+            {
+                if (core.IsSuspended) core.Resume();
+                return false;
+            }
+            sleep.Settled(tab);
+            return true;
+        }
+        catch (Exception error) when (error is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            return false; // shown, closed or stopped meanwhile. A tab that stays awake costs memory only
+        }
     }
 
     private async Task<CoreWebView2Environment> StartEngine()

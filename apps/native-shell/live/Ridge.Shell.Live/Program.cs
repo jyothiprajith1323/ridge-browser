@@ -232,6 +232,31 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         throw new InvalidOperationException("a tab the rows need did not start");
     }
 
+    /// <summary>Asks for sleep directly instead of waiting 15 minutes. The wait itself has unit tests.</summary>
+    private async Task SleepingTab()
+    {
+        window.Select(0);
+        await View(1).ExecuteScriptAsync("window.ridgeKept = 'kept'");
+        Record("the tab on screen is not put to sleep", !await window.Sleep(0) && !View(0).IsSuspended);
+        var slept = await window.Sleep(1);
+        Record("a hidden tab goes to sleep", slept && View(1).IsSuspended);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        window.Select(1);
+        var woke = await Until(() => !View(1).IsSuspended);
+        var kept = await View(1).ExecuteScriptAsync("window.ridgeKept");
+        Record("choosing a sleeping tab wakes it with its page as it was",
+            slept && woke && kept == "\"kept\"" && window.Gates[1].Visible && window.Views[1]!.Visibility == Visibility.Visible,
+            $"answered after {clock.ElapsedMilliseconds} ms");
+        // Chosen while the engine is still suspending it.
+        window.Select(0);
+        var going = window.Sleep(1);
+        window.Select(1);
+        await going;
+        await Task.Delay(500);
+        Record("a tab chosen while it falls asleep stays awake", !View(1).IsSuspended && window.Gates[1].Visible);
+        window.Select(0);
+    }
+
     public async Task Run()
     {
         var messages = 0;
@@ -269,6 +294,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         }
         Record("rapid switching keeps the origin line with the shown tab", matched);
         window.Select(0);
+        await SleepingTab();
         var area = SystemParameters.WorkArea;
         Record("the window starts inside the screen", OnScreen(area), Placed(area));
         var (width, height) = (window.ActualWidth, window.ActualHeight);

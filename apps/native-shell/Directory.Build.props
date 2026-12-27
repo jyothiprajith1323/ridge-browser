@@ -13,5 +13,8 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- Publishing for one platform compiles Ridge ahead of time, so less is compiled at each launch.
+         An ordinary build has no runtime identifier and is not affected. -->
+    <PublishReadyToRun Condition="'$(RuntimeIdentifier)' != '' and '$(PublishReadyToRun)' == ''">true</PublishReadyToRun>
   </PropertyGroup>
 </Project>

@@ -3,8 +3,9 @@
 // program. It uses the same startup checks as the application, and there is no way past them.
 //
 //   Ridge.Shell.Bench <fixture folder> --tabs N --load N
-//                     [--churn N --block N --delay N --hold N --period N --rest N]
+//                     [--churn N --block N --delay N --hold N --period N --rest N] [--sleep N]
 //
+// With --sleep, every loaded tab but the first is put to sleep that many seconds after the last page.
 // The folder holds tab1, tab2 and so on, each with index.html and style.css. Times are in seconds.
 // Output is lines of "ridge-bench name=milliseconds since the process started": fixed names and
 // integers only, never a path. The window stays open until it is asked to close.
@@ -56,7 +57,7 @@ internal static class BenchProgram
 
 /// <summary>What to open. Tabs beyond <paramref name="Load"/> stay unstarted until a churn cycle uses them.</summary>
 internal sealed record Scenario(
-    string Fixtures, int Tabs, int Load, int Churn, int Block, TimeSpan Delay, TimeSpan Hold, TimeSpan Period, TimeSpan Rest)
+    string Fixtures, int Tabs, int Load, int Churn, int Block, TimeSpan Delay, TimeSpan Hold, TimeSpan Period, TimeSpan Rest, int Sleep)
 {
     private const int MostTabs = 100;
 
@@ -67,7 +68,7 @@ internal sealed record Scenario(
         var values = new Dictionary<string, int>
         {
             ["--tabs"] = 0, ["--load"] = 0, ["--churn"] = 0, ["--block"] = 1,
-            ["--delay"] = 0, ["--hold"] = 0, ["--period"] = 0, ["--rest"] = 0,
+            ["--delay"] = 0, ["--hold"] = 0, ["--period"] = 0, ["--rest"] = 0, ["--sleep"] = 0,
         };
         for (var i = 1; i < args.Length; i += 2)
         {
@@ -80,7 +81,7 @@ internal sealed record Scenario(
         for (var n = 1; n <= tabs; n++)
             if (!File.Exists(Path.Combine(folder, $"tab{n}", "index.html"))) return null;
         return new Scenario(folder, tabs, load, churn, block, TimeSpan.FromSeconds(values["--delay"]),
-            TimeSpan.FromSeconds(values["--hold"]), TimeSpan.FromSeconds(values["--period"]), TimeSpan.FromSeconds(values["--rest"]));
+            TimeSpan.FromSeconds(values["--hold"]), TimeSpan.FromSeconds(values["--period"]), TimeSpan.FromSeconds(values["--rest"]), values["--sleep"]);
     }
 }
 
@@ -102,6 +103,7 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
             if (!await Until(() => window.Gates.Take(scenario.Load).All(g => g.Visible))) { Fail(); return; }
             BenchProgram.Mark("allloaded");
             if (scenario.Churn > 0 && !await Churn()) { Fail(); return; }
+            if (scenario.Sleep > 0 && !await Sleep()) { Fail(); return; }
             BenchProgram.Mark("done");
         }
         catch (Exception)
@@ -138,6 +140,16 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
             BenchProgram.Mark($"cycle{cycle}");
             await Task.Delay(scenario.Rest); // quiet while the script takes its sample
         }
+        return true;
+    }
+
+    /// <summary>The application waits 15 minutes; this asks at once, through the same code.</summary>
+    private async Task<bool> Sleep()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(scenario.Sleep));
+        for (var tab = 1; tab < scenario.Load; tab++)
+            if (!await window.Sleep(tab)) return false;
+        BenchProgram.Mark("asleep");
         return true;
     }
 

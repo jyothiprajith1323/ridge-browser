@@ -17,6 +17,10 @@ Scenarios (each launch is new, with a new empty profile on both sides):
   idle       2 loaded pages, one row for each minute of continuous idle
   churn      1 loaded page, then a second page opened and closed again and again
   unstarted  Ridge only: 10 tabs with 1 started. A record of what an unstarted tab costs, not a comparison
+  sleeping   Ridge only: 10 loaded pages, sampled awake and again with 9 of them asleep. The program asks for
+             sleep at once; the application waits 15 minutes. Edge offers no way to ask, so no comparison
+  opening    1 loaded page in four programs: Ridge before a change, Ridge, a Rust window and Edge. Only on
+             request: it needs Before\ (an earlier Bench build) and Native\ (experiments/native-window) in -BinDir
 
 What makes the comparison fair, and where it is not:
   - Both sides load the same files, are timed by the same two outside milestones (a window exists; the
@@ -33,6 +37,7 @@ What makes the comparison fair, and where it is not:
     two samples, up to five seconds apart, is missed. During a block of churn cycles there is no sample,
     so churn's processor and io numbers leave out pages that came and went. Use its memory numbers.
   - Nothing here trims a working set or asks an engine to use less memory.
+    The exception is `sleeping`, which measures exactly that and is never set beside Edge.
 
 Raw rows are added to bench-raw.csv after every launch. Warm-ups are kept as run 0. Rows that are not
 complete are kept, counted in the summary as excluded, and never averaged.
@@ -41,7 +46,7 @@ Exit codes: 0 complete, 2 blocked (nothing measured), 3 stopped early or some ro
 param(
     [string]$BinDir = "",
     [string]$Results = "bench-results",
-    [string[]]$Scenario = @("tabs", "inactive", "window", "idle", "churn", "unstarted"),
+    [string[]]$Scenario = @("tabs", "inactive", "window", "idle", "churn", "unstarted", "sleeping"),
     [string[]]$TabCounts = @("1", "2", "5", "10", "20"),
     [ValidateRange(5, 50)][int]$Runs = 5,
     # Below this much free memory Windows starts trimming processes, and the numbers stop meaning anything.
@@ -56,7 +61,7 @@ $ErrorActionPreference = "Stop"
 # With -File, a list arrives as one string.
 $Scenario = @($Scenario | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 $counts = @($TabCounts | ForEach-Object { $_ -split "," } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
-$known = "tabs", "inactive", "window", "idle", "churn", "unstarted"
+$known = "tabs", "inactive", "window", "idle", "churn", "unstarted", "sleeping", "opening"
 foreach ($name in $Scenario) { if ($name -notin $known) { throw "unknown scenario '$name'; choose from: $($known -join ', ')" } }
 if (-not $counts.Count -or @($counts | Where-Object { $_ -lt 1 -or $_ -gt 50 }).Count) { throw "-TabCounts must be from 1 to 50" }
 if ($Cycles % 5) { throw "-Cycles must be a multiple of 5" }
@@ -66,6 +71,7 @@ $quietSeconds = $SettleSeconds + 15 # from the first page to the first churn cyc
 $enoughForP95 = 20
 $needed = 5
 $both = @("ridge", "edge")
+$own = "ridge", "before", "native" # programs that print their own marks
 
 function Condition([string]$scenario, [string]$condition, [int]$tabs, [int]$load, [string[]]$kinds, [int]$seconds, [int]$churn = 0) {
     [pscustomobject]@{ scenario = $scenario; condition = $condition; tabs = $tabs; load = $load; churn = $churn; kinds = $kinds; seconds = $seconds }
@@ -79,6 +85,8 @@ $plan = @(foreach ($name in $known) {
         "idle" { Condition "idle" "2 loaded" 2 2 $both ($SettleSeconds + 60 * $IdleMinutes) }
         "churn" { Condition "churn" "1 loaded, $Cycles cycles" (1 + $Cycles) 1 $both ($SettleSeconds + 15 + $Cycles * $periodSeconds + $Cycles / $block * $restSeconds) $Cycles }
         "unstarted" { Condition "unstarted" "10 tabs, 1 started" 10 1 @("ridge") $SettleSeconds }
+        "sleeping" { Condition "sleeping" "10 loaded, 9 put to sleep" 10 10 @("ridge") (2 * $SettleSeconds + 15) }
+        "opening" { Condition "opening" "1 loaded" 1 1 @("before", "ridge", "native", "edge") $SettleSeconds }
     }
 })
 $launches = 0; $waiting = 0
@@ -92,7 +100,9 @@ if (-not $BinDir) { throw "-BinDir is needed: bench.ps1 builds nothing" }
 $BinDir = (Resolve-Path $BinDir).Path
 $preflightExe = Join-Path $BinDir "Preflight\Ridge.Preflight.exe"
 $benchExe = Join-Path $BinDir "Bench\Ridge.Shell.Bench.exe"
-foreach ($file in $preflightExe, $benchExe) { if (-not (Test-Path $file)) { throw "-BinDir has no $(Split-Path $file -Leaf)" } }
+$exes = @{ ridge = $benchExe; before = Join-Path $BinDir "Before\Ridge.Shell.Bench.exe"; native = Join-Path $BinDir "Native\ridge-native-window.exe" }
+$wanted = @($preflightExe, $benchExe) + @(if ("opening" -in $Scenario) { $exes.before, $exes.native })
+foreach ($file in $wanted) { if (-not (Test-Path $file)) { throw "-BinDir has no $(Split-Path $file -Leaf)" } }
 $Results = (New-Item -ItemType Directory -Force $Results).FullName
 $raw = Join-Path $Results "bench-raw.csv"
 if (Test-Path $raw) { throw "the results folder already has rows; choose another -Results" }
@@ -289,11 +299,12 @@ function Start-One($launch, $c, [string]$kind) {
     $launch.free = Free
     $script:lowest = [Math]::Min($script:lowest, $launch.free)
     $launch.others = @(Get-Process msedge, msedgewebview2 -ErrorAction SilentlyContinue).Count
-    if ($kind -eq "ridge") {
+    if ($kind -in $own) {
         $list = @("`"$fixtures`"", "--tabs", $c.tabs, "--load", $c.load)
         if ($c.churn) { $list += "--churn", $c.churn, "--block", $block, "--delay", $quietSeconds,"--hold", $holdSeconds, "--period", $periodSeconds, "--rest", $restSeconds }
+        if ($c.scenario -eq "sleeping") { $list += "--sleep", $quietSeconds }
         $launch.watch = [Diagnostics.Stopwatch]::StartNew()
-        $launch.process = Start-Process $benchExe -PassThru -ArgumentList $list -RedirectStandardOutput $launch.output -RedirectStandardError "$($launch.output).err"
+        $launch.process = Start-Process $exes[$kind] -PassThru -ArgumentList $list -RedirectStandardOutput $launch.output -RedirectStandardError "$($launch.output).err"
     }
     else {
         $list = Edge-Arguments $launch @(foreach ($n in 1..$c.load) { Page $n })
@@ -371,7 +382,7 @@ function Measure-Launch($c, [string]$kind, [int]$run, [int]$order) {
         Start-One $launch $c $kind
         Begin-Phase $launch
         Rest $launch $SettleSeconds
-        if ($kind -eq "ridge") {
+        if ($kind -in $own) {
             # Normally long past. When it is not, the sample waits for every page, and phase_s shows it.
             $allLoaded = Wait-Mark $launch "allloaded" 120
             $loaded = $c.load; $evidence = "the program's own tab gates"
@@ -380,6 +391,7 @@ function Measure-Launch($c, [string]$kind, [int]$run, [int]$order) {
         switch ($c.scenario) {
             "inactive" { Begin-Phase $launch; Rest $launch 120; End-Phase $launch @at "after 2 more minutes" }
             "idle" { foreach ($minute in 1..$IdleMinutes) { Begin-Phase $launch; Rest $launch 60; End-Phase $launch @at "idle minute $minute" } }
+            "sleeping" { Wait-Mark $launch "asleep" ($quietSeconds + 60) | Out-Null; Begin-Phase $launch; Rest $launch $SettleSeconds; End-Phase $launch @at "9 asleep" }
             "window" {
                 [Win]::ShowWindow($launch.handle, 6) | Out-Null
                 if (-not (Until { [Win]::IsIconic($launch.handle) } 10 50)) { Stop-Launch "the window did not minimise" }
@@ -398,7 +410,7 @@ function Measure-Launch($c, [string]$kind, [int]$run, [int]$order) {
                 # longer one would let a browser give more memory back.
                 $next = $launch.shown + 1000 * $quietSeconds
                 for ($cycle = $block; $cycle -le $c.churn; $cycle += $block) {
-                    if ($kind -eq "ridge") { Wait-Mark $launch "cycle$cycle" ($quietSeconds + $restSeconds + $block * ($periodSeconds + 30)) | Out-Null }
+                    if ($kind -in $own) { Wait-Mark $launch "cycle$cycle" ($quietSeconds + $restSeconds + $block * ($periodSeconds + 30)) | Out-Null }
                     else {
                         $pause = $next - $launch.watch.ElapsedMilliseconds
                         if ($pause -gt 0) { Start-Sleep -Milliseconds $pause }
@@ -466,6 +478,8 @@ try {
                 # sides have the same number of launches.
                 $order = [string[]]$c.kinds.Clone()
                 if ($run % 2 -eq 0) { [array]::Reverse($order) }
+                # With four, the start also moves on each time, so none always goes first or follows the same one.
+                if ($order.Count -gt 2) { $order = [string[]]@(foreach ($i in 0..($order.Count - 1)) { $order[($i + $run - 1) % $order.Count] }) }
                 foreach ($i in 0..($order.Count - 1)) { Measure-Launch $c $order[$i] $run ($i + 1) }
             }
             if ($script:lowest -lt $FloorMiB) {
@@ -492,13 +506,14 @@ finally {
             $first = $group.Group[0]
             $same = @($rows | Where-Object { $_.scenario -eq $first.scenario -and $_.condition -eq $first.condition })
             $sides = @{}
-            foreach ($kind in $both) { $sides[$kind] = @($group.Group | Where-Object { $_.kind -eq $kind -and $_.complete -eq "True" }) }
+            $here = if ($first.scenario -eq "opening") { @("before", "ridge", "native", "edge") } else { $both }
+            foreach ($kind in $here) { $sides[$kind] = @($group.Group | Where-Object { $_.kind -eq $kind -and $_.complete -eq "True" }) }
             $unconfirmed = @($group.Group | Where-Object { $_.complete -eq "True" -and $_.pages_loaded -ne $_.pages_requested }).Count
-            $comparable = if ($first.scenario -eq "unstarted") { "no: Ridge only" }
-                elseif ($sides.ridge.Count -lt $needed -or $sides.edge.Count -lt $needed) { "no: fewer than $needed complete runs on a side" }
+            $comparable = if ($first.scenario -in "unstarted", "sleeping") { "no: Ridge only" }
+                elseif (@($here | Where-Object { $sides[$_].Count -lt $needed }).Count) { "no: fewer than $needed complete runs on a side" }
                 elseif ($unconfirmed) { "with care: $unconfirmed row(s) without a confirmed page count" }
                 else { "yes" }
-            foreach ($kind in $both) {
+            foreach ($kind in $here) {
                 if (-not $sides[$kind].Count) { continue }
                 foreach ($measure in $measures) {
                     $values = @($sides[$kind] | Where-Object { $_.$measure -ne "" } | ForEach-Object { [double]$_.$measure } | Sort-Object)

@@ -7,6 +7,7 @@ internal static class Cases
 {
     private static readonly string[] Everywhere =
     [
+        "a tab sleeps after its wait", "a chosen tab does not sleep", "a tab that cannot sleep waits again",
         "standard users only", "exact destinations only", "every request is answered by the host",
         "content hidden until validated",
         "stale and cancelled completions are ignored", "a failed process stays hidden",
@@ -54,6 +55,42 @@ internal static class Cases
     {
         var tab = Fixtures.Tabs[0];
         var page = tab.Page;
+
+        yield return ("a tab sleeps after its wait", () =>
+        {
+            var sleep = new TabSleep(3, TimeSpan.FromMinutes(15));
+            static TimeSpan At(double minutes) => TimeSpan.FromMinutes(minutes);
+            Same(null, sleep.Wait(At(0)));
+            sleep.Left(1, At(0));
+            sleep.Left(2, At(5));
+            sleep.Left(1, At(10)); // said again: the wait does not start again
+            Same(At(5), sleep.Wait(At(10))!.Value);
+            Same(0, sleep.Due(At(14.9)).Count);
+            True(sleep.Due(At(15)).SequenceEqual([1]), "only the first is due");
+            Same(TimeSpan.Zero, sleep.Wait(At(16))!.Value);
+            sleep.Settled(1); // asleep
+            Same(At(4), sleep.Wait(At(16))!.Value);
+            True(sleep.Due(At(20)).SequenceEqual([2]), "then the second");
+        });
+
+        yield return ("a chosen tab does not sleep", () =>
+        {
+            var sleep = new TabSleep(2, TabSleep.Default);
+            sleep.Left(0, TimeSpan.Zero);
+            sleep.Settled(0); // on screen again
+            Same(0, sleep.Due(TimeSpan.FromDays(1)).Count);
+            Same(null, sleep.Wait(TimeSpan.FromDays(1)));
+        });
+
+        yield return ("a tab that cannot sleep waits again", () =>
+        {
+            var sleep = new TabSleep(2, TimeSpan.FromMinutes(15));
+            sleep.Left(1, TimeSpan.Zero);
+            sleep.Again(1, TimeSpan.FromMinutes(15));
+            sleep.Again(0, TimeSpan.FromMinutes(15)); // was not waiting, so still is not
+            Same(0, sleep.Due(TimeSpan.FromMinutes(29)).Count);
+            True(sleep.Due(TimeSpan.FromMinutes(30)).SequenceEqual([1]));
+        });
 
         yield return ("standard users only", () =>
         {
