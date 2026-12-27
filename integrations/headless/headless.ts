@@ -361,7 +361,11 @@ async function visitSite(pipe: Pipe, request: Request, site: Site): Promise<Omit
     }
     const file = site.file(url);
     if (url === start) served = true;
-    if (!file && page.missing.length < 10) page.missing.push(plain(new URL(url).pathname));
+    if (!file) {
+      // A browser may ask for one file several times. Each is listed once, so that it hides no other.
+      const name = plain(new URL(url).pathname);
+      if (page.missing.length < 10 && !page.missing.includes(name)) page.missing.push(name);
+    }
     answer("Fetch.fulfillRequest", {
       requestId, responseCode: file ? 200 : 404, body: (file?.data ?? Buffer.alloc(0)).toString("base64"),
       responseHeaders: [
