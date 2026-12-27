@@ -17,6 +17,7 @@ Developer previews only; nothing here is a release. Each version's details are i
 ### Groundwork for 0.12, not used by the window
 
 - A profile library: separate browser data per profile, guest and agent sessions that leave nothing, recovery from interrupted changes, settings-only backup.
+- One profile service for the window ([profile API](docs/profile-api.md)), and a check with a real WebView2 in Windows Sandbox. Built, not run.
 - A resumable account checklist, simulated only. Real accounts are off by a constant. Google does not allow sign-in in WebView2.
 - MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
 - Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.

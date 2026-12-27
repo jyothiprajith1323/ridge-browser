@@ -1,6 +1,6 @@
 # Profile management
 
-A library (`apps/native-shell/src/Ridge.Profiles`), not yet used by the shell. The [v0.12 gate](V0_12_REQUIREMENTS.md) allows policy code with unit tests before 0.11 is accepted, and nothing here opens a window or a connection. It differs from that draft in three ways: it is a library of its own beside `Ridge.Shell.Policy`, it names five kinds of profile, and it adds guest and agent sessions. Opening a profile looks for links in the folders it hands out, not in everything the engine has written; deleting looks at everything.
+A library (`apps/native-shell/src/Ridge.Profiles`), not yet used by the shell. The shell uses it through one class, described in the [profile API](profile-api.md). The [v0.12 gate](V0_12_REQUIREMENTS.md) allows policy code with unit tests before 0.11 is accepted, and nothing here opens a window or a connection. It differs from that draft in three ways: it is a library of its own beside `Ridge.Shell.Policy`, it names five kinds of profile, and it adds guest and agent sessions. Opening a profile looks for links in the folders it hands out, not in everything the engine has written; deleting looks at everything.
 
 ## What exists
 
@@ -33,7 +33,7 @@ A separate folder is still not a security boundary: any program running as the s
 - Names are 1 to 40 visible characters and never part of a path. Control and direction-changing characters are refused.
 - Avatars come from a fixed list. No picture is read or fetched.
 - Settings are the sidebar, tab discarding and tab restoring. No security setting exists there.
-- A profile can be open once. Switching opens the next profile before closing the current one, so a failure leaves the person where they were.
+- A profile can be open once. A switch takes the next profile's place, stops the current engine, then hands over. A failure at any step leaves the person where they were.
 - Deleting needs the profile's exact name, and is refused while it is open, while an engine still runs in it, or when it contains a link.
 - A backup holds the name, kind, avatar and settings. Browser data, sign-ins and the migration checklist are never in it, so a restored profile starts signed out.
 - If another program holds some files, deleting says so. The profile is already gone from the list, and `Recover` finishes at the next start.
@@ -61,6 +61,11 @@ rp create "Research" research
 rp list
 ```
 
-## For the shell
+## Checking separation on Windows
 
-Open a profile with `ProfileStore.Open`, give `BrowserData` to one engine environment, stop that engine, then dispose the profile. Call `Recover` once at start. A profile switcher needs only `ProfileEntry` (ID, name, kind, avatar).
+`apps/native-shell/live-profiles` checks the rules with a real WebView2 and made-up values. It runs only inside Windows Sandbox, as a throwaway user, without a network, and refuses to run anywhere else. **It has not run yet**; CI only builds it and checks that it refuses.
+
+1. On Linux: `apps/native-shell/live-profiles/sandbox/prepare-input.sh COMMIT NEWFOLDER`.
+2. Put the official offline Evergreen installer into `NEWFOLDER/webview2/` and copy the folder to `C:\RidgeLive\input-s3`. Make an empty `C:\RidgeLive\results-s3`.
+3. Close any other Windows Sandbox. Open `sandbox/ridge-profiles.wsb`.
+4. Read `exit-code.txt` in the new folder under `results-s3`: 0 all passed, 1 failed, 2 could not run, 3 a row proves nothing.

@@ -150,7 +150,7 @@ jobs:
           global-json-file: apps/native-shell/global.json
       - name: Locked restore and build
         run: |
-          $projects = "tests/Ridge.Shell.Tests", "tests/Ridge.Profiles.Tests", "src/Ridge.Profiles.Tool", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live"
+          $projects = "tests/Ridge.Shell.Tests", "tests/Ridge.Profiles.Tests", "src/Ridge.Profiles.Tool", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live", "live-profiles/Ridge.Profiles.Live"
           foreach ($project in $projects) {
             dotnet restore $project --locked-mode
             if ($LASTEXITCODE -ne 0) { throw "restore $project" }
@@ -161,11 +161,20 @@ jobs:
         run: dotnet tests/Ridge.Shell.Tests/bin/Release/net10.0/Ridge.Shell.Tests.dll
       - name: Profile and migration tests, every expected case
         run: dotnet tests/Ridge.Profiles.Tests/bin/Release/net10.0/Ridge.Profiles.Tests.dll
-      - name: The live script parses
+      - name: The live scripts parse
         run: |
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/live-check.ps1), [ref]$null, [ref]$errors) | Out-Null
-          if ($errors) { $errors; throw "live-check.ps1 does not parse" }
+          foreach ($script in "scripts/live-check.ps1", "live-profiles/sandbox/sandbox-run-profiles.ps1") {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors; throw "$script does not parse" }
+          }
+      - name: The profile check refuses to run outside its Sandbox
+        if: runner.os == 'Windows'
+        run: |
+          $out = & live-profiles/Ridge.Profiles.Live/bin/Release/net10.0-windows/Ridge.Profiles.Live.exe | Out-String
+          $out
+          if ($LASTEXITCODE -ne 2 -or $out -notmatch "BLOCKED") { throw "expected BLOCKED (2), got $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
   # Hosted Windows runners are elevated, so the only live behaviour they can show is refusal. A pass
   # here is NOT acceptance of the prototype.
   native-refusal:
