@@ -263,6 +263,13 @@ fn the_account_and_picture_are_the_owners_and_part_of_the_approval() {
     let draft = s.create("post", "News", "Text").unwrap().id;
     let post = s.request(draft, 1, "linkedin").unwrap();
     let photo = s.request(draft, 1, "instagram").unwrap();
+    // Too long is refused before anyone is asked. Characters count, not bytes.
+    for (place, most) in [("linkedin", 3000), ("instagram", 2200)] {
+        let fits = s.create("post", "", &"é".repeat(most)).unwrap().id;
+        let long = s.create("post", "", &"é".repeat(most + 1)).unwrap().id;
+        assert!(s.request(fits, 1, place).is_ok());
+        assert_eq!(s.request(long, 1, place), Err(Refusal::Invalid));
+    }
     let mut owner = pretend();
     assert_eq!(owner.approve(post.id, &post.digest), Err(Refusal::Invalid));
     let good = "https://pictures.example/a.jpg";
@@ -355,6 +362,13 @@ fn a_workspace_of_the_first_version_is_upgraded() {
     assert_eq!(space.history(None, 10).unwrap().len(), 1);
     let next = place.session().create("note", "", "x").unwrap();
     assert_eq!(next.id, 3, "a deleted number is not used again");
+    let mut space = space;
+    space.limit(ME.0, ME.1, "calls", 100).unwrap();
+    for (group, tool) in [(Group::Mail, "mail.read")] {
+        assert_eq!(place.session().permit(tool), Err(Refusal::NotAllowed));
+        space.allow(ME.0, ME.1, group, true).unwrap();
+        place.session().permit(tool).unwrap();
+    }
     drop(space);
     // One that is not quite the first version is left alone.
     old("CREATE TABLE extra(x);");
