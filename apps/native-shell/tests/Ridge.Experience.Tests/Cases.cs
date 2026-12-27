@@ -890,7 +890,7 @@ internal static class Cases
     {
         yield return ("a tab says its group and its pair", () =>
         {
-            var (shell, _, one, two) = Pair();
+            var (shell, _, one, two, _) = Pair();
             var group = shell.Session.Group(one, "Review")!;
             True(one.Spoken.Contains("in Review") && !two.Spoken.Contains("in Review"), one.Spoken);
             shell.Rename(group, "Later");

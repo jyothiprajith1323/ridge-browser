@@ -78,6 +78,8 @@ internal static class Renderer
         yield return new("across-200", 1366, 768, 2, Across(On("https://docs.example/guides/layout")));
         yield return new("across-compact", 1366, 768, 1, Across(s => { On("https://docs.example/")(s); s.Settings["appearance.density"] = "compact"; }));
         yield return new("across-many", 1366, 768, 1, Across(Many));
+        // The open tab plays sound while the tabs are as narrow as they get: its site must still be readable.
+        yield return new("across-many-sound", 1366, 768, 1, Across(s => { Many(s); On("https://music.example/")(s); }));
         yield return new("across-small", 640, 480, 1, Across(On("https://docs.example/guides")));
         yield return new("across-smallest-130", 480, 360, 1, Across(s => { s.Settings["accessibility.scale"] = "130"; On("https://docs.example/guides")(s); }));
         yield return new("across-focus-mode", 1366, 768, 1, Across(Run("view.focus")));
