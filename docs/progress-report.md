@@ -71,7 +71,7 @@ The four-way test finished at 19:38: eight rounds each, all complete. One uncoun
 - **Closing is faster**, in all 8 rounds. The program itself ends no sooner: 0.6 s for both.
 - **Faster opening is not shown.** New Ridge won only 4 of 8 rounds.
 - **The Rust window passed its test.** It won all 8 rounds, by 0.70 s, and the limit was 0.4 s. It has no real controls and no screen-reader support, so this is its best case.
-- Edge used 127 MiB in run 14 and 226 MiB here. The reason is not known, so do not rely on either gap yet.
+- Edge used 127 MiB in run 14 and 226 MiB here. Most likely 226 is a start-up moment and 127 the steady figure, so do not say that Ridge uses half the memory of Edge.
 
 ### Sleeping tabs: ten open, then nine asleep (medians)
 

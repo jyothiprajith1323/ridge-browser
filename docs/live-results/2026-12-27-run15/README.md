@@ -15,7 +15,7 @@
 - **Closing is faster in all 8 rounds.** The window goes sooner; the program ends no sooner.
 - **Faster opening is not shown.** New Ridge drew the page before old Ridge in 4 of 8 rounds. The medians differ by 0.17 s, less than the spread.
 - **The Rust window was faster than new Ridge in all 8 rounds**, by 0.70 s at the median. The limit for continuing was 0.4 s. It has no controls and no screen-reader support, so this is its best case.
-- Edge's figures come from its window and tab titles; the others report their own times. Edge was still busy after opening (11% of one core, others under 1%), and its memory was 127 MiB in run 14. The reason is not known, so the memory gap to Edge should not be relied on.
+- Corrected later: all four programs are timed from outside, by the same script. Edge's memory here was read about 32 s after launch, with 12 processes still open. Run 14 read it at 37 s or later, with 7 processes, and got 127 MiB. So 226 MiB is most likely a start-up moment, and about 127 MiB the steady figure. This is strongly supported, not proven, so no claim that Ridge uses half of Edge's memory stands.
 
 ## Ten tabs, nine put to sleep
 
