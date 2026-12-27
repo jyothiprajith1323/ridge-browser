@@ -136,12 +136,12 @@ fn begin(
         serve(&view, window, tab, env)?;
         watch(&view, window, tab)?;
         keyboard(&controller, window, tab)?;
-        let (address, first) = with(|s| {
+        let address = with(|s| {
             s.views[tab].ruled = true;
-            (s.views[tab].page.address.clone(), !std::mem::replace(&mut s.ready, true))
+            s.views[tab].page.address.clone()
         });
         view.Navigate(&wide(&address))?;
-        if first {
+        if !with(|s| std::mem::replace(&mut s.ready, true)) {
             shell::begin_benchmark(window);
         }
         Ok(())
@@ -215,7 +215,10 @@ fn keyboard(controller: &ICoreWebView2Controller, window: HWND, tab: usize) -> R
         )?;
         controller.add_GotFocus(
             &FocusChangedEventHandler::create(Box::new(move |_, _| {
-                with(|s| s.focus.in_page |= s.focus.selected == tab);
+                // The news can be late: our own controls may have the keyboard back already.
+                if !shell::chrome_has_focus(window) {
+                    with(|s| s.focus.in_page |= s.focus.selected == tab);
+                }
                 shell::redraw(window);
                 Ok(())
             })),

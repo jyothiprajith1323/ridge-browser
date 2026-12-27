@@ -1,12 +1,15 @@
 //! Screen-reader support: UI Automation fragment providers for the controls this window draws itself.
 //!
-//! Why not standard controls: Windows' own buttons would bring a name, a role and Invoke for free, but
-//! not the tab role with an owner-drawn look, not the maximise button that Windows 11 offers its snap
-//! layouts on, and not a source for the refusal announcement. Those three need this file anyway.
+//! Why not standard controls: they would bring names, roles and patterns for free, tabs included. But
+//! Windows 11 offers its snap layouts only where this window itself reports a maximise button, which a
+//! child control would cover. And with one window, one layout serves drawing, the mouse and the
+//! rectangles here. That this is also the smaller way is a judgement: the other was not built.
 //!
 //! Objects here hold no data. They look at the window's state on each call, so a name or a state can
 //! never be out of date. UseComThreading together with `Agile = false` keeps every call on the window's
 //! own thread, where that state is. A call that comes too early or too late gets an error, not a crash.
+#![allow(non_upper_case_globals)] // Windows' names for its constants, used in patterns
+
 use crate::{
     chrome::{children, parent, sibling, Element, Hit},
     shell::{chrome_has_focus, focus_on, peek, post, State, PRESS},

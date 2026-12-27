@@ -35,8 +35,10 @@ numbers are not theirs.
 ## Screen readers
 
 The window draws its controls itself and describes them to UI Automation (`src/access.rs`). Windows' own
-buttons would give name, role and press for free, but not the tab role with our own drawing, not the
-Windows 11 snap menu on the maximise button, and not a source for the refusal announcement.
+controls would give names, roles and actions for free, tabs included. They were not used because the
+Windows 11 snap menu needs the window itself, not a child control, under the mouse at the maximise button,
+and because one layout then serves drawing, the mouse and the screen reader's rectangles. We expect this
+to be the smaller way too, but the other way was not built.
 
 To check by hand on Windows, with Accessibility Insights and Narrator: whether Windows also lists the
 hidden system title bar's buttons, so that each appears twice; and whether the page follows the controls.
