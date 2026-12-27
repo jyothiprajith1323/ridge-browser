@@ -1,5 +1,7 @@
 assistant::a_damaged_or_foreign_file_is_refused
 assistant::a_draft_is_kept_and_edited_by_revision
+assistant::a_held_file_is_waited_for_but_not_for_long
+assistant::a_name_that_is_off_stays_off_in_a_new_profile
 assistant::calendar_and_folders_are_the_owners_choice
 assistant::deleted_text_leaves_the_file
 assistant::draft_bounds_hold
