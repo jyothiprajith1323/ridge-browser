@@ -29,12 +29,13 @@ const SENDING: i64 = 300;
 /// Where an approved text can go. `practice` writes nowhere.
 pub const DESTINATIONS: [&str; 1] = ["practice"];
 /// What is counted each day, with the first limit.
-pub const LIMITS: [(&str, i64); 5] = [
+pub const LIMITS: [(&str, i64); 6] = [
     ("calls", 1000),
     ("drafts", 100),
     ("pages", 100),
     ("requests", 20),
     ("research", 100),
+    ("mail", 100),
 ];
 /// What the owner can pick for a profile, and how many.
 const CHOICES: [&str; 1] = ["site"];
@@ -42,7 +43,10 @@ const MAX_CHOICES: i64 = 100;
 type Tool = (&'static str, &'static str, Group, Option<&'static str>);
 /// The tools of the separate programs: the word they ask with, the word in the history, the
 /// permission, and what a call uses up.
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 8] = [
+    ("mail.search", "mail.search", Group::Mail, Some("mail")),
+    ("mail.read", "mail.read", Group::Mail, Some("mail")),
+    ("mail.draft", "mail.draft", Group::Mail, Some("mail")),
     ("list", "page.list", Group::Pages, None),
     ("check", "page.check", Group::Pages, Some("pages")),
     ("screenshot", "page.screenshot", Group::Pages, Some("pages")),
@@ -149,14 +153,16 @@ pub enum Group {
     Pages,
     Requests,
     Research,
+    Mail,
 }
 impl Group {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Drafts,
         Self::Tasks,
         Self::Pages,
         Self::Requests,
         Self::Research,
+        Self::Mail,
     ];
     pub fn parse(word: &str) -> Outcome<Self> {
         Self::ALL
@@ -171,6 +177,7 @@ impl Group {
             Self::Pages => "pages",
             Self::Requests => "requests",
             Self::Research => "research",
+            Self::Mail => "mail",
         }
     }
     /// Before the owner has decided anything.

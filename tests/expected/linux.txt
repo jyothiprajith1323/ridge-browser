@@ -6,6 +6,7 @@ assistant::history_has_no_content_and_is_pruned
 assistant::hostile_text_changes_nothing
 assistant::limits_last_through_restarts_and_end_with_the_day
 assistant::links_and_open_folders_are_refused
+assistant::mail_is_off_at_first_and_counted
 assistant::names_and_profiles_do_not_see_each_other
 assistant::permissions_are_separate_and_checked_at_each_call
 assistant::sessions_at_the_same_time_lose_nothing

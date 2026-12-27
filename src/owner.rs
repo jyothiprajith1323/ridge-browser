@@ -10,8 +10,8 @@ const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMA
   off [NAME] | on [NAME]
   requests | review ID | refuse ID | send ID
   settle ID sent|failed                      after you have looked at the destination
-  allow | deny NAME PROFILE drafts|tasks|pages|requests|research
-  limit NAME PROFILE calls|drafts|pages|requests|research NUMBER
+  allow | deny NAME PROFILE drafts|tasks|pages|requests|research|mail
+  limit NAME PROFILE calls|drafts|pages|requests|research|mail NUMBER
   site add | remove PROFILE HOST             websites that may be read
   site list PROFILE
   task add NAME PROFILE once|daily|weekdays|weekly TIME TITLE INSTRUCTION
