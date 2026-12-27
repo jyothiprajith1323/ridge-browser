@@ -53,7 +53,8 @@ Each workspace holds up to 200 tabs and always has at least one. Closing the las
 - A restored or sleeping tab opens when it becomes the active one, however that happens. Other restored tabs stay unopened. A blocked, failed or offline tab is not tried again until Reload.
 - Closing the active tab selects the next tab in the list, or the previous one if it was last.
 - Closed tabs with an address go to that workspace's recently closed list: 25, newest first, in memory only. Reopening puts the tab back where it was, with its pin and with its group if that still exists.
-- Close other tabs keeps pinned tabs. Nothing puts a tab to sleep automatically.
+- Close other tabs keeps pinned tabs.
+- An engine with a sleep timer says how long it waits, and settings show that time. A tab on screen never sleeps by itself, and one that plays sound stays awake.
 
 **Old tabs.** Off by default. Settings > Tabs can offer to close tabs not used for 7, 14 or 30 days. The offer appears when Ridge starts or the setting changes; nothing closes until it is accepted. Pinned tabs, new tabs and the tab open in each workspace stay. "Undo" puts all of them back where they were, without opening them. While this is on, the time each tab was last used is saved in the session file.
 
@@ -165,6 +166,6 @@ Ctrl+Shift+F turns it on or off, and Escape ends it as its last step. The sideba
 | Simulated in the design preview (layout) | Pages, sound, sleep and permissions. The preview is permanently labelled |
 | With no engine connected | Every address is refused. Back, forward, reload, stop, mute and sleep are unavailable, with a reason |
 | Stated in settings, enforced by the engine host | Downloads, site permissions and windows opened by pages are always refused |
-| Not built | Creating and switching profiles, a download folder, automatic sleep, memory by tab, managing assistant connections, updates |
+| Not built | Creating and switching profiles, a download folder, memory by tab, managing assistant connections, updates |
 
 The [0.11 prototype](native-shell.md) is a separate window with two fixed local pages. It does not use this model.

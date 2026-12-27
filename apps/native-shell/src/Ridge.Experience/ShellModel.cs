@@ -25,6 +25,10 @@ public sealed class ShellModel : Observable
     public Session Session { get; }
     public IEngine Engine { get; }
     public SettingValues Settings { get; }
+    /// <summary>Whether the host keeps the session after Ridge closes. When not, nothing in the chrome says it does.</summary>
+    public bool Saves { get; }
+    /// <summary>The settings as they are true here.</summary>
+    public IReadOnlyList<Setting> SettingList => SettingsSchema.For(Saves, Engine.SleepsAfter, Engine.Profile);
 
     /// <summary>Ask the window to put the caret in the address field.</summary>
     public event Action? AddressWanted;
@@ -65,9 +69,13 @@ public sealed class ShellModel : Observable
     /// <summary>A page state drawn by Ridge: loading, blocked, stopped, asleep or not reachable.</summary>
     public bool ShowsState => surface == Surface.Page && !Tab.IsHome && (Tab.Suspended || Tab.State != PageState.Ready);
 
-    public ShellModel(Session session, IEngine engine, SettingValues settings)
+    /// <param name="session">The workspaces and tabs.</param>
+    /// <param name="engine">What opens pages.</param>
+    /// <param name="settings">The chosen values.</param>
+    /// <param name="saves">Pass true only when the host writes the session to disk and reads it back.</param>
+    public ShellModel(Session session, IEngine engine, SettingValues settings, bool saves = false)
     {
-        (Session, Engine, Settings) = (session, engine, settings);
+        (Session, Engine, Settings, Saves) = (session, engine, settings, saves);
         last = session.Active;
         collapsed = settings.On("startup.sidebar");
         engine.Reported += Report;
@@ -178,6 +186,7 @@ public sealed class ShellModel : Observable
             "tab.ungroup" when !Tab.Grouped => "This tab is not in a group",
             "workspace.up" when Session.Workspaces.IndexOf(Session.Current) == 0 => "Already first",
             "workspace.down" when Session.Workspaces.IndexOf(Session.Current) == Session.Workspaces.Count - 1 => "Already last",
+            "tab.tidy" when !Saves => "This version keeps no tabs after it closes",
             "tab.tidy" when Settings["tabs.tidy"] == "off" => "Choose after how many days in Tabs settings first",
             "tab.tidy" when Idle().Count == 0 => "No tab is that old",
             "workspace.undo" when undo is null => "Nothing was deleted since Ridge started",
@@ -329,7 +338,7 @@ public sealed class ShellModel : Observable
         else Say(by < 0 ? "It is already first in its section." : "It is already last in its section.");
     }
 
-    private List<Tab> Idle() => Settings["tabs.tidy"] is var days && days != "off" ? Session.Idle(TimeSpan.FromDays(int.Parse(days))) : [];
+    private List<Tab> Idle() => Saves && Settings["tabs.tidy"] is var days && days != "off" ? Session.Idle(TimeSpan.FromDays(int.Parse(days))) : [];
 
     /// <summary>Called once at the start, after <see cref="Wake"/>, and when the setting changes. It only asks.</summary>
     public void OfferTidy()
@@ -401,7 +410,7 @@ public sealed class ShellModel : Observable
         }
         Say(address.Length == 0 ? "This address cannot be saved."
             : list.Any(l => l.Address == address) ? already
-            : Session.Add(list, Tab.Title, address) ? $"{done}: {Tab.Title}."
+            : Session.Add(list, Tab.Title, address) ? $"{done}: {Tab.Title}.{(Saves ? "" : " Ridge forgets it when it closes.")}"
             : $"That list is full. It holds {Session.MaxLinks}.");
     }
 

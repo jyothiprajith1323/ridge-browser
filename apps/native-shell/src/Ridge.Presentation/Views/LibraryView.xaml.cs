@@ -69,7 +69,12 @@ public partial class LibraryView : UserControl
         AutomationProperties.SetName(this, kind.Title);
         AutomationProperties.SetName(Entries, kind.Title);
         Heading.Text = kind.Title;
-        Summary.Text = shell.Surface == Surface.Closed ? $"In {shell.Session.Current.Name}. Kept until Ridge closes." : kind.Summary;
+        Summary.Text = shell.Surface == Surface.Closed ? $"In {shell.Session.Current.Name}. Kept until Ridge closes." : shell.Saves ? kind.Summary : shell.Surface switch
+        {
+            Surface.Bookmarks => "Every workspace shares them. Ridge forgets them when it closes.",
+            Surface.Reading => "Pages to come back to. Ridge forgets them when it closes.",
+            _ => kind.Summary,
+        };
         var words = Palette.Words(Filter.Text);
         List<object> all = shell.Surface == Surface.Closed ? [.. shell.Session.Current.Closed] : [.. (IEnumerable<object>?)List ?? []];
         var shown = all.Where(o => Palette.Match(words, o is Tab t ? $"{t.Title} {t.Host}" : $"{((Link)o).Title} {((Link)o).Host}")).ToList();

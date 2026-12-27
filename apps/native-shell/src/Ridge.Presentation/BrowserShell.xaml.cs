@@ -89,6 +89,8 @@ public partial class BrowserShell : UserControl
         var scale = Scale;
         var larger = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
         Menus.Larger = larger;
+        // Tooltips have their own window too. Their style asks for this.
+        if (Application.Current is { } all) all.Resources["Larger"] = larger;
         foreach (var part in new FrameworkElement[] { Side, Bar, HomePart, StatePart, SettingsPart, LibraryPart, Over, StatusLine }) part.LayoutTransform = larger;
         if (ActualWidth > 0) Shell.Narrow = ActualWidth / scale < Wide;
     }
@@ -156,7 +158,7 @@ public partial class BrowserShell : UserControl
         if (tab.IsHome) return;
         var (glyph, title, text, retry) = tab switch
         {
-            { Suspended: true } => ("asleep", "This tab is asleep", "Its page was put away to free memory. It loads again when you wake it.", "Wake tab"),
+            { Suspended: true } => ("asleep", "This tab is asleep", "It is using little memory. Waking it shows the page again, and some pages may have to load again.", "Wake tab"),
             { State: PageState.Blocked } => ("blocked", "This page is blocked", tab.Notice ?? "Ridge did not open it.", "Try again"),
             { State: PageState.Failed } => ("stopped", "This page stopped", tab.Notice ?? "Its process ended. Nothing is reloaded until you ask.", "Reload"),
             { State: PageState.Offline } => ("offline", "This page cannot be reached", tab.Notice ?? "The site did not answer.", "Try again"),
@@ -290,7 +292,14 @@ public partial class BrowserShell : UserControl
         quiet.Start();
     }
 
-    private void Speak(string text) => UIElementAutomationPeer.CreatePeerForElement(this)?.RaiseNotificationEvent(
-        Shell.Alert ? AutomationNotificationKind.ActionAborted : AutomationNotificationKind.ActionCompleted,
-        AutomationNotificationProcessing.ImportantMostRecent, text, "ridge.status");
+    /// <summary>How often something was given to a screen reader. The live checks count it during a flood of refusals.</summary>
+    public int Spoken { get; private set; }
+
+    private void Speak(string text)
+    {
+        Spoken++;
+        UIElementAutomationPeer.CreatePeerForElement(this)?.RaiseNotificationEvent(
+            Shell.Alert ? AutomationNotificationKind.ActionAborted : AutomationNotificationKind.ActionCompleted,
+            AutomationNotificationProcessing.ImportantMostRecent, text, "ridge.status");
+    }
 }

@@ -17,6 +17,7 @@ internal sealed class FakeEngine : IEngine
 
     public bool Simulated => true;
     public Ability Abilities { get; set; } = Ability.Navigate | Ability.History | Ability.Reload | Ability.Mute | Ability.Suspend;
+    public TimeSpan? SleepsAfter { get; set; }
     public ProfileContext Profile { get; } = new("fake", "Fake", true);
 
     public string? Refusal(string address) { Asked.Add(address); return Refuse; }

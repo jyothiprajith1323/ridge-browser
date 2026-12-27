@@ -21,7 +21,7 @@ namespace Ridge.Preview;
 /// </summary>
 internal static class Renderer
 {
-    private sealed record Scene(string Name, int Width, int Height, double Scale, Action<ShellModel> Set, Action<PreviewFrame>? Then = null);
+    private sealed record Scene(string Name, int Width, int Height, double Scale, Action<ShellModel> Set, Action<PreviewFrame>? Then = null, bool Saves = true);
 
     private static readonly List<string> Problems = [];
 
@@ -125,6 +125,8 @@ internal static class Renderer
         yield return new("workspace-edit-200", 1366, 768, 2, Run("workspace.edit"));
         yield return new("workspace-delete", 1366, 768, 1, Run("workspace.delete"));
         foreach (var section in SettingsSchema.Sections) yield return new($"settings-{section.Id}", 1366, 768, 1, s => s.ShowSettings(section.Id));
+        // What a host that saves nothing says, as the 0.11 prototype does.
+        foreach (var section in new[] { "startup", "tabs", "privacy" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
         yield return new("settings-1920x1080", 1920, 1080, 1, s => s.ShowSettings("appearance"));
         yield return new("settings-150", 1366, 768, 1.5, s => s.ShowSettings("appearance"));
         yield return new("settings-200", 1366, 768, 2, s => s.ShowSettings("appearance"));
@@ -164,6 +166,7 @@ internal static class Renderer
         Draw(folder, new("contrast-across", 1366, 768, 1, s => { s.Settings["tabs.layout"] = "horizontal"; On("https://docs.example/guides")(s); }));
         Draw(folder, new("contrast-settings", 1366, 768, 1, s => s.ShowSettings("appearance")));
         Theme.Contrast(app, false);
+        Tooltips();
         Panels(folder);
         Sheet(folder);
         File.WriteAllLines(Path.Combine(folder, "checks.txt"), [$"{count + 5} pictures", $"{Problems.Count} problems", .. Problems]);
@@ -176,7 +179,7 @@ internal static class Renderer
         {
             var settings = new SettingValues();
             settings["accessibility.motion"] = "off";
-            var shell = new ShellModel(Sample.Session(), new SyntheticEngine(instant: true), settings);
+            var shell = new ShellModel(Sample.Session(), new SyntheticEngine(instant: true), settings, scene.Saves);
             var frame = new PreviewFrame(shell) { Width = scene.Width / scene.Scale, Height = scene.Height / scene.Scale };
             using var source = Host(frame, scene.Scale);
             Pump();
@@ -191,6 +194,27 @@ internal static class Renderer
         {
             Problems.Add($"{scene.Name}: {error}");
         }
+    }
+
+    /// <summary>A tooltip has its own window, so the size of the interface has to reach it separately.</summary>
+    private static void Tooltips()
+    {
+        static double Wide(string size)
+        {
+            var settings = new SettingValues();
+            settings["accessibility.scale"] = size;
+            _ = new BrowserShell(new ShellModel(Sample.Session(), new SyntheticEngine(instant: true), settings));
+            var tip = new ToolTip();
+            tip.BeginInit();
+            tip.Content = "Reopen closed tab";
+            tip.EndInit();
+            tip.ApplyTemplate();
+            tip.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+            return tip.DesiredSize.Width;
+        }
+        var (normal, large) = (Wide("100"), Wide("130"));
+        if (normal < 40 || Math.Abs(large / normal - 1.3) > 0.05) Problems.Add($"a tooltip is {normal:0} wide at 100 % and {large:0} at 130 %");
+        Wide("100");
     }
 
     /// <summary>A window without the visible style. It is never shown, so it cannot take focus from anything.</summary>
