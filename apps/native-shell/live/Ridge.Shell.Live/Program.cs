@@ -2,7 +2,10 @@
 // local pages. Run only as a standard user on an isolated desktop: the same startup checks as the
 // application decide, and there is no way past them.
 //
-//   Ridge.Shell.Live <folder for screenshots> [--isolated]
+//   Ridge.Shell.Live <folder for screenshots> [--isolated] [--trusted-server <file.pfx>]
+//
+// --trusted-server serves the client-certificate page with a certificate this desktop already trusts.
+// Only the disposable Sandbox makes and trusts one; the harness never changes what is trusted.
 //
 // Without --isolated, rows that would touch other things on the machine if a refusal failed (another
 // application, a Downloads folder, a picker of windows, files or certificates) are not run.
@@ -26,6 +29,13 @@ internal static partial class LiveProgram
     [STAThread]
     private static int Main(string[] args)
     {
+        var at = Array.IndexOf(args, "--trusted-server");
+        var trusted = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        if (at >= 0 && (trusted is null || !args.Contains("--isolated") || Environment.UserName != "ridgelive"))
+        {
+            Console.WriteLine("BLOCKED live checks: --trusted-server is only for the disposable Sandbox's own test user");
+            return 2;
+        }
         var code = Program.Start(out var session, out var runtime);
         if (code != Program.Ok)
         {
@@ -45,7 +55,9 @@ internal static partial class LiveProgram
         }
         using var secure = new Loopback(tls: true);
         using var plain = new Loopback(tls: false);
-        using var asking = new Loopback(tls: true, clientCertificate: true);
+        using var asking = new Loopback(tls: true, clientCertificate: true, trusted);
+        // Something to send, so that a rule that failed would show. It belongs to nobody.
+        using var offer = trusted is null ? null : new ClientOffer();
         using var sink = new Loopback(tls: false);
         List<FixtureTab> tabs =
             [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, [])];
@@ -371,7 +383,11 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             // Seen on 2026-12-26: the engine refused the test server's own certificate and never asked
             // for one of ours. That is refused, but the row's handler did not run: not a pass, not a fail.
             if (refused.Contains((4, Denied.ClientCertificate)))
-                Record("client certificate request is cancelled", true, string.Join("+", first));
+            {
+                await Task.Delay(1000); // one sent in spite of the refusal would arrive by now
+                Record("client certificate request is cancelled", asking.ClientCertificates == 0 && !window.Gates[4].Visible,
+                    $"{string.Join("+", first)}; {asking.ClientCertificates} certificate(s) sent");
+            }
             else
                 Skip($"NOT TESTED client certificate handler ({ClientCertificateStop()})");
         }

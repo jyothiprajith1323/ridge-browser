@@ -17,8 +17,12 @@ one and Edge under the same milestones, for a before-and-after comparison.
 -BinDir folder runs prebuilt, self-contained builds instead of building, for a test desktop with no
 SDK (such as Windows Sandbox). The folder holds Preflight\, Shell\ and Live\, each a
 `dotnet publish -c Release -r win-x64 --self-contained` output; see docs/windows-sandbox.md.
+
+-TrustedServer file.pfx is handed to the harness for the client-certificate row. Only sandbox-run.ps1
+makes such a file, inside the disposable Sandbox. This script never changes what is trusted.
 #>
-param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated, [string]$BaselineExe = "", [string]$BinDir = "")
+param([string]$Results = "live-results", [int]$Runs = 5, [switch]$Isolated, [string]$BaselineExe = "", [string]$BinDir = "",
+    [string]$TrustedServer = "")
 
 $ErrorActionPreference = "Stop"
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = "1"
@@ -61,7 +65,7 @@ try {
     }
 
     # Rows that could touch other things on the machine run only when this desktop is a disposable one.
-    $harness = @(if ($Isolated) { "--isolated" })
+    $harness = @(if ($Isolated) { "--isolated" }; if ($TrustedServer) { "--trusted-server"; $TrustedServer })
     $shots = Join-Path $Results "screenshots"
     $(if ($BinDir) { & $bin.live $shots @harness } else { dotnet live/Ridge.Shell.Live/bin/Release/net10.0-windows/Ridge.Shell.Live.dll $shots @harness }) |
         Tee-Object (Join-Path $Results "events.txt")

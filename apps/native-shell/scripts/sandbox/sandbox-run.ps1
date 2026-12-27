@@ -8,7 +8,8 @@ What it does:
   2. Records the WebView2 Runtime version; installs the mapped offline Evergreen installer only if
      the runtime is missing or below 157. The install happens inside the disposable VM only.
   3. Copies the read-only input to a local folder and expands portable PowerShell 7.
-  4. Creates a throwaway local STANDARD user (member of Users only) with a random in-memory password.
+  4. Creates a throwaway local STANDARD user (member of Users only) with a random in-memory password,
+     and a one-day certificate for 127.0.0.1 that this VM alone trusts, for the client-certificate row.
   5. Runs live-check.ps1 -Isolated as that user (Secondary Logon, same interactive session, profile
      loaded) against the prebuilt binaries.
   6. Copies only that user's results folder to the mapped results folder.
@@ -148,6 +149,22 @@ if ($LASTEXITCODE -ne 0) { Finish 2 "BLOCKED: could not grant the throwaway user
 & icacls.exe $userResults /grant "${UserName}:(OI)(CI)M" /T /Q | Out-Null
 if ($LASTEXITCODE -ne 0) { Finish 2 "BLOCKED: could not grant the throwaway user its results folder" }
 
+# A server certificate the engine accepts, or it never gets as far as asking for a client certificate.
+# Trusted in this disposable VM only (the owner allowed that on 2026-12-27, for the Sandbox and nowhere
+# else): the account check at the top has already refused any other machine. The key stays in the work
+# folder, which is never copied out, and goes when the Sandbox closes.
+$trusted = Join-Path $Work "loopback.pfx"
+$made = New-SelfSignedCertificate -Subject "CN=Ridge Sandbox loopback" -CertStoreLocation "Cert:\LocalMachine\My" `
+    -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(1) `
+    -TextExtension "2.5.29.17={text}IPAddress=127.0.0.1", "2.5.29.37={text}1.3.6.1.5.5.7.3.1"
+[IO.File]::WriteAllBytes($trusted, $made.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx))
+$public = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (, $made.RawData)
+$store = New-Object System.Security.Cryptography.X509Certificates.X509Store "Root", "LocalMachine"
+$store.Open("ReadWrite")
+$store.Add($public)
+$store.Close()
+Note "loopback certificate trusted in this Sandbox only: $([bool](Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq $made.Thumbprint))"
+
 # Step 5: live-check as the standard user. -LoadUserProfile gives it its own profile and %TEMP%, so the
 # data-folder ownership checks test that user. A scheduled task is not used: an interactive task needs
 # the user signed in, and a non-interactive one gets no visible desktop (preflight would say BLOCKED).
@@ -175,7 +192,7 @@ if ($Accessibility) {
     }
     # The refusal rows of the live matrix too, without the measurements: one Sandbox start covers both.
     $p = Start-Process (Join-Path $Work "bin\Live\Ridge.Shell.Live.exe") -Credential $credential -LoadUserProfile -WorkingDirectory $userResults -PassThru `
-        -ArgumentList "`"$userResults\screenshots`"", "--isolated" -RedirectStandardOutput (Join-Path $userResults "events.txt") -RedirectStandardError (Join-Path $userResults "events-error.txt")
+        -ArgumentList "`"$userResults\screenshots`"", "--isolated", "--trusted-server", "`"$trusted`"" -RedirectStandardOutput (Join-Path $userResults "events.txt") -RedirectStandardError (Join-Path $userResults "events-error.txt")
     $null = $p.Handle
     if ($p.WaitForExit(300000)) {
         Note "event matrix exit $($p.ExitCode) (0 complete, 1 failed, 3 rows not run)"
@@ -208,7 +225,7 @@ if ($Bench) {
     Finish $code "measurements copied; close the sandbox to discard everything else"
 }
 $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"", "-Isolated",
-    "-Results", "`"$userResults\live-results`"", "-BinDir", "`"$Work\bin`"")
+    "-Results", "`"$userResults\live-results`"", "-BinDir", "`"$Work\bin`"", "-TrustedServer", "`"$trusted`"")
 # The startup comparison: a baseline build mapped as bin\Baseline is measured in the same rotation.
 $baseline = Join-Path $Work "bin\Baseline\Ridge.Shell.exe"
 if (Test-Path $baseline) { $arguments += @("-BaselineExe", "`"$baseline`"") }
