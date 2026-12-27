@@ -105,6 +105,7 @@ internal sealed class WebEngine : IEngine
     public Experience.ProfileContext Profile { get; } = new("temporary", "Temporary", true);
     public event Action<Guid, EngineReport>? Reported;
     public event Action<Guid, string>? Refused;
+    public event Action<Guid>? Focused;
 
     public string? Refusal(string address) =>
         stopped ? Restart
@@ -260,6 +261,7 @@ internal sealed class WebEngine : IEngine
                 Visibility = Visibility.Hidden,
             };
             AutomationProperties.SetName(view, $"{page.Site.Name} page");
+            view.GotFocus += (_, _) => { if (!page.Gone) Focused?.Invoke(page.Id); };
             page.View = view;
             Place(page.Id, view);
             // Before the wait, not after: a window closed during it still has a browser to wait for, or its
