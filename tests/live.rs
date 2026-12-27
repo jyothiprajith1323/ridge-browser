@@ -438,6 +438,8 @@ fn an_earlier_workspace_is_not_changed_by_looking() {
             .unwrap()
     };
     assert_eq!(off(&db), (2, true));
+    assert!(!place.says(&["enroll", "NOT A NAME", ME.1]).status.success());
+    assert_eq!(off(&db), (2, true));
     drop(db);
     assert!(place.says(&["enroll", ME.0, ME.1]).status.success());
     assert_eq!(off(&raw(&file)), (3, true));
@@ -494,6 +496,11 @@ fn stepping_back_keeps_drafts_and_widens_nothing() {
         // The number of a deleted draft is not given again.
         let mut s = place.session();
         assert_eq!(s.create("note", "", "new").unwrap().id, 4);
+        place
+            .owner()
+            .allow(ME.0, ME.1, Group::Requests, true)
+            .unwrap();
+        assert_eq!(s.request(4, 1, "practice", None).unwrap().id, 2);
         drop(s);
         // An earlier Ridge does not know read-only, so there nothing may run.
         place.owner().set_read_only(ME.0, ME.1, true).unwrap();

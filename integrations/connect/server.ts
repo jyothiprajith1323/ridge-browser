@@ -55,9 +55,10 @@ const word = (error: unknown) => {
 /** Serves one client, one call at a time, until its input ends. */
 export function serve(input: Readable, output: Writable, { name, instructions, tools, gate }: Options): { done: Promise<number>; stop: () => void } {
   const queue: Call[] = [];
+  /** Questions that still have to be answered, and how many run. */
   const asking = new Map<Id, object>();
-  /** The last questions for the list of tools. */
-  const listing: Promise<void>[] = [];
+  let open = 0;
+  let ended = false;
   let phase: "new" | "negotiated" | "ready" = "new";
   let running: Call | undefined;
   let closing = false;
@@ -108,13 +109,20 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
 
   /** One question that is no call. Nothing is answered if the client has taken it back. */
   async function beside(id: Id, question: () => Promise<() => void>): Promise<void> {
-    if (asking.size >= MAX_ASKING) return refuse(id, -32603, "Busy");
+    // One that was taken back still runs until Ridge has answered, so it still counts.
+    if (open >= MAX_ASKING) return refuse(id, -32603, "Busy");
     const token = {};
     asking.set(id, token);
-    const then = await question();
-    if (asking.get(id) !== token) return;
-    asking.delete(id);
-    then();
+    open++;
+    try {
+      const then = await question();
+      if (asking.get(id) !== token) return;
+      asking.delete(id);
+      then();
+    } finally {
+      open--;
+      if (ended && asking.size === 0) shut(0);
+    }
   }
   async function list(id: Id): Promise<() => void> {
     const shown = [];
@@ -145,7 +153,7 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
   }
   /** What both versions share. */
   function common(id: Id, method: string, params: any): void {
-    if (method === "tools/list") { listing.push(beside(id, () => list(id))); listing.splice(0, listing.length - MAX_ASKING); return; }
+    if (method === "tools/list") return void beside(id, () => list(id));
     if (method !== "tools/call") return refuse(id, -32601, "Method not found");
     const tool = tools.find((t) => t.name === params.name);
     const args = params.arguments ?? {};
@@ -193,7 +201,8 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
   input.on("end", () => {
     queue.length = 0;
     running?.stop.abort();
-    void Promise.all(listing).then(() => shut(0));
+    ended = true;
+    if (asking.size === 0) shut(0);
   });
   input.on("error", () => shut(1));
   output.on("error", () => shut(1));

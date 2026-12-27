@@ -53,6 +53,22 @@ else if (action === "get") { console.log("Status: Connected"); process.exit(0); 
 fs.writeFileSync(file, JSON.stringify(c));
 `;
 
+// A config.toml in the form that Codex writes, its three commands and its app server.
+const CODEX = `#!${process.execPath}
+const fs = require("node:fs"), file = process.env.CODEX_HOME + "/config.toml";
+const a = process.argv.slice(2);
+if (a[0] === "--version") process.exit(0);
+if (process.env.CODEX_BROKEN) process.exit(1);
+const read = () => { const all = {}; let n; for (const l of (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "").split("\\n")) { const h = /^\\[mcp_servers\\.(.+)\\]/.exec(l); if (h) all[n = h[1]] = {}; else if (l.includes("=")) all[n][l.split(" = ")[0]] = JSON.parse(l.split(" = ").slice(1).join(" = ")); } return all; };
+const save = (all) => fs.writeFileSync(file, Object.entries(all).map(([n, e]) => "[mcp_servers." + n + "]\\ncommand = " + JSON.stringify(e.command) + "\\nargs = " + JSON.stringify(e.args) + "\\n").join("\\n"));
+if (a[0] === "mcp") { const all = read(); if (process.env.CODEX_FAIL && a[1] === "add") process.exit(1);
+  if (a[1] === "list") console.log(JSON.stringify(Object.entries(all).map(([name, e]) => ({ name, transport: { type: "stdio", ...e } }))));
+  if (a[1] === "add") { all[a[2]] = { command: a[4], args: a.slice(5) }; save(all); }
+  if (a[1] === "remove") { delete all[a[2]]; save(all); }
+  process.exit(0); }
+require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === 1) console.log(JSON.stringify({ id: 1, result: {} })); if (m.id === 2) console.log(JSON.stringify({ id: 2, result: { data: [{ name: m.params.serverName, tools: { a: { name: "help.list" }, b: { name: "help.read" } } }] } })); });
+`;
+
 function setup(t: { after: (f: () => void) => void }, binary?: string) {
   const base = mkdtempSync(join(tmpdir(), "ridge-register-"));
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -317,6 +333,64 @@ test("an upgrade of the shared workspace is never left half done", posix, (t) =>
   assert.deepEqual([form(), entry().args.at(-1)], [3, "company"]);
   assert.equal(run(["--rollback"]).status, 0);
   works();
+});
+
+test("a rollback knows what the owner and setup did since the upgrade", posix, (t) => {
+  const { base, call, server, config } = setup(t);
+  const later = () => { writeFileSync(join(base, "bin", "codex"), CODEX, { mode: 0o700 }); };
+  const run = (args: string[], env = {}, script = upgradeProgram) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), ...env } });
+  const register = (args: string[], env = {}) => run(args, env, program);
+  const good = (out: { status: number | null; stdout: string; stderr: string }) => { assert.equal(out.status, 0, out.stdout + out.stderr); return out.stdout; };
+  const claude = () => JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge;
+  const toml = join(base, "codex", "config.toml");
+  const codex = () => (existsSync(toml) ? readFileSync(toml, "utf8") : "");
+  const form = () => readFileSync(join(base, "home", "assistant", "assistant.db")).readUInt32BE(60);
+  const newer = join(base, "newer");
+  writeFileSync(newer, SERVER.replace("FORM = 2", "FORM = 3"), { mode: 0o700 });
+  writeFileSync(config, seed);
+  call(["install", "claude", "--binary", server, "--profile", "company"]);
+  const old = claude();
+
+  // Setup upgrades one, adds the other and changes the profile. All of it goes back.
+  later();
+  good(run(["--binary", newer, "--profile", "personal"], {}, setupProgram));
+  assert.equal(claude().args.at(-1), "personal");
+  assert.match(codex(), /mcp_servers\.ridge\]/);
+  assert.match(good(run(["--rollback"])), /codex, ridge: removed/);
+  assert.deepEqual([claude(), codex().includes("ridge"), form()], [old, false, 2]);
+
+  // One that the owner removed stays removed.
+  good(register(["install", "codex", "--binary", server, "--profile", "company"]));
+  const before = codex();
+  good(run(["--binary", newer]));
+  good(register(["uninstall", "codex"]));
+  good(run(["--rollback"]));
+  assert.deepEqual([claude(), codex().includes("ridge"), form()], [old, false, 2]);
+
+  // One that was added by itself is named, and nothing moves.
+  good(run(["--binary", newer]));
+  good(register(["install", "codex", "--binary", newer, "--profile", "company"]));
+  assert.match(run(["--rollback"]).stderr, /of codex was added after the upgrade/);
+  assert.equal(form(), 3);
+  good(register(["uninstall", "codex"]));
+  good(run(["--rollback"]));
+
+  // A client that cannot be read counts as one that needs the earlier form.
+  good(register(["install", "codex", "--binary", server, "--profile", "company"]));
+  assert.equal(codex(), before);
+  assert.match(register(["install", "claude", "--binary", newer], { CODEX_BROKEN: "1" }).stderr, /Use upgrade\.ts/);
+  assert.equal(form(), 2);
+
+  // A rollback that a client stopped half way is finished by the next run.
+  good(run(["--binary", newer]));
+  assert.equal(run(["--rollback"], { CODEX_FAIL: "1" }).status, 1);
+  assert.equal(form(), 2);
+  good(run(["--binary", newer]));
+  assert.equal(form(), 3);
+  for (const name of ["claude", "codex"]) assert.match(good(register(["verify", name])), /connected/);
+  good(run(["--rollback"]));
+  assert.deepEqual([claude(), codex(), form()], [old, before, 2]);
 });
 
 test("key order is not a change, and a value or list order is", () => {

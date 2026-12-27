@@ -1,5 +1,7 @@
 //! `ridge assistant`: what the owner types. Assistants have no tool for any of it.
-use ridge_policy::assistant::{for_review, printable, Group, Outcome, Picture, Refusal, Workspace};
+use ridge_policy::assistant::{
+    check_client, for_review, printable, Group, Outcome, Picture, Refusal, Workspace,
+};
 use sha2::{Digest, Sha256};
 use std::io::{self, IsTerminal, Read, Write};
 use std::path::PathBuf;
@@ -495,7 +497,8 @@ pub fn main(args: &[String]) -> i32 {
         return 1;
     };
     let result = match args {
-        ["enroll", name, profile] => Workspace::create(&place)
+        ["enroll", name, profile] => check_client(name, profile)
+            .and_then(|()| Workspace::create(&place))
             .and_then(|()| Workspace::open(&place))
             .and_then(|mut space| space.enroll(name, profile))
             .map(|()| println!("Ready."))

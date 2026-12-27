@@ -269,9 +269,16 @@ export function form(): number {
 /** One command of the owner's program, and its first line. */
 export const ask = (ridge: string, ...args: string[]) =>
   (spawnSync(ridge, ["assistant", "--workspace", workspace(), ...args], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] }).stdout ?? "").split(/\r?\n/)[0];
-/** Whether any entry of ours, of either client, works with the workspace now. */
+/** The same after the program has opened the file, which finishes or undoes a change that was cut short. */
+export function settled(ridge: string): number {
+  if (form() > 0) ask(ridge, "status");
+  return form();
+}
+/** Whether any entry of ours, of either client, works with the workspace now. One that cannot be read counts. */
 const shared = () => (["claude", "codex"] as const).some((client) => {
-  try { return ([NAME, PAGES] as const).some((server) => registered(client, server)?.args.includes("--workspace")); } catch { return false; }
+  try { return ([NAME, PAGES] as const).some((server) => registered(client, server)?.args.includes("--workspace")); } catch {
+    return existsSync(configFile(client)) && readFileSync(configFile(client), "utf8").includes("--workspace");
+  }
 });
 
 /** Makes the workspace if there is none, and this assistant's place in it. Existing drafts and permissions stay. */

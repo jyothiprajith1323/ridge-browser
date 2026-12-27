@@ -201,3 +201,40 @@ test("wrong calls cannot start more than a few questions, and a list taken back 
   input.end();
   assert.equal(await server.done, 0);
 });
+
+test("cancelling does not make room for more questions, and closing at once loses no answer", async () => {
+  const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+  const start = () => {
+    let most = 0;
+    const releases: (() => void)[] = [];
+    const wait = <T>(value: T) => new Promise<T>((done) => { releases.push(() => done(value)); most = Math.max(most, releases.length); });
+    const gate: Gate = { offered: () => wait([]), permit: () => wait("invalid"), result: async () => true, choices: async () => [] };
+    const [input, output] = [new PassThrough(), new PassThrough()];
+    const server = serve(input, output, { name: "ridge-connect", instructions: "x", tools: [], gate });
+    let text = "";
+    output.on("data", (d) => { text += d; });
+    const say = (o: object) => input.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n");
+    return { say, input, server, releases, most: () => most, ids: () => text.trim().split("\n").map((l) => JSON.parse(l)) };
+  };
+  const pause = () => new Promise((r) => setTimeout(r, 50));
+  const a = start();
+  for (let id = 0; id < 200; id++) {
+    a.say({ id, method: "tools/list", params: { _meta: meta } });
+    a.say({ method: "notifications/cancelled", params: { requestId: id } });
+  }
+  await pause();
+  assert.equal(a.most(), 8);
+  a.input.end();
+  assert.equal(await a.server.done, 0);
+
+  const b = start();
+  b.say({ id: "wrong", method: "tools/call", params: { name: "nothing", _meta: meta } });
+  for (let id = 0; id < 15; id++) b.say({ id, method: "tools/list", params: { _meta: meta } });
+  b.input.end();
+  await pause();
+  for (const release of b.releases) release();
+  assert.equal(await b.server.done, 0);
+  await pause();
+  assert.equal(new Set(b.ids().map((m) => m.id)).size, 16);
+  assert.equal(b.ids().filter((m) => m.result).length, 7);
+});

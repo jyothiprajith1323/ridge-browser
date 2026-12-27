@@ -19,9 +19,10 @@ INSERT INTO main.task(id, name, profile, title, instruction, repeats, due)
 -- Version 1 knows no rows by Ridge itself.
 INSERT INTO main.history(seq, created, who, name, profile, action, outcome, item)
     SELECT seq, created, who, name, profile, action, outcome, item FROM old_history WHERE who <> 'ridge';
+-- The number of the last request is kept too: the history names it, so it must not be given again.
 DELETE FROM main.sqlite_sequence;
 INSERT INTO main.sqlite_sequence(name, seq)
-    SELECT name, seq FROM old_sequence WHERE name IN ('draft', 'task', 'history');
+    SELECT name, seq FROM old_sequence WHERE name IN ('draft', 'task', 'history', 'request');
 DROP TABLE old_switch;
 DROP TABLE old_client;
 DROP TABLE old_permission;

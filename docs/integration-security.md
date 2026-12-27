@@ -52,7 +52,8 @@ On 2026-12-27, in WSL2, with synthetic data. No model was called and no account 
 | Codex on Windows | IMPLEMENTED, never run | |
 | Workspace: drafts, tasks, history, switch, limits, permissions | VERIFIED on Linux and Windows | `tests/assistant.rs`, `tests/workspace.rs`, in CI (run 52175746738 at `add1768`) |
 | Page tools with hostile pages | VERIFIED on Linux; not offered on Windows | `site.test.ts`, `check_pages.ts`, same run |
-| Setup of the workspace in real assistants | IMPLEMENTED, not run | Stand-in clients only |
+| Setup of the workspace in real assistants | VERIFIED on Linux at `add1768` with the installed Claude Code and Codex, in throwaway configurations | `register.test.ts` with `RIDGE_REAL_CLIENTS=1`, 18 of 18 |
+| Upgrade to a newer workspace form, and back with today's drafts | On Linux and Windows for the file, in CI; the command with stand-in clients | `tests/live.rs`, `register.test.ts` |
 | Headless runner: limits, cancelling, cleanup, pages, screenshot | VERIFIED on Linux | `headless.test.ts`, first part of `check_headless.ts` |
 | Headless runner: no listening port, every renderer sandboxed, killed owner, with a real Chromium | VERIFIED on Linux | `check_headless.ts`, in CI (run 52088448887) |
 | Experimental adapter | VERIFIED with a pretend browser; off by default | `ridge_browser_mcp.test.ts` |

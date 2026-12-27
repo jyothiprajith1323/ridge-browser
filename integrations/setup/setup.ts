@@ -17,7 +17,7 @@ import { Site } from "../headless/site.ts";
 import {
   AS, enroll, home, install, NAME, PAGES, pageScript, place, profileOf, PROFILES, put, registered, status, Stop, uninstall, verify, workspace, type Client,
 } from "../register/register.ts";
-import { apply } from "./upgrade.ts";
+import { apply, follow } from "./upgrade.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const windows = process.platform === "win32";
@@ -144,14 +144,21 @@ async function main(args: string[]): Promise<number> {
       if (failures > before) continue; // a guess could move it to another profile
     }
     chosen.set(name, use);
-    await step(name, () => install(name, source, false, use));
+    // One step with the change, so that a rollback knows what is there now.
+    const followed = (server: typeof NAME | typeof PAGES, change: () => string) => () => {
+      const before = registered(name, server);
+      const said = change();
+      follow(name, server, before, place(source, true));
+      return said;
+    };
+    await step(name, followed(NAME, () => install(name, source, false, use)));
     await step(`${name}, connection`, () => verify(name));
     if (!folder) continue;
-    await step(`${name}, page checks`, () => put(name, PAGES, (only) => {
+    await step(`${name}, page checks`, followed(PAGES, () => put(name, PAGES, (only) => {
       const ridge = place(source, only);
       const who = only ? ["--workspace", workspace(), "--as", AS[name], "--profile", use] : enroll(ridge, name, use);
       return { command: process.execPath, args: [pageTools(only), "--enable-experimental", "--pages", folder, "--ridge", ridge, ...who] };
-    }));
+    })));
   }
   const say = windows ? `& "${mine}"` : `"${mine}"`;
   console.log(`\nStart a new session to see the tools.\nYour own command:  ${say} assistant status`);
