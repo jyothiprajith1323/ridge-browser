@@ -452,3 +452,46 @@ fn tasks_follow_local_time() {
     owner.remove_task(month.0).unwrap();
     assert_eq!(owner.remove_task(month.0), Err(Refusal::NotFound));
 }
+
+#[test]
+fn a_name_that_is_off_stays_off_in_a_new_profile() {
+    let place = Place::new();
+    let mut owner = place.owner();
+    owner.switch(Some(ME.0), true).unwrap();
+    owner.enroll(ME.0, "research").unwrap();
+    owner.enroll("other", "research").unwrap();
+    let new = (ME.0, "research");
+    assert_eq!(place.session(new).list(), Err(Refusal::Off));
+    place.session(("other", "research")).list().unwrap();
+    owner.switch(Some(ME.0), false).unwrap();
+    place.session(new).list().unwrap();
+}
+
+/// Another program holds the file. A short wait ends well. A long one ends before the client gives
+/// up, and the draft is not saved later behind its back.
+#[test]
+fn a_held_file_is_waited_for_but_not_for_long() {
+    let place = Place::new();
+    let mut s = place.session(ME);
+    let hold = |time| {
+        let db = rusqlite::Connection::open(place.folder().join("assistant.db")).unwrap();
+        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(time));
+            db.execute_batch("ROLLBACK").unwrap();
+        })
+    };
+    let short = hold(5);
+    // Opening it needs the file as well.
+    let mut other = place.session(ME);
+    s.create("note", "", "kept").unwrap();
+    other.create("note", "", "kept too").unwrap();
+    short.join().unwrap();
+    let long = hold(14);
+    let start = std::time::Instant::now();
+    assert_eq!(s.create("note", "", "lost"), Err(Refusal::Unavailable));
+    let waited = start.elapsed().as_secs();
+    assert!((9..14).contains(&waited), "{waited}");
+    long.join().unwrap();
+    assert_eq!(s.list().unwrap().len(), 2);
+}

@@ -53,6 +53,8 @@ jobs:
       - run: node scripts/check_tokens.mjs
       # Headless runner, experimental adapter and client registration: no browser, client or model.
       - run: node --test integrations/headless/headless.test.ts integrations/headless/site.test.ts integrations/experimental/ridge_browser_mcp.test.ts integrations/register/register.test.ts
+        env:
+          RIDGE_BINARY: ${{ github.workspace }}/target/release/ridge${{ runner.os == 'Windows' && '.exe' || '' }}
   # The desktop windows are optional and built separately. These tests are headless: they need no
   # display, and their input is simulated.
   desk:

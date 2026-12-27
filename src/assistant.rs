@@ -3,10 +3,12 @@
 //! One SQLite file, separate from the audit store. Every assistant call is one transaction: check
 //! the switch, the permission and the limit, do the work, write the history row. The name and the
 //! profile of an assistant come from its registration, never from a tool argument.
-use crate::store::{connect, definitions, reserve};
+use crate::store::{connect, connect_with, definitions, reserve};
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const APP_ID: i64 = 0x52494441; // RIDA
 const SCHEMA: i64 = 2;
@@ -317,11 +319,22 @@ pub struct Workspace {
     clock: Clock,
 }
 
-/// Waits for another session's write. SQLite's own wait asks ten times a second and is not fair, so
-/// one session could lose to busy ones for many seconds. This asks more often, for 20 seconds or more.
+/// The longest wait for other programs: for one lock, or for opening the file as a whole. The clients
+/// wait longer (register.ts and ridge_browser_mcp.ts), so none gives up on a call that is then done.
+const PATIENCE: Duration = Duration::from_secs(10);
+thread_local! {
+    static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
+    static OPENING: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+/// SQLite's own wait asks ten times a second and is not fair, so one session could lose to busy ones
+/// for many seconds. This asks more often.
 fn wait(tries: i32) -> bool {
-    std::thread::sleep(std::time::Duration::from_millis(10));
-    tries < 2000
+    if tries == 0 {
+        STARTED.set(Some(Instant::now()));
+    }
+    std::thread::sleep(Duration::from_millis(10));
+    let since = OPENING.get().or(STARTED.get());
+    since.is_some_and(|since| since.elapsed() < PATIENCE)
 }
 
 fn private(folder: &Path) -> Outcome<()> {
@@ -416,12 +429,18 @@ impl Workspace {
         Self::open_at(folder, now)
     }
     pub fn open_at(folder: &Path, clock: Clock) -> Outcome<Self> {
+        OPENING.set(Some(Instant::now()));
+        let space = Self::open_now(folder, clock);
+        OPENING.set(None);
+        space
+    }
+    fn open_now(folder: &Path, clock: Clock) -> Outcome<Self> {
         let path = file(folder)?;
         private(folder)?;
-        let mut db = connect(&path).map_err(|_| Refusal::Unavailable)?;
+        let mut db = connect_with(&path, |db| db.busy_handler(Some(wait)))
+            .map_err(|_| Refusal::Unavailable)?;
         // Several sessions may write at once, and each write waits for the disk. Emptying the journal
         // is quicker on Windows than deleting it, and no other program can hold it open meanwhile.
-        db.busy_handler(Some(wait))?;
         db.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=TRUNCATE;")?;
         let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
         let status: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
@@ -466,7 +485,8 @@ impl Workspace {
         Ok(value)
     }
 
-    /// Adds an assistant with the first permissions, or leaves an existing one as it is.
+    /// Adds an assistant with the first permissions, or leaves an existing one as it is. One that the
+    /// owner has switched off by name stays off in a new profile too.
     pub fn enroll(&mut self, name: &str, profile: &str) -> Outcome<()> {
         check_client(name, profile)?;
         if known(&self.db, name, Some(profile))? {
@@ -474,7 +494,8 @@ impl Workspace {
         }
         self.change("enroll", name, profile, |tx| {
             tx.execute(
-                "INSERT OR IGNORE INTO client(name, profile) VALUES (?1, ?2)",
+                "INSERT OR IGNORE INTO client(name, profile, off)
+                 VALUES (?1, ?2, (SELECT coalesce(max(off), 0) FROM client WHERE name = ?1))",
                 [name, profile],
             )?;
             Ok(((), None))

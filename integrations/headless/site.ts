@@ -30,7 +30,7 @@ const hidden = (name: string) => name.startsWith(".");
 export class Site {
   readonly folder: string;
 
-  /** Throws unless this is a plain folder: no links, nothing hidden, not the home folder or above it. */
+  /** Throws unless this is a plain folder: no links, nothing hidden, not the home folder or above it, nor a Windows one seen from WSL. */
   constructor(folder: string) {
     const bad = () => new Error("This folder cannot be used for page checks.");
     if (!isAbsolute(folder)) throw bad();
@@ -39,7 +39,7 @@ export class Site {
     const home = realpathSync(homedir());
     const parts = real.split(sep).filter(Boolean);
     if (real !== folder.replace(/(.)[/\\]+$/, "$1") || parts.length < 2 || parts.some(hidden)
-      || real === home || home.startsWith(real + sep) || real === dirname(home) || !lstatSync(real).isDirectory()) throw bad();
+      || real === home || home.startsWith(real + sep) || real === dirname(home) || /^\/mnt\/[a-z]\/users(\/[^/]+)?$/i.test(real) || !lstatSync(real).isDirectory()) throw bad();
     this.folder = real;
   }
 
