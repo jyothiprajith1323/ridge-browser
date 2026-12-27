@@ -2,9 +2,20 @@
 
 A running log, newest first. Each entry: what was done, on which branch and commit, what was verified, what is blocked, and what to do next. Summaries live in [project status](PROJECT_STATUS.md) and the [acceptance matrix](ACCEPTANCE_MATRIX.md).
 
+## 2026-12-27: isolated runs 12 and 13
+
+Windows Sandbox, throwaway standard user, networking off, WebView2 159.0.4402.78.
+
+- Run 12 (`698a1a7`): 43 passed, 0 failed, 1 not run (client certificate). The fullscreen handler ran for the first time, by a real click. The maximised window leaves the taskbar free.
+- Run 13 (`2e3f535`): **44 passed, 0 failed, 0 not run, `live-check.ps1` exit 0**. The first complete run. The client-certificate request was seen and cancelled; no certificate was sent.
+- Medians of five, Ridge then Edge. Run 12: launch 3.65 and 3.62 s, private memory 108 and 127 MiB. Run 13: launch 3.56 and 3.18 s, private memory 110 and 129 MiB.
+- Run 13's times are less reliable. A code checker ran on the host for the first four minutes of the checks, and copying files into the Sandbox took 31 minutes.
+- First start of the test program, cold: 42.5 s to ready in run 12 and 63.5 s in run 13, most of it in the first tab's engine processes.
+- 0.11 is still not accepted: see the [acceptance matrix](ACCEPTANCE_MATRIX.md).
+
 ## 2026-12-27: lazy tabs, tab state model, equal comparison
 
-On `campaign/engine-s1`, not merged. Built with a locked restore on Linux; 46 of 46 unit cases pass. **None of it has run in a window.**
+On `campaign/engine-s1`, not merged. Built with a locked restore on Linux; 46 of 46 unit cases pass. It ran in a window in runs 12 and 13.
 
 - A tab's engine starts when the tab is first selected. Earlier builds started both at launch, so the recorded comparisons are two pages in Ridge against one in Edge.
 - Closing during the first tab's start now waits for the browser; an engine that has gone is not started again by selecting a tab.

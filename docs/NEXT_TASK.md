@@ -5,7 +5,7 @@
 Left, in order:
 
 1. A full isolated `live-check.ps1` run of a build with `56b97e1`. It must confirm the maximised window (failed in run 7) and repeat the lifecycle rows and measurements, last run at `7e61229`. If the installer stalls again, read its minute samples for the cause.
-2. A written decision on the client-certificate handler, which cannot be tested without changing certificate trust, and on the fullscreen handler, which the engine has never let the harness reach.
+2. Done on 2026-12-27: the client-certificate and fullscreen handlers both ran and passed in [run 13](live-results/2026-12-27-run13/).
 3. Narrator by ear, with the [manual checks](manual-checks.md): the repeats the owner heard, and whether a refusal is spoken.
 4. A changed display scale, on another disposable desktop; the Sandbox has no display settings.
 5. The slow first start in a fresh Sandbox (20.9 s in run 1), mostly the engine's own first launch ([technical debt](TECHNICAL_DEBT.md), item 24).

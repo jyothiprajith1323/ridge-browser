@@ -70,3 +70,5 @@ All three stopped in the WebView2 offline installer, before Ridge opened, so the
 Since `06381db` the script copies the installer to the Sandbox's own disk, samples processor, disk and memory each minute, waits up to 20 minutes and keeps only logs written during the run.
 
 **Run 11** (2026-12-27, build `56b97e1`) is BLOCKED too, and earlier: the Sandbox's window went away about ten minutes after it was opened, before the logon script wrote its first line. Windows logged no error, so whether it was closed by hand or ended by itself is not known. The host's one mechanical disk had up to 21 requests waiting while it started.
+
+**Runs 12 and 13** (2026-12-27) completed. In run 13 the installer took about 20 minutes and copying the input to the Sandbox disk 31 more. The slow disk is the likely reason, not established.
