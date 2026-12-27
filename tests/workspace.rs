@@ -249,6 +249,7 @@ fn widening_needs_a_terminal() {
         &["limit", me[0], me[1], "calls", "1001"],
         &["task", "add", me[0], me[1], "daily", "09:00", "T", "Do it"],
         &["delete", "all"],
+        &["site", "add", me[1], "docs.example"],
     ] {
         let out = place.owner(args);
         assert_eq!(out.status.code(), Some(1), "{args:?}");
@@ -264,6 +265,11 @@ fn widening_needs_a_terminal() {
         (Some(3), &b"not_allowed"[..])
     );
     assert_eq!(place.says(&["pages", me[0], me[1]]).trim(), "no");
+    assert_eq!(
+        place.says(&["allowed", me[0], me[1], "requests"]).trim(),
+        "yes"
+    );
+    assert_eq!(place.says(&["choices", me[0], me[1], "site"]), "");
 }
 
 #[test]

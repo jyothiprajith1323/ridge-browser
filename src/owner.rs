@@ -10,8 +10,10 @@ const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMA
   off [NAME] | on [NAME]
   requests | review ID | refuse ID | send ID
   settle ID sent|failed                      after you have looked at the destination
-  allow | deny NAME PROFILE drafts|tasks|pages|requests
-  limit NAME PROFILE calls|drafts|pages|requests NUMBER
+  allow | deny NAME PROFILE drafts|tasks|pages|requests|research
+  limit NAME PROFILE calls|drafts|pages|requests|research NUMBER
+  site add | remove PROFILE HOST             websites that may be read
+  site list PROFILE
   task add NAME PROFILE once|daily|weekdays|weekly TIME TITLE INSTRUCTION
   task list | task remove ID
   enroll NAME PROFILE                        used by setup
@@ -266,6 +268,23 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
                 task.due.unwrap_or_default()
             );
         }
+        ["site", "add", profile, host] => {
+            confirm(&format!(
+                "Assistants of {profile} that may use research can then read {}.",
+                printable(host, false)
+            ))?;
+            space.choose(profile, "site", host, true)?;
+            println!("Added.");
+        }
+        ["site", "remove", profile, host] => {
+            space.choose(profile, "site", host, false)?;
+            println!("Removed.");
+        }
+        ["site", "list", profile] => {
+            for host in space.choices(profile, "site")? {
+                println!("{host}");
+            }
+        }
         ["task", "list"] => {
             for t in space.tasks()? {
                 println!(
@@ -283,16 +302,26 @@ fn command(space: &mut Workspace, args: &[&str]) -> Result<(), Box<dyn std::erro
             space.remove_task(number(id)?)?;
             println!("Removed.");
         }
-        // The next three are for the page tools, which run as a separate program.
+        // The next five are for the tools that run as separate programs.
+        ["allowed", name, profile, group] => {
+            let session = reopen(space)?.session(name, profile)?;
+            println!(
+                "{}",
+                yes_no(session.allowed()?.contains(&Group::parse(group)?))
+            );
+        }
+        ["choices", name, profile, what] => {
+            for value in reopen(space)?.session(name, profile)?.choices(what)? {
+                println!("{value}");
+            }
+        }
         ["permit", name, profile, tool] => {
             let mut session = reopen(space)?.session(name, profile)?;
-            session.permit_page(tool)?;
+            session.permit(tool)?;
             println!("ok");
         }
         ["result", name, profile, outcome] => {
-            reopen(space)?
-                .session(name, profile)?
-                .page_result(outcome)?;
+            reopen(space)?.session(name, profile)?.result(outcome)?;
             println!("ok");
         }
         ["pages", name, profile] => {

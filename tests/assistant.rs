@@ -245,19 +245,19 @@ fn permissions_are_separate_and_checked_at_each_call() {
     let mut mine = place.session(ME);
     let mut work = place.session((ME.0, "company"));
     assert_eq!(mine.allowed().unwrap(), [Group::Drafts, Group::Tasks]);
-    assert_eq!(mine.permit_page("check"), Err(Refusal::NotAllowed));
+    assert_eq!(mine.permit("check"), Err(Refusal::NotAllowed));
     let mut owner = place.owner();
     owner.allow(ME.0, "company", Group::Drafts, false).unwrap();
     assert_eq!(work.list(), Err(Refusal::NotAllowed));
     assert!(mine.list().is_ok());
     owner.allow(ME.0, ME.1, Group::Pages, true).unwrap();
     owner.limit(ME.0, ME.1, "pages", 1).unwrap();
-    assert!(mine.permit_page("check").is_ok());
-    assert!(mine.page_result("ok").is_ok());
-    assert_eq!(mine.page_result(MARK), Err(Refusal::Invalid));
-    assert_eq!(mine.permit_page("screenshot"), Err(Refusal::Limit));
-    assert!(mine.permit_page("list").is_ok());
-    assert_eq!(work.permit_page("check"), Err(Refusal::NotAllowed));
+    assert!(mine.permit("check").is_ok());
+    assert!(mine.result("ok").is_ok());
+    assert_eq!(mine.result(MARK), Err(Refusal::Invalid));
+    assert_eq!(mine.permit("screenshot"), Err(Refusal::Limit));
+    assert!(mine.permit("list").is_ok());
+    assert_eq!(work.permit("check"), Err(Refusal::NotAllowed));
     assert_eq!(
         owner.allow("codex", ME.1, Group::Pages, true),
         Err(Refusal::NotFound)
@@ -451,4 +451,55 @@ fn tasks_follow_local_time() {
     owner = place.owner();
     owner.remove_task(month.0).unwrap();
     assert_eq!(owner.remove_task(month.0), Err(Refusal::NotFound));
+}
+
+#[test]
+fn websites_are_picked_by_the_owner() {
+    let place = Place::new();
+    let mut owner = place.owner();
+    for host in ["docs.example", "xn--bcher-kva.example"] {
+        owner.choose("personal", "site", host, true).unwrap();
+    }
+    for bad in [
+        "localhost",
+        "127.0.0.1",
+        "Docs.example",
+        "docs.example.",
+        "docs.example:8443",
+        "https://docs.example",
+        "*.example",
+        "-a.example",
+        "a b.example",
+        "docs.example\nevil.example",
+        "",
+    ] {
+        let no = owner.choose("personal", "site", bad, true);
+        assert_eq!(no, Err(Refusal::Invalid), "{bad}");
+    }
+    assert_eq!(
+        owner.choose("personal", "cookie", "a.example", true),
+        Err(Refusal::Invalid)
+    );
+    let mut s = place.session(ME);
+    assert_eq!(
+        s.choices("site").unwrap(),
+        ["docs.example", "xn--bcher-kva.example"]
+    );
+    assert!(owner.choices("company", "site").unwrap().is_empty());
+    assert_eq!(s.permit("research.read"), Err(Refusal::NotAllowed));
+    owner.allow(ME.0, ME.1, Group::Research, true).unwrap();
+    owner.limit(ME.0, ME.1, "research", 1).unwrap();
+    s.permit("research.read").unwrap();
+    s.result("not_listed").unwrap();
+    assert_eq!(s.permit("research.read"), Err(Refusal::Limit));
+    assert_eq!(s.permit(MARK), Err(Refusal::Invalid));
+    owner
+        .choose("personal", "site", "docs.example", false)
+        .unwrap();
+    assert_eq!(
+        owner.choose("personal", "site", "docs.example", false),
+        Err(Refusal::NotFound)
+    );
+    let rows = format!("{:?}", owner.history(None, 100).unwrap());
+    assert!(rows.contains("site.add") && !rows.contains("example"));
 }

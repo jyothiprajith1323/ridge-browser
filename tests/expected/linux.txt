@@ -11,6 +11,7 @@ assistant::permissions_are_separate_and_checked_at_each_call
 assistant::sessions_at_the_same_time_lose_nothing
 assistant::tasks_follow_local_time
 assistant::the_switch_acts_on_open_sessions
+assistant::websites_are_picked_by_the_owner
 doc::src/lib.rs - Agent - compile fail
 isolation::after_isolation_the_worker_cannot_reach_the_database_sidecars_terminal_or_files
 isolation::network_access_is_denied_where_the_kernel_can_enforce_it

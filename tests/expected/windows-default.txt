@@ -10,6 +10,7 @@ assistant::permissions_are_separate_and_checked_at_each_call
 assistant::sessions_at_the_same_time_lose_nothing
 assistant::tasks_follow_local_time
 assistant::the_switch_acts_on_open_sessions
+assistant::websites_are_picked_by_the_owner
 doc::src/lib.rs - Agent - compile fail
 jobs::a_lease_cannot_be_used_on_another_job
 jobs::cancellation_stops_a_running_worker_without_letting_it_write

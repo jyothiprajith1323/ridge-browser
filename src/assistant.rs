@@ -29,11 +29,58 @@ const SENDING: i64 = 300;
 /// Where an approved text can go. `practice` writes nowhere.
 pub const DESTINATIONS: [&str; 1] = ["practice"];
 /// What is counted each day, with the first limit.
-pub const LIMITS: [(&str, i64); 4] = [
+pub const LIMITS: [(&str, i64); 5] = [
     ("calls", 1000),
     ("drafts", 100),
     ("pages", 100),
     ("requests", 20),
+    ("research", 100),
+];
+/// What the owner can pick for a profile, and how many.
+const CHOICES: [&str; 1] = ["site"];
+const MAX_CHOICES: i64 = 100;
+type Tool = (&'static str, &'static str, Group, Option<&'static str>);
+/// The tools of the separate programs: the word they ask with, the word in the history, the
+/// permission, and what a call uses up.
+const TOOLS: [Tool; 5] = [
+    ("list", "page.list", Group::Pages, None),
+    ("check", "page.check", Group::Pages, Some("pages")),
+    ("screenshot", "page.screenshot", Group::Pages, Some("pages")),
+    ("research.sites", "research.sites", Group::Research, None),
+    (
+        "research.read",
+        "research.read",
+        Group::Research,
+        Some("research"),
+    ),
+];
+/// Every way in which such a call can end.
+const RESULTS: [&str; 25] = [
+    "ok",
+    "failed",
+    "bad_request",
+    "unsupported",
+    "timeout",
+    "cancelled",
+    "memory",
+    "busy",
+    "browser_failed",
+    "no_browser",
+    "too_large",
+    "not_found",
+    "left_page",
+    "real_off",
+    "address",
+    "not_listed",
+    "private_address",
+    "redirects",
+    "not_text",
+    "http_error",
+    "network",
+    "bad_answer",
+    "signed_out",
+    "doubtful",
+    "invalid",
 ];
 pub const PROFILES: [&str; 4] = ["personal", "development", "research", "company"];
 pub const KINDS: [&str; 4] = ["note", "email", "post", "document"];
@@ -101,9 +148,16 @@ pub enum Group {
     Tasks,
     Pages,
     Requests,
+    Research,
 }
 impl Group {
-    pub const ALL: [Self; 4] = [Self::Drafts, Self::Tasks, Self::Pages, Self::Requests];
+    pub const ALL: [Self; 5] = [
+        Self::Drafts,
+        Self::Tasks,
+        Self::Pages,
+        Self::Requests,
+        Self::Research,
+    ];
     pub fn parse(word: &str) -> Outcome<Self> {
         Self::ALL
             .into_iter()
@@ -116,6 +170,7 @@ impl Group {
             Self::Tasks => "tasks",
             Self::Pages => "pages",
             Self::Requests => "requests",
+            Self::Research => "research",
         }
     }
     /// Before the owner has decided anything.
@@ -292,6 +347,23 @@ pub fn for_review(text: &str) -> String {
         out.push('\n');
     }
     out
+}
+/// A full host name in small letters: no address, no port, no single word.
+fn host(text: &str) -> bool {
+    let part = |p: &str| {
+        let sign = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-';
+        !p.is_empty()
+            && p.len() <= 63
+            && p.chars().all(sign)
+            && !p.starts_with('-')
+            && !p.ends_with('-')
+    };
+    let last = text.rsplit('.').next().unwrap_or("");
+    let named = last.len() >= 2 && last.chars().all(|c| c.is_ascii_lowercase());
+    text.len() <= 253
+        && text.contains('.')
+        && text.split('.').all(part)
+        && (named || last.starts_with("xn--"))
 }
 /// Text made safe for a terminal. Line breaks stay when `lines` is set.
 pub fn printable(text: &str, lines: bool) -> String {
@@ -565,6 +637,38 @@ impl Workspace {
                 })
             })
             .collect()
+    }
+    pub fn choices(&self, profile: &str, what: &str) -> Outcome<Vec<String>> {
+        one_of(profile, &PROFILES)?;
+        one_of(what, &CHOICES)?;
+        let sql = "SELECT value FROM choice WHERE profile = ?1 AND what = ?2 ORDER BY value";
+        let mut query = self.db.prepare(sql)?;
+        let rows = query.query_map([profile, what], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+    /// Adds or removes one thing the owner picks. The history says that, but not what.
+    pub fn choose(&mut self, profile: &str, what: &str, value: &str, yes: bool) -> Outcome<()> {
+        one_of(profile, &PROFILES)?;
+        one_of(what, &CHOICES)?;
+        if yes && !host(value) {
+            return Err(Refusal::Invalid);
+        }
+        let held = self.choices(profile, what)?.len() as i64;
+        let action = format!("{what}.{}", if yes { "add" } else { "remove" });
+        self.change(&action, "", profile, |tx| {
+            if yes && held >= MAX_CHOICES {
+                return Err(Refusal::Full);
+            }
+            let sql = if yes {
+                "INSERT OR IGNORE INTO choice(profile, what, value) VALUES (?1, ?2, ?3)"
+            } else {
+                "DELETE FROM choice WHERE profile = ?1 AND what = ?2 AND value = ?3"
+            };
+            if tx.execute(sql, [profile, what, value])? == 0 && !yes {
+                return Err(Refusal::NotFound);
+            }
+            Ok(((), None))
+        })
     }
     pub fn drafts(&self) -> Outcome<Vec<Draft>> {
         read_drafts(&self.db, "1 = 1", [])
@@ -1356,33 +1460,16 @@ impl Session {
         })
     }
 
-    /// Asked by the page tools before each check. The outcome is recorded by `page_result`.
-    pub fn permit_page(&mut self, tool: &str) -> Outcome<()> {
-        let (action, cost) = match tool {
-            "list" => ("page.list", None),
-            "check" => ("page.check", Some("pages")),
-            "screenshot" => ("page.screenshot", Some("pages")),
-            _ => return Err(self.reject()),
+    /// Asked by a separate program before each call. How it ended is recorded by `result`.
+    pub fn permit(&mut self, tool: &str) -> Outcome<()> {
+        let Some((_, action, group, cost)) = TOOLS.into_iter().find(|t| t.0 == tool) else {
+            return Err(self.reject());
         };
-        self.act(action, Some(Group::Pages), cost, |_, _| Ok(((), None)))
+        self.act(action, Some(group), cost, |_, _| Ok(((), None)))
     }
-    /// How a permitted check ended, in one of the adapter's fixed words.
-    pub fn page_result(&mut self, outcome: &str) -> Outcome<()> {
-        const WORDS: [&str; 12] = [
-            "bad_request",
-            "unsupported",
-            "ok",
-            "timeout",
-            "cancelled",
-            "memory",
-            "busy",
-            "browser_failed",
-            "no_browser",
-            "too_large",
-            "not_found",
-            "left_page",
-        ];
-        one_of(outcome, &WORDS)?;
+    /// How a permitted call ended, in one of the fixed words.
+    pub fn result(&mut self, outcome: &str) -> Outcome<()> {
+        one_of(outcome, &RESULTS)?;
         let time = (self.space.clock)();
         let tx = self.space.begin()?;
         note(
@@ -1391,11 +1478,15 @@ impl Session {
             "assistant",
             &self.name,
             &self.profile,
-            "page.result",
+            "tool.result",
             outcome,
             None,
         )?;
         Ok(tx.commit()?)
+    }
+    /// What the owner has picked for this profile.
+    pub fn choices(&self, what: &str) -> Outcome<Vec<String>> {
+        self.space.choices(&self.profile, what)
     }
 }
 
