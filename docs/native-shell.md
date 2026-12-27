@@ -1,6 +1,6 @@
 # Native prototype (0.11)
 
-A developer prototype of the [specification](native-prototype-v011.md): a Ridge-drawn WPF window with two local pages in WebView2. It is **not a browser** and is not released. It ran first on 2026-12-20, on the owner's own Windows 11 laptop as a standard user, which is **not** the isolated desktop the specification asks for. On 2026-12-26 it ran in [Windows Sandbox](windows-sandbox.md), a disposable desktop, in seven sessions (runs 1 to 7, `docs/live-results/`). It is **not accepted**.
+A developer prototype of the [specification](native-prototype-v011.md): the Ridge window (WPF) with four local pages of two sites in WebView2. To only open it, see [run on Windows](run-on-windows.md). It is **not a browser** and is not released. It ran first on 2026-12-20, on the owner's own Windows 11 laptop as a standard user, which is **not** the isolated desktop the specification asks for. On 2026-12-26 it ran in [Windows Sandbox](windows-sandbox.md), a disposable desktop, in seven sessions (runs 1 to 7, `docs/live-results/`). It is **not accepted**.
 
 ## Run it
 
@@ -13,7 +13,7 @@ dotnet build src\Ridge.Shell -c Release --no-restore -m:2
 .\src\Ridge.Shell\bin\Release\net10.0-windows\Ridge.Shell.exe
 ```
 
-It has no command-line options. Keys: Ctrl+1, Ctrl+2, Ctrl+Tab and Ctrl+Shift+Tab switch tabs, Alt+F4 closes. Exit codes: 10 elevated or unusual integrity, 11 runtime missing or too old, 12 data folder refused, 13 engine failed to start.
+It has no command-line options. Keys are in [keyboard shortcuts](keyboard-shortcuts.md). Exit codes: 10 elevated or unusual integrity, 11 runtime missing or too old, 12 data folder refused, 13 engine failed to start.
 
 ## Verify it
 
@@ -21,12 +21,13 @@ It has no command-line options. Keys: Ctrl+1, Ctrl+2, Ctrl+Tab and Ctrl+Shift+Ta
 pwsh -File apps\native-shell\scripts\live-check.ps1
 ```
 
-Runs the preflight, the event harness with hostile pages, killed-host and two-instance cleanup, and five measured runs each of the prototype and an InPrivate Edge on an empty profile. Add `-Isolated` on a disposable desktop to include the harness rows that could touch other things on the machine. It writes `live-results\`. Exit 1 means a check failed, 2 blocked, 3 incomplete (event rows not run; returned since 0.11, before which an incomplete run exited 0). **It has reached its end four times, in Windows Sandbox (runs 1 to 4), and has never exited 0**: run 1 exited 1, run 2 recorded a failure but its exit code was lost, run 3 exited 1 and run 4 exited 3 (incomplete). The 2026-12-20 run used cross-built binaries and separate scripts, because that laptop has no .NET SDK.
+Runs the preflight, the event harness with hostile pages, killed-host and two-instance cleanup, and five measured runs each of the prototype and an InPrivate Edge on an empty profile. Add `-Isolated` on a disposable desktop to include the harness rows that could touch other things on the machine. It writes `live-results\`. Exit 1 means a check failed, 2 blocked, 3 incomplete (event rows not run; returned since 0.11, before which an incomplete run exited 0). It exited 0, with every row run, for the first time in run 14. The 2026-12-20 run used cross-built binaries and separate scripts, because that laptop has no .NET SDK.
 
 ## How it works
 
 - `src/Ridge.Shell.Policy`: what may load, when content may be shown, the runtime floor and which folders may be deleted. No Windows dependency; unit tested on Linux and Windows.
-- `src/Ridge.Shell`: startup checks, then the window. Elevation is checked before anything is written.
+- `src/Ridge.Shell`: startup checks, then the window. Elevation is checked before anything is written. `WebEngine.cs` owns the pages: one WebView2 for each opened tab, a new one for another site or after a crash. It alone shows a page, and only when the chrome wants it, every rule is applied and the content gate allows it.
+- `src/Ridge.Experience` and `src/Ridge.Presentation`: tabs, commands and settings, and how they are drawn. They reach the pages only through `IEngine`.
 - `src/Ridge.Preflight`: reports what a session offers. `live/Ridge.Shell.Live`: the harness, a separate program.
 - Data: `%TEMP%\ridge-native-shell\session-<random>`, locked while in use, removed on close or at the next start. A folder is deleted only if it has Ridge's marker, is unlocked, is owned by the person and holds no link.
 
@@ -130,7 +131,7 @@ Do not extend the prototype until the blocked rows have run on a disposable desk
 Where those conditions stand after the isolated runs. The no-go is unchanged.
 
 - External protocol, download, Save As and screen capture passed in isolation. The fullscreen handler has run since run 12 and the client-certificate handler in run 13. A changed DPI has not been tried.
-- `live-check.ps1` has never exited 0. Its last full run was run 4 (`7e61229`), before the recolour, the announced refusals and the window-size fixes.
+- `live-check.ps1` exited 0 in run 14, with every row run.
 - The client-certificate row is settled: it ran and passed in run 13.
 - Startup: warm launch medians were 2.46 to 2.81 s in the Sandbox, slower than Edge in every run. The first start in a fresh Sandbox is much slower ([technical debt](TECHNICAL_DEBT.md), item 24).
 

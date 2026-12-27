@@ -21,6 +21,7 @@ internal sealed partial class Checks
     private async Task Integrated()
     {
         await Recovery();
+        await FocusInPage();
         await History();
         await Addresses();
         await Overlays();
@@ -46,6 +47,21 @@ internal sealed partial class Checks
         window.Select(0);
         Shell.Run("go.reload");
         Record("a blocked page can be opened again", await Until(() => OnlyShown(0) && OriginIs(0)));
+    }
+
+    /// <summary>Not a rule: what WPF says about the focus while a page has it, for the keyboard work.</summary>
+    private async Task FocusInPage()
+    {
+        if (!Isolated("the focus inside a page")) return;
+        var view = window.View(0)!;
+        var missed = await Click(view);
+        foreach (var wait in new[] { 300, 1000 })
+        {
+            await Task.Delay(wait);
+            Console.WriteLine($"OBSERVED focus in the page after a click{(missed is null ? "" : ", which missed")}: "
+                + $"FocusedElement {System.Windows.Input.Keyboard.FocusedElement?.GetType().Name ?? "null"}, IsFocused {view.IsFocused}, "
+                + $"within {view.IsKeyboardFocusWithin}, page {await Ask("String(document.hasFocus())")}");
+        }
     }
 
     private async Task<bool> RefusedIn(int tab, string script, Denied kind)

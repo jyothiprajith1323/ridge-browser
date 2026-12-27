@@ -95,9 +95,9 @@ All of it passed the Sandbox checks. The next section says what was gained.
 | Change | Where |
 |---|---|
 | Release builds are compiled ahead of time | `Directory.Build.props` |
-| The engine starts before the window is built | `ShellWindow.xaml.cs` |
-| The window disappears at once on close, and cleanup follows | `ShellWindow.xaml.cs` |
-| A tab left for 15 minutes goes to sleep, unless it plays sound | `TabSleep.cs`, `ShellWindow.xaml.cs` |
+| The engine starts before the window is built | `ShellWindow.cs` |
+| The window disappears at once on close, and cleanup follows | `ShellWindow.cs` |
+| A tab left for 15 minutes goes to sleep, unless it plays sound | `TabSleep.cs`, `ShellWindow.cs` |
 | Benchmark of ten pages, awake and then asleep | `bench.ps1`, scenario `sleeping` |
 
 ## What the measurements showed
