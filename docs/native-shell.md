@@ -49,6 +49,7 @@ Runs the preflight, the event harness with hostile pages, killed-host and two-in
 | [7](live-results/2026-12-26-run7/) | `f1363fd` | 37 | 1: maximised, the status line was off the screen | 2 |
 | [12](live-results/2026-12-27-run12/) | `698a1a7` | 43 | 0 | 1: client certificate |
 | [13](live-results/2026-12-27-run13/) | `2e3f535` | **44** | **0** | **0** |
+| [14](live-results/2026-12-27-run14/) | `223729d` | 48 | 0 | 0 |
 
 Runs 8 to 11 were blocked before Ridge opened ([windows sandbox](windows-sandbox.md#blocked-runs-8-to-10)).
 

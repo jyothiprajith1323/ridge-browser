@@ -1,0 +1,21 @@
+13:16:44 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+13:16:44 webview2 before: 
+13:16:45 webview2 per preflight: webview2-runtime: not found
+13:17:08 installer copied to the local disk
+13:19:03 installing, minute 1: cpu 1%, disk queue 0, read 0 KB/s, write 0 KB/s, free 2813 MB
+13:20:04 installing, minute 2: cpu 3%, disk queue 8, read 0 KB/s, write 0 KB/s, free 1607 MB
+13:21:07 installing, minute 3: cpu 0%, disk queue 5, read 0 KB/s, write 0 KB/s, free 1613 MB
+13:22:14 installing, minute 4: cpu 2%, disk queue 3, read 0 KB/s, write 0 KB/s, free 1618 MB
+13:23:15 installing, minute 5: cpu 2%, disk queue 1, read 0 KB/s, write 4658 KB/s, free 2866 MB
+13:24:16 installing, minute 6: cpu 2%, disk queue 3, read 0 KB/s, write 0 KB/s, free 2501 MB
+13:25:18 installing, minute 7: cpu 4%, disk queue 1, read 0 KB/s, write 0 KB/s, free 2629 MB
+13:26:18 installing, minute 8: cpu 4%, disk queue 107, read 0 KB/s, write 0 KB/s, free 2766 MB
+13:27:37 installing, minute 9: cpu 11%, disk queue 7, read 0 KB/s, write 0 KB/s, free 2873 MB
+13:28:28 webview2 installer exit 0; after: 159.0.4402.78
+13:28:31 edge baseline: 159.0.4402.78
+13:36:13 secondary logon service: Stopped Manual
+13:36:14 throwaway user groups: Users
+13:36:21 loopback certificate trusted in this Sandbox only: True
+13:36:21 starting bench.ps1 -Scenario opening,sleeping as the throwaway user
+14:08:44 bench exit 0 (0 complete, 2 blocked, 3 stopped early or some rows not complete)
+14:08:45 END exit=0 measurements copied; close the sandbox to discard everything else

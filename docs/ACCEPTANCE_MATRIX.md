@@ -28,7 +28,7 @@ Updated 2026-12-27 with the isolated live runs 1 to 7, 12 and 13 (Windows Sandbo
 | Owner named for host updates before distribution | PASS | The repository owner, publishing automatically through GitHub (2026-12-26). No backup. The updater itself is only a [draft design](update-design.md), and distribution has not started |
 | Written go/no-go for 0.12 | PASS | No-go, in [native shell](native-shell.md#recommendation-for-012-no-go) |
 
-**0.11 is not accepted.** [Run 13](live-results/2026-12-27-run13/) (`2e3f535`) is the first complete isolated run: 44 passed, 0 failed, none skipped, `live-check.ps1` exit 0. It settles the client-certificate and fullscreen handlers and the maximised window. Still open: the screen reader by ear, a display-scale check on another disposable desktop, SmartScreen blocking, and rows for file choosers, printing, clipboard and tall popups. Later builds need their own run.
+**0.11 is not accepted.** [Run 14](live-results/2026-12-27-run14/) (`223729d`, faster start and close, sleeping tabs) passed 48 of 48, exit 0. [Run 13](live-results/2026-12-27-run13/) (`2e3f535`) is the first complete isolated run: 44 passed, 0 failed, none skipped, `live-check.ps1` exit 0. It settles the client-certificate and fullscreen handlers and the maximised window. Still open: the screen reader by ear, a display-scale check on another disposable desktop, SmartScreen blocking, and rows for file choosers, printing, clipboard and tall popups. Later builds need their own run.
 
 ## Standing gates (all milestones)
 

@@ -56,7 +56,7 @@ Checked on 27 December 2026 at the projects' own pages, except where a row says 
 | Window | For | Against | Verdict |
 |---|---|---|---|
 | **WPF, C#** (now) | Built, tested, accessible | Slow part of our opening time | Keep until the test below is read |
-| **Rust or C++ on plain Windows** | No .NET to start | Controls and screen-reader support must be built by hand | **Being tested**: `experiments/native-window` |
+| **Rust or C++ on plain Windows** | No .NET to start | Controls and screen-reader support must be built by hand | **Passed the speed test**: `experiments/native-window` |
 | WinUI 3 | Microsoft's newer kit | One [small outside test](https://github.com/askysh/benchbar/pull/70) found 23.6 to 73.5 MB idle against 16.5 MB for WPF | No reason to switch |
 | Window drawn as a web page | Fastest to design | Microsoft's [performance advice](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/performance) is a native start screen; the address line would also share the page's technology | No |
 
@@ -66,7 +66,7 @@ Checked on 27 December 2026 at the projects' own pages, except where a row says 
 |---|---|---|---|
 | Rules and approvals | Rust | None needed | Keep |
 | Storage | SQLite | None needed at this size | Keep |
-| Release build | Compiled at launch | Compiled ahead of time | **Changed**, being tested |
+| Release build | Compiled at launch | Compiled ahead of time | **Changed**, gain not shown |
 | Request check | C# in the window's thread | Fewer checks first, then Rust | Later |
 | Extension and dashboard | Plain JavaScript | No framework to remove | Keep |
 
@@ -90,7 +90,7 @@ Checked on 27 December 2026 at the projects' own pages, except where a row says 
 
 ## Written in this round
 
-Not accepted until the Sandbox checks pass, and no gain is claimed until it is measured.
+All of it passed the Sandbox checks. The next section says what was gained.
 
 | Change | Where |
 |---|---|
@@ -100,11 +100,22 @@ Not accepted until the Sandbox checks pass, and no gain is claimed until it is m
 | A tab left for 15 minutes goes to sleep, unless it plays sound | `TabSleep.cs`, `ShellWindow.xaml.cs` |
 | Benchmark of ten pages, awake and then asleep | `bench.ps1`, scenario `sleeping` |
 
+## What the measurements showed
+
+[Run 14](live-results/2026-12-27-run14/) passed 48 of 48 live checks. [Run 15](live-results/2026-12-27-run15/README.md) timed the changes, eight rounds each.
+
+| Change | Result |
+|---|---|
+| Ahead-of-time build and earlier engine start | **Not shown to help.** Page drawn 2.49 s against 2.66 s, but only 4 of 8 rounds were faster |
+| Window disappears at once on close | **Helps.** 0.02 s against 0.48 s, in 8 of 8 rounds |
+| Sleeping tabs | **Little real saving.** 306 to 299 MiB private with nine of ten asleep. Working set 815 to 391 MiB |
+| Rust window | **Passes the 0.4 s test.** 0.70 s sooner in 8 of 8 rounds, 84 against 108 MiB. Best case: no controls or screen-reader support |
+
 ## Later, in this order
 
 1. **Run the tab benchmark** (1, 2, 5, 10 and 20 tabs against Edge). It may change this order.
-2. **Read the Rust window test**, then decide whether to rebuild the window.
-3. **Unload tabs when memory is low.** The model exists in `TabSet`. It first needs a reliable way to know a page holds typed text, so that nothing is lost.
+2. **Decide whether to rebuild the window in Rust.** The test supports it. The cost is controls, screen-reader support, the new design and all the security checks again.
+3. **Unload tabs when memory is low.** Sleeping frees little, so this matters more. The model exists in `TabSet`. It first needs a reliable way to know a page holds typed text, so that nothing is lost.
 4. **Test the page-name delay** on a PC with a network.
 5. **More reasons to stay awake:** calls, camera, screen sharing, downloads. Needed before real websites, not before.
 6. **A sleep setting**: the wait, sites that never sleep, a "sleep now" button and memory shown per tab.
