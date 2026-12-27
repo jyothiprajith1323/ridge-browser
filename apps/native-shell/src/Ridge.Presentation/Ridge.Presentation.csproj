@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The browser chrome as WPF controls. It does not reference WebView2: the host puts its view in a slot. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ridge.Experience/Ridge.Experience.csproj" />
+    <InternalsVisibleTo Include="Ridge.Preview" />
+  </ItemGroup>
+</Project>
