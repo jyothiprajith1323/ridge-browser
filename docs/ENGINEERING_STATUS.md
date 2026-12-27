@@ -2,6 +2,14 @@
 
 A running log, newest first. Each entry: what was done, on which branch and commit, what was verified, what is blocked, and what to do next. Summaries live in [project status](PROJECT_STATUS.md) and the [acceptance matrix](ACCEPTANCE_MATRIX.md).
 
+## 2026-12-27: isolated run 14, faster start and sleeping tabs
+
+Same Sandbox setup as run 13. Commit `223729d`.
+
+- **48 passed, 0 failed, 0 not run, `live-check.ps1` exit 0.** The four new rows: the shown tab is not put to sleep, a hidden one is, choosing it wakes it with its page as it was (254 ms), and one chosen while falling asleep stays awake.
+- Medians of five, Ridge then Edge: window 1.02 and 1.11 s, page drawn 3.03 and 2.59 s, private memory 107 and 127 MiB, close 1.25 and 0.49 s. Close is timed until the process has ended, not until the window is gone.
+- These are not compared with earlier runs: the PC's speed changes between runs. The `opening` benchmark compares old and new Ridge in one run.
+
 ## 2026-12-27: isolated runs 12 and 13
 
 Windows Sandbox, throwaway standard user, networking off, WebView2 159.0.4402.78.
