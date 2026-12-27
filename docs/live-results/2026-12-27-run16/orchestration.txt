@@ -1,0 +1,26 @@
+14:10:42 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+14:10:42 webview2 before: 
+14:10:42 webview2 per preflight: webview2-runtime: not found
+14:10:54 installer copied to the local disk
+14:13:31 installing, minute 1: cpu 5%, disk queue 0, read 0 KB/s, write 0 KB/s, free 2811 MB
+14:14:32 installing, minute 2: cpu 6%, disk queue 1, read 0 KB/s, write 0 KB/s, free 1615 MB
+14:15:37 installing, minute 3: cpu 0%, disk queue 6, read 0 KB/s, write 0 KB/s, free 1619 MB
+14:18:31 installing, minute 4: cpu %, disk queue , read 0 KB/s, write 0 KB/s, free 1622 MB
+14:19:36 installing, minute 5: cpu %, disk queue , read 0 KB/s, write 0 KB/s, free 1630 MB
+14:20:36 installing, minute 6: cpu %, disk queue , read 0 KB/s, write 0 KB/s, free 1632 MB
+14:21:36 installing, minute 7: cpu %, disk queue , read 0 KB/s, write 0 KB/s, free 1637 MB
+14:22:37 installing, minute 8: cpu %, disk queue , read 0 KB/s, write 0 KB/s, free 1636 MB
+14:25:36 installing, minute 9: cpu %, disk queue , read 0 KB/s, write 0 KB/s, free 2584 MB
+14:26:37 installing, minute 10: cpu 1%, disk queue 6, read 0 KB/s, write 0 KB/s, free 2691 MB
+14:27:37 installing, minute 11: cpu 0%, disk queue 4, read 0 KB/s, write 0 KB/s, free 2870 MB
+14:28:41 installing, minute 12: cpu 5%, disk queue 2, read 8353 KB/s, write 0 KB/s, free 2776 MB
+14:30:09 installing, minute 13: cpu 5%, disk queue 1, read 0 KB/s, write 0 KB/s, free 2848 MB
+14:31:11 installing, minute 14: cpu 5%, disk queue 1, read 493 KB/s, write 5405 KB/s, free 2848 MB
+14:31:18 webview2 installer exit 0; after: 159.0.4402.78
+14:31:19 edge baseline: 159.0.4402.78
+14:34:21 secondary logon service: Stopped Manual
+14:34:21 throwaway user groups: Users
+14:35:12 loopback certificate trusted in this Sandbox only: True
+14:35:12 starting bench.ps1 -Scenario tabs as the throwaway user
+15:08:56 bench exit 0 (0 complete, 2 blocked, 3 stopped early or some rows not complete)
+15:08:56 END exit=0 measurements copied; close the sandbox to discard everything else
