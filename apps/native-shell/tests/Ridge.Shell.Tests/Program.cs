@@ -3,8 +3,8 @@
 using System.Diagnostics;
 using Ridge.Shell.Tests;
 
-var cases = Cases.All().ToDictionary(c => c.Name, c => c.Body);
-var expected = Cases.Expected(OperatingSystem.IsWindows());
+var cases = Cases.All().Concat(LifecycleCases.All()).ToDictionary(c => c.Name, c => c.Body);
+List<string> expected = [.. Cases.Expected(OperatingSystem.IsWindows()), .. LifecycleCases.Expected];
 var failed = 0;
 foreach (var name in expected)
 {
