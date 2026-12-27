@@ -5,34 +5,39 @@ namespace Ridge.Shell.Policy;
 /// the host checks that the tab may sleep, asks the engine, and says what happened. Times are readings
 /// of any clock that only goes forward.
 /// </summary>
-public sealed class TabSleep(int tabs, TimeSpan after)
+public sealed class TabSleep<TTab>(TimeSpan after) where TTab : notnull
 {
-    /// <summary>The same wait as Edge's default since version 152.</summary>
-    public static readonly TimeSpan Default = TimeSpan.FromMinutes(15);
+    /// <summary>When the wait of each tab began. A tab that is on screen, asleep or not started has none.</summary>
+    private readonly Dictionary<TTab, TimeSpan> since = [];
 
-    /// <summary>When the wait of each tab began. Null when it is on screen, asleep or not started.</summary>
-    private readonly TimeSpan?[] since = new TimeSpan?[tabs];
+    public TimeSpan After => after;
 
     /// <summary>The tab is no longer on screen. Saying it again does not start the wait again.</summary>
-    public void Left(int tab, TimeSpan now) => since[tab] ??= now;
+    public void Left(TTab tab, TimeSpan now) => since.TryAdd(tab, now);
 
-    /// <summary>The tab is on screen, or asleep: there is nothing to wait for.</summary>
-    public void Settled(int tab) => since[tab] = null;
+    /// <summary>The tab is on screen, asleep or closed: there is nothing to wait for.</summary>
+    public void Settled(TTab tab) => since.Remove(tab);
 
     /// <summary>It could not sleep now, so it waits the full time again.</summary>
-    public void Again(int tab, TimeSpan now)
+    public void Again(TTab tab, TimeSpan now)
     {
-        if (since[tab] is not null) since[tab] = now;
+        if (since.ContainsKey(tab)) since[tab] = now;
     }
 
-    public IReadOnlyList<int> Due(TimeSpan now) =>
-        [.. Enumerable.Range(0, since.Length).Where(tab => since[tab] is { } start && now - start >= after)];
+    public IReadOnlyList<TTab> Due(TimeSpan now) =>
+        [.. since.Where(wait => now - wait.Value >= after).OrderBy(wait => wait.Value).Select(wait => wait.Key)];
 
     /// <returns>How long until a tab is due, zero if one is, or null when none is waiting.</returns>
     public TimeSpan? Wait(TimeSpan now)
     {
-        if (since.Min() is not { } first) return null;
-        var left = first + after - now;
+        if (since.Count == 0) return null;
+        var left = since.Values.Min() + after - now;
         return left > TimeSpan.Zero ? left : TimeSpan.Zero;
     }
+}
+
+public static class TabSleep
+{
+    /// <summary>The same wait as Edge's default since version 152.</summary>
+    public static readonly TimeSpan Default = TimeSpan.FromMinutes(15);
 }

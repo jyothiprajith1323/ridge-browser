@@ -38,7 +38,6 @@ const allowed = new Set(Object.values(color).map((v) => v.toUpperCase()));
 const surfaces = [
   "apps/companion/style.css",
   "apps/dashboard/style.css",
-  "apps/native-shell/src/Ridge.Shell/ShellWindow.xaml",
   "apps/native-shell/src/Ridge.Presentation/BrowserShell.xaml",
   "apps/native-shell/src/Ridge.Presentation/Theme/Controls.xaml",
   "apps/native-shell/src/Ridge.Presentation/Theme/Lists.xaml",

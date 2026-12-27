@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Ridge.Shell.Policy/Ridge.Shell.Policy.csproj" />
+    <ProjectReference Include="../Ridge.Presentation/Ridge.Presentation.csproj" />
     <Compile Include="../Ridge.Windows/*.cs" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="[1.0.4402.50]" />
     <Content Include="Fixtures/**/*" CopyToOutputDirectory="PreserveNewest" />

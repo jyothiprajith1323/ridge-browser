@@ -3,9 +3,10 @@
 // program. It uses the same startup checks as the application, and there is no way past them.
 //
 //   Ridge.Shell.Bench <fixture folder> --tabs N --load N
-//                     [--churn N --block N --delay N --hold N --period N --rest N] [--sleep N]
+//                     [--churn N --block N --delay N --hold N --period N --rest N] [--sleep N | --unload N]
 //
 // With --sleep, every loaded tab but the first is put to sleep that many seconds after the last page.
+// With --unload, their pages are taken out of memory instead, through the same rules as in the application.
 // The folder holds tab1, tab2 and so on, each with index.html and style.css. Times are in seconds.
 // Output is lines of "ridge-bench name=milliseconds since the process started": fixed names and
 // integers only, never a path. The window stays open until it is asked to close.
@@ -39,7 +40,7 @@ internal static class BenchProgram
             return code;
         }
         var tabs = Enumerable.Range(1, scenario.Tabs).Select(n => new FixtureTab(
-            $"Tab {n}", $"https://tab{n}.ridge.invalid/index.html", [$"https://tab{n}.ridge.invalid/style.css"])).ToList();
+            $"Tab {n}", $"https://tab{n}.ridge.invalid/index.html", [$"https://tab{n}.ridge.invalid/style.css"]) { Restorable = true }).ToList();
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, scenario.Fixtures));
         var run = new Run(window, scenario);
@@ -57,7 +58,7 @@ internal static class BenchProgram
 
 /// <summary>What to open. Tabs beyond <paramref name="Load"/> stay unstarted until a churn cycle uses them.</summary>
 internal sealed record Scenario(
-    string Fixtures, int Tabs, int Load, int Churn, int Block, TimeSpan Delay, TimeSpan Hold, TimeSpan Period, TimeSpan Rest, int Sleep)
+    string Fixtures, int Tabs, int Load, int Churn, int Block, TimeSpan Delay, TimeSpan Hold, TimeSpan Period, TimeSpan Rest, int Sleep, int Unload)
 {
     private const int MostTabs = 100;
 
@@ -68,7 +69,7 @@ internal sealed record Scenario(
         var values = new Dictionary<string, int>
         {
             ["--tabs"] = 0, ["--load"] = 0, ["--churn"] = 0, ["--block"] = 1,
-            ["--delay"] = 0, ["--hold"] = 0, ["--period"] = 0, ["--rest"] = 0, ["--sleep"] = 0,
+            ["--delay"] = 0, ["--hold"] = 0, ["--period"] = 0, ["--rest"] = 0, ["--sleep"] = 0, ["--unload"] = 0,
         };
         for (var i = 1; i < args.Length; i += 2)
         {
@@ -81,7 +82,7 @@ internal sealed record Scenario(
         for (var n = 1; n <= tabs; n++)
             if (!File.Exists(Path.Combine(folder, $"tab{n}", "index.html"))) return null;
         return new Scenario(folder, tabs, load, churn, block, TimeSpan.FromSeconds(values["--delay"]),
-            TimeSpan.FromSeconds(values["--hold"]), TimeSpan.FromSeconds(values["--period"]), TimeSpan.FromSeconds(values["--rest"]), values["--sleep"]);
+            TimeSpan.FromSeconds(values["--hold"]), TimeSpan.FromSeconds(values["--period"]), TimeSpan.FromSeconds(values["--rest"]), values["--sleep"], values["--unload"]);
     }
 }
 
@@ -100,10 +101,11 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
             BenchProgram.Mark("ready");
             // All at once, as Edge opens the pages it is given. A started tab that is not selected stays hidden.
             for (var tab = 1; tab < scenario.Load; tab++) _ = window.StartTab(tab);
-            if (!await Until(() => window.Gates.Take(scenario.Load).All(g => g.Visible))) { Fail(); return; }
+            if (!await Until(() => Enumerable.Range(0, scenario.Load).All(window.Passes))) { Fail(); return; }
             BenchProgram.Mark("allloaded");
             if (scenario.Churn > 0 && !await Churn()) { Fail(); return; }
             if (scenario.Sleep > 0 && !await Sleep()) { Fail(); return; }
+            if (scenario.Unload > 0 && !await Unload()) { Fail(); return; }
             BenchProgram.Mark("done");
         }
         catch (Exception)
@@ -114,9 +116,7 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
     }
 
     /// <summary>
-    /// Open a tab, hold it, close it, again and again. The application cannot close a tab, so this
-    /// removes and disposes the view itself: it measures the engine and the control, not a feature.
-    /// The window keeps its reference to each disposed control, which adds a little managed memory.
+    /// Open a tab, hold it, close it, again and again, as a person would.
     /// </summary>
     private async Task<bool> Churn()
     {
@@ -127,13 +127,9 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
             // A tab starts once, so every cycle uses a new one.
             var tab = scenario.Load + cycle - 1;
             window.Select(tab);
-            if (!await Until(() => window.Gates[tab].Visible)) return false;
+            if (!await Until(() => window.Passes(tab))) return false;
             await Task.Delay(scenario.Hold);
-            // Hidden before it goes. The window goes on setting it to hidden, which is no change.
-            window.Select(0);
-            if (window.Views[tab] is not { } view) return false;
-            window.ViewHost.Children.Remove(view);
-            view.Dispose();
+            window.CloseTab(tab);
             var left = scenario.Period - clock.Elapsed;
             if (left > TimeSpan.Zero) await Task.Delay(left);
             if (cycle % scenario.Block != 0) continue;
@@ -150,6 +146,15 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
         for (var tab = 1; tab < scenario.Load; tab++)
             if (!await window.Sleep(tab)) return false;
         BenchProgram.Mark("asleep");
+        return true;
+    }
+
+    private async Task<bool> Unload()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(scenario.Unload));
+        for (var tab = 1; tab < scenario.Load; tab++)
+            if (window.Unload(tab) is not null) return false;
+        BenchProgram.Mark("unloaded");
         return true;
     }
 
