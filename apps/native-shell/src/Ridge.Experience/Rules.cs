@@ -28,6 +28,24 @@ public static class TextRules
         return kept.ToString();
     }
 
+    private static readonly System.Text.RegularExpressions.Regex Addresses = new(
+        @"(?:[a-z][a-z0-9+.-]*://|\bwww\.)([^\s/?#:]*)|^((?:[\w-]+\.)+[a-z]{2,})/\S*$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    /// <summary>
+    /// A page's own title, or its host when the title holds the address of another site. A page writes its title,
+    /// so it could otherwise make its tab read as a bank's. "README.md" and "Node.js" are left alone.
+    /// </summary>
+    public static string TitleFor(string host, string title)
+    {
+        static string Bare(string name) => name.StartsWith("www.", StringComparison.OrdinalIgnoreCase) ? name[4..] : name;
+        // Wide and other look-alike forms of the same letters are read as the plain ones.
+        var plain = Clean(title).Normalize(NormalizationForm.FormKC);
+        foreach (System.Text.RegularExpressions.Match match in Addresses.Matches(plain))
+            if (!string.Equals(Bare(match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value), Bare(host), StringComparison.OrdinalIgnoreCase)) return host;
+        return title;
+    }
+
     /// <summary>A note keeps its lines and loses other control characters.</summary>
     public static string Note(string? text)
     {
