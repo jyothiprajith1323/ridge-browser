@@ -49,6 +49,17 @@ internal static class Cases
         "quick look closes its view",
         "quick look opens only what it may",
 
+        "the window can only take away",
+        "a command to copy is only a command",
+        "nothing is offered that is not connected",
+        "profile names are checked",
+        "a profile form waits for its answer",
+        "what failed is not said as done",
+        "a tab says its group and its pair",
+        "closing the others is announced",
+        "a group name that cannot be used is explained",
+        "zoom waits for the engine",
+
         "the palette ranks titles", "the palette has a limit", "the palette shows refused addresses", "a refused row gives its reason once",
         "the palette follows the history setting", "the palette opens with the given text", "an empty palette offers what can be done",
 
@@ -124,7 +135,7 @@ internal static class Cases
         Same(session.Current, session.Workspaces.Single(w => w.Current));
     }
 
-    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Two(), .. Search(), .. Files()];
+    public static IEnumerable<(string Name, Action Body)> All() => [.. Text(), .. Tabs(), .. Spaces(), .. Lists(), .. Chrome(), .. Two(), .. People(), .. Reviewed(), .. Search(), .. Files()];
 
     private static IEnumerable<(string Name, Action Body)> Text()
     {
@@ -513,12 +524,13 @@ internal static class Cases
             var keeps = new ShellModel(new Session(), engine, new SettingValues(), saves: true);
             static Setting Of(ShellModel shell, string key) => shell.SettingList.Single(s => s.Key == key);
             True(!forgets.Saves, "a host that says nothing promises nothing");
-            Same(SettingsSchema.All.Count, forgets.SettingList.Count);
+            Same("profiles.guest", string.Join(",", SettingsSchema.All.Select(s => s.Key).Except(forgets.SettingList.Select(s => s.Key))));
             foreach (var key in new[] { "startup.open", "startup.sidebar", "tabs.tidy" })
                 True(Of(keeps, key).Standing == Standing.Works && Of(forgets, key).Standing != Standing.Works, key);
             foreach (var key in new[] { "privacy.disk", "privacy.plain" }) True(Of(forgets, key).Target == "None" && Of(keeps, key).Target != "None", key);
             True(!forgets.SettingList.Any(s => s.Description.Contains("is saved") || s.Description.Contains("are stored")), "nothing is said to be kept");
-            True(!SettingsSchema.Search("unencrypted", forgets.SettingList).Any() && SettingsSchema.Search("unencrypted", keeps.SettingList).Any());
+            // The drafts of an assistant are another program's file, so that text stays.
+            True(SettingsSchema.Search("unencrypted", forgets.SettingList).All(s => s.Key == "ai.drafts") && SettingsSchema.Search("unencrypted", keeps.SettingList).Any(s => s.Key == "privacy.plain"));
 
             Same(Standing.NotBuilt, Of(keeps, "tabs.sleep").Standing);
             engine.SleepsAfter = TimeSpan.FromMinutes(15);
@@ -556,8 +568,10 @@ internal static class Cases
                 "T", "Shift+T", "Left", "Ctrl", "Ctrl+", "Ctrl+C", "Ctrl+D3", "F2", "F5", "F6", "Alt+F4", "Shift+Ctrl+T", "ctrl+T", "Ctrl+t", "Ctrl+Escape", "Ctrl+Return",
                 "Ctrl+Alt+Q", "Ctrl+Alt+D2", "Ctrl+Alt+OemPlus", "Ctrl+Ctrl+T", "Win+T", "Ctrl+Shift+Left", "Alt+Tab", "Ctrl+W",
             }) True(keys.Problem("tab.new", bad) is not null && keys.Set("tab.new", bad) is not null && keys["tab.new"] == "Ctrl+T", bad);
-            foreach (var good in new[] { "F9", "Shift+F9", "Alt+Q", "Ctrl+Alt+PageDown", "Ctrl+Alt+Left", "Ctrl+OemPeriod", "Ctrl+D0" })
+            foreach (var good in new[] { "F9", "Shift+F9", "Alt+Q", "Ctrl+Alt+PageDown", "Ctrl+Alt+Left", "Ctrl+OemPeriod", "Ctrl+Shift+D0" })
                 True(keys.Problem("tab.new", good) is null, good);
+            // Ctrl+1 to Ctrl+9 are fixed, Ctrl+0 is not: it is a command's key, and free when that command gives it up.
+            True(keys.Problem("tab.new", "Ctrl+D0")!.Contains("Show the page at 100%") && keys.Set("page.normal", "") is null && keys.Problem("tab.new", "Ctrl+D0") is null);
             Same("Ctrl+0", Commands.Shown("Ctrl+D0"));
             Same("Ctrl+D", Commands.Shown("Ctrl+D"));
         });
@@ -780,6 +794,149 @@ internal static class Cases
         shell.Beside(tabs[1]);
         engine.Ready(tabs[1]);
         return (shell, engine, tabs[0], tabs[1], tabs[2]);
+    }
+
+    private sealed class FakeProfiles : IProfiles
+    {
+        public ProfileAbility Abilities { get; set; } = ProfileAbility.Create | ProfileAbility.Rename;
+        public IReadOnlyList<ProfileRow> All { get; set; } = [new("1", "Home", false), new("2", "Work", false)];
+        public string CurrentId => "1";
+        public MoveProgress? Move => new(5, 9, 0, 0);
+        public event Action? Changed { add { } remove { } }
+        public List<string> Asked { get; } = [];
+        public TaskCompletionSource<string?> Answer { get; set; } = new();
+        public Task<string?> Create(string name) { Asked.Add($"create {name}"); return Answer.Task; }
+        public Task<string?> Rename(string id, string name) { Asked.Add($"rename {id} {name}"); return Answer.Task; }
+        public Task<string?> Switch(string id) => Answer.Task;
+        public Task<string?> Guest() => Answer.Task;
+    }
+
+    private static IEnumerable<(string Name, Action Body)> People()
+    {
+        yield return ("the window can only take away", () =>
+        {
+            // Everything an assistant could gain by is a word here. A new call has to be thought about, so the list is exact.
+            var calls = typeof(IAssistants).GetMethods().Where(m => !m.IsSpecialName).Select(m => m.Name).Order(StringComparer.Ordinal);
+            Same("Deny Disconnect Lower MakeReadOnly Stop SwitchOff ToolOff", string.Join(" ", calls));
+        });
+
+        yield return ("a command to copy is only a command", () =>
+        {
+            Same("ridge assistant allow claude-code personal mail", Widening.Allow("claude-code", "personal", "mail"));
+            Same("ridge assistant read-only a_b work.1 off", Widening.Write("a_b", "work.1"));
+            Same("ridge assistant tool a b draft.create on", Widening.Tool("a", "b", "draft.create"));
+            foreach (var bad in new[] { "", " ", "a b", "a;b", "a|b", "a&b", "$(a)", "`a`", "a\nb", "a\"b", "a'b", "-all", "--yes", "é", "a>b", "%PATH%", new string('a', 65) })
+                True(Widening.On(bad) is null && Widening.Allow("a", bad, "mail") is null && Widening.Tool("a", "b", bad) is null, bad);
+        });
+
+        yield return ("nothing is offered that is not connected", () =>
+        {
+            var (shell, _) = Shell();
+            True(shell.Profiles.Abilities == ProfileAbility.None && shell.Profiles.All.Single().Name == "Fake" && shell.Profiles.Move is null);
+            True(shell.Assistants.Unavailable is not null && shell.Assistants.All.Count == 0 && shell.WhyNot("assistant.stop") is not null);
+            foreach (var key in new[] { "profiles.manage", "ai.manage" }) Same(Standing.NotBuilt, shell.SettingList.Single(s => s.Key == key).Standing);
+            shell.NameProfile(null);
+            Same(Overlay.None, shell.Overlay);
+            True(shell.Profiles.Create("x").Result is not null && shell.Assistants.Stop().Result is not null, "a call says why it did nothing");
+            var joined = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = new FakeProfiles() };
+            True(joined.SettingList.All(s => s.Key != "profiles.manage"), "the real list takes its place");
+            Same(0, joined.Profiles.Move!.Left);
+        });
+
+        yield return ("profile names are checked", () =>
+        {
+            var profiles = new FakeProfiles();
+            var shell = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = profiles };
+            shell.NameProfile(profiles.All[1]);
+            Same<string?>(null, shell.ProfileNameProblem("work"));
+            foreach (var bad in new[] { null, "", " \u200B ", "HOME", new string('a', 41) }) True(shell.ProfileNameProblem(bad) is not null, bad ?? "null");
+            True(shell.SaveProfile("home").Result is not null && shell.Overlay == Overlay.ProfileName && profiles.Asked.Count == 0);
+            profiles.Answer.SetResult(null);
+            Same<string?>(null, shell.SaveProfile(" Office ").Result);
+            True(profiles.Asked.Single() == "rename 2 Office" && shell.Overlay == Overlay.None);
+        });
+
+        yield return ("a profile form waits for its answer", () =>
+        {
+            var profiles = new FakeProfiles();
+            var shell = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = profiles };
+            shell.NameProfile(null);
+            True(shell.Asking && !shell.Run("tab.new"), "a key does not throw the name away");
+            var saving = shell.SaveProfile("New");
+            True(!saving.IsCompleted && shell.Overlay == Overlay.ProfileName);
+            shell.Leave();
+            shell.Edit(null);
+            profiles.Answer.SetResult(null);
+            saving.Wait();
+            Same(Overlay.WorkspaceEditor, shell.Overlay);
+            shell.Leave();
+            profiles.Answer = new();
+            shell.NameProfile(null);
+            saving = shell.SaveProfile("Other");
+            profiles.Answer.SetResult("There is no room.");
+            Same("There is no room.", saving.Result);
+            Same(Overlay.ProfileName, shell.Overlay);
+        });
+
+        yield return ("what failed is not said as done", () =>
+        {
+            var (shell, _) = Shell();
+            shell.Do(Task.FromResult<string?>("No."), "Done.").Wait();
+            True(shell.Status == "No." && shell.Alert);
+            shell.Do(Task.FromResult<string?>(null), "Done.").Wait();
+            True(shell.Status == "Done." && !shell.Alert);
+        });
+    }
+
+    private static IEnumerable<(string Name, Action Body)> Reviewed()
+    {
+        yield return ("a tab says its group and its pair", () =>
+        {
+            var (shell, _, one, two, _) = Pair();
+            var group = shell.Session.Group(one, "Review")!;
+            True(one.Spoken.Contains("in Review") && !two.Spoken.Contains("in Review"), one.Spoken);
+            shell.Rename(group, "Later");
+            True(one.Spoken.Contains("in Later"), one.Spoken);
+            shell.Session.Ungroup(one);
+            True(!one.Spoken.Contains("in Later"), one.Spoken);
+            shell.Session.Select(one);
+            shell.Beside(two);
+            True(one.Paired && two.Paired && two.Spoken.Contains("one of two pages shown"), two.Spoken);
+            shell.Run("split.swap");
+            True(one.Paired && two.Paired);
+            shell.Run("split.end");
+            True(!one.Paired && !two.Paired);
+        });
+
+        yield return ("closing the others is announced", () =>
+        {
+            var (shell, _) = Shell();
+            while (shell.Session.Current.Tabs.Count < 4) shell.Session.NewTab("https://more.example/");
+            List<string> said = [];
+            shell.Announced += said.Add;
+            shell.CloseOthers(shell.Tab);
+            True(shell.Session.Current.Tabs.Count(t => !t.Pinned) == 1 && said[^1].StartsWith("Closed "), string.Join("|", said));
+        });
+
+        yield return ("a group name that cannot be used is explained", () =>
+        {
+            var (shell, _) = Shell();
+            var group = shell.Session.Group(shell.Tab, "Play")!;
+            shell.Rename(group, "  ");
+            True(group.Name == "Play" && shell.Status.Contains("still Play"), shell.Status);
+        });
+
+        yield return ("zoom waits for the engine", () =>
+        {
+            var (shell, engine) = Shell();
+            foreach (var id in new[] { "page.larger", "page.smaller", "page.normal", "page.find" }) True(shell.WhyNot(id) is not null, id);
+            Same("page.normal", new KeyChoices().Find("Ctrl+D0"));
+            engine.Abilities |= Ability.Zoom;
+            var page = shell.Session.NewTab("https://size.example/")!;
+            engine.Ready(page);
+            True(shell.Run("page.larger") && shell.Run("page.normal"));
+            Same("zoom 1,zoom 0", string.Join(",", engine.Calls.Where(c => c.StartsWith("zoom"))));
+        });
     }
 
     private static IEnumerable<(string Name, Action Body)> Two()

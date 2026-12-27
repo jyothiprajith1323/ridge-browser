@@ -119,6 +119,16 @@ public sealed class TabButton : Button
         protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.TabItem;
         protected override string GetClassNameCore() => nameof(TabButton);
         public override object GetPattern(PatternInterface pattern) => pattern == PatternInterface.SelectionItem ? this : base.GetPattern(pattern);
+        // "3 of 12": where it is among the tabs of its list, without the names of groups.
+        private (int At, int Of) Where()
+        {
+            DependencyObject? at = Tab;
+            while (at is not null and not ItemsControl) at = VisualTreeHelper.GetParent(at);
+            var tabs = (at as ItemsControl)?.Items.OfType<Ridge.Experience.Tab>().ToList() ?? [];
+            return (tabs.FindIndex(t => t == Tab.DataContext) + 1, tabs.Count);
+        }
+        protected override int GetPositionInSetCore() => Where() is { At: > 0 and var at } ? at : base.GetPositionInSetCore();
+        protected override int GetSizeOfSetCore() => Where() is { At: > 0, Of: var all } ? all : base.GetSizeOfSetCore();
         public bool IsSelected => Tab.IsCurrent;
         public IRawElementProviderSimple? SelectionContainer => null;
         public void Select()
@@ -128,6 +138,20 @@ public sealed class TabButton : Button
         }
         public void AddToSelection() => Select();
         public void RemoveFromSelection() => throw new InvalidOperationException();
+    }
+}
+
+/// <summary>A panel that tells a screen reader it is a dialog, and which one.</summary>
+public sealed class DialogFrame : Border
+{
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+    private sealed class Peer(DialogFrame owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Pane;
+        protected override string GetClassNameCore() => nameof(DialogFrame);
+        protected override bool IsDialogCore() => true;
+        protected override bool IsControlElementCore() => true;
+        protected override bool IsContentElementCore() => true;
     }
 }
 

@@ -28,6 +28,12 @@ public static class Theme
         {
             if (e.PropertyName == nameof(SystemParameters.HighContrast)) Follow(app);
         };
+        // One contrast theme can follow another: the switch stays on and only the colours change.
+        Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, e) =>
+        {
+            if (e.Category is Microsoft.Win32.UserPreferenceCategory.Color or Microsoft.Win32.UserPreferenceCategory.Accessibility or Microsoft.Win32.UserPreferenceCategory.General)
+                app.Dispatcher.BeginInvoke(() => { if (SystemParameters.HighContrast) Follow(app); });
+        };
         Follow(app);
     }
 

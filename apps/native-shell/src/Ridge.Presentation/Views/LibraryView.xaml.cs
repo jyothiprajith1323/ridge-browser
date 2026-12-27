@@ -90,7 +90,11 @@ public partial class LibraryView : UserControl
     }
 
     private void OnClose(object sender, RoutedEventArgs e) => shell!.Leave();
-    private void OnFilter(object sender, TextChangedEventArgs e) => Fill();
+    private void OnFilter(object sender, TextChangedEventArgs e)
+    {
+        Fill();
+        if (Filter.Text.Length > 0) SettingsView.Tell(Filter, entries.Count switch { 0 => "No match", 1 => "1 match", var n => $"{n} matches" });
+    }
 
     private void OnOpen(object sender, RoutedEventArgs e)
     {

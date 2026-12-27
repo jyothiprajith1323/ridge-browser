@@ -36,11 +36,11 @@
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="c:TabButton">
-            <Grid MinHeight="{DynamicResource Row}" Background="Transparent">
-              <Border Background="{DynamicResource Hover}" BorderBrush="{DynamicResource HoverEdge}" BorderThickness="1" CornerRadius="{DynamicResource Radius}" Opacity="0" r:Motion.Lit="{TemplateBinding IsMouseOver}"/>
-              <Border x:Name="Fill" Background="{DynamicResource Hover}" CornerRadius="{DynamicResource Radius}" Visibility="Collapsed"/>
+            <Grid x:Name="Whole" MinHeight="{DynamicResource Row}" Background="Transparent">
+              <Border x:Name="Wash" Background="{DynamicResource Hover}" BorderBrush="{DynamicResource HoverEdge}" BorderThickness="1" CornerRadius="{DynamicResource Radius}" Opacity="0" r:Motion.Lit="{TemplateBinding IsMouseOver}"/>
+              <Border x:Name="Fill" Background="{DynamicResource Hover}" BorderBrush="{DynamicResource HoverEdge}" BorderThickness="1" CornerRadius="{DynamicResource Radius}" Visibility="Collapsed"/>
               <Border x:Name="Bar" Width="2" Margin="0,8" HorizontalAlignment="Left" Background="{DynamicResource Ink}" Visibility="Collapsed"/>
-              <ContentPresenter/>
+              <ContentPresenter x:Name="Inside"/>
               <Border x:Name="Above" Height="2" VerticalAlignment="Top" Background="{DynamicResource Ink}" Visibility="Collapsed"/>
               <Border x:Name="Below" Height="2" VerticalAlignment="Bottom" Background="{DynamicResource Ink}" Visibility="Collapsed"/>
               <Border x:Name="Before" Width="2" HorizontalAlignment="Left" Background="{DynamicResource Ink}" Visibility="Collapsed"/>
@@ -56,7 +56,12 @@
               <DataTrigger Binding="{Binding Across, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True">
                 <Setter TargetName="Bar" Property="Width" Value="Auto"/>
                 <Setter TargetName="Bar" Property="Height" Value="2"/>
-                <Setter TargetName="Bar" Property="Margin" Value="8,0"/>
+                <Setter TargetName="Bar" Property="Margin" Value="8,4,8,0"/>
+                <!-- The whole height of the row can be clicked, also at the top edge of a maximised window. -->
+                <Setter TargetName="Whole" Property="MinHeight" Value="{DynamicResource Bar}"/>
+                <Setter TargetName="Wash" Property="Margin" Value="0,4"/>
+                <Setter TargetName="Fill" Property="Margin" Value="0,4"/>
+                <Setter TargetName="Inside" Property="Margin" Value="0,4"/>
                 <Setter TargetName="Bar" Property="HorizontalAlignment" Value="Stretch"/>
                 <Setter TargetName="Bar" Property="VerticalAlignment" Value="Top"/>
               </DataTrigger>
@@ -72,7 +77,7 @@
     </Style>
     <Style x:Key="TileTab" TargetType="c:TabButton" BasedOn="{StaticResource AnyTab}">
       <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
-      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+      <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="c:TabButton">
@@ -119,6 +124,7 @@
                         Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
           </StackPanel>
           <StackPanel x:Name="Signs" Grid.Column="2" Orientation="Horizontal">
+            <c:Icon Kind="split" Margin="4,0" Visibility="{Binding Paired, Converter={StaticResource Shown}}"/>
             <c:Icon Kind="asleep" Margin="4,0" Visibility="{Binding Suspended, Converter={StaticResource Shown}}"/>
             <Button Style="{StaticResource SmallIcon}" Focusable="False" Click="OnMute" ToolTip="Mute or unmute" AutomationProperties.Name="Mute or unmute"
                     Visibility="{Binding ShowsSound, Converter={StaticResource Shown}}">
@@ -129,12 +135,12 @@
           <!-- Above the page nothing else shows where a group ends. -->
           <Border x:Name="Member" Grid.ColumnSpan="4" Height="1" Margin="-10,0,-4,0" VerticalAlignment="Bottom" Background="{DynamicResource Edge}" Visibility="Collapsed"/>
           <Button x:Name="Close" Grid.Column="3" Style="{StaticResource SmallIcon}" Focusable="False" Click="OnClose" ToolTip="Close tab"
-                  AutomationProperties.Name="Close tab" Opacity="0"><c:Icon Kind="close" Width="14" Height="14"/></Button>
+                  AutomationProperties.Name="Close tab" Opacity="0" IsHitTestVisible="False"><c:Icon Kind="close" Width="14" Height="14"/></Button>
         </Grid>
       </c:TabButton>
       <DataTemplate.Triggers>
-        <Trigger SourceName="Button" Property="IsMouseOver" Value="True"><Setter TargetName="Close" Property="Opacity" Value="1"/></Trigger>
-        <Trigger SourceName="Button" Property="IsCurrent" Value="True"><Setter TargetName="Close" Property="Opacity" Value="1"/></Trigger>
+        <Trigger SourceName="Button" Property="IsMouseOver" Value="True"><Setter TargetName="Close" Property="Opacity" Value="1"/><Setter TargetName="Close" Property="IsHitTestVisible" Value="True"/></Trigger>
+        <Trigger SourceName="Button" Property="IsCurrent" Value="True"><Setter TargetName="Close" Property="Opacity" Value="1"/><Setter TargetName="Close" Property="IsHitTestVisible" Value="True"/></Trigger>
         <DataTrigger Binding="{Binding ShowsHosts, ElementName=Self}" Value="True"><Setter TargetName="Host" Property="Visibility" Value="Visible"/></DataTrigger>
         <DataTrigger Binding="{Binding IsHome}" Value="True">
           <Setter TargetName="Letter" Property="Visibility" Value="Collapsed"/>
@@ -160,7 +166,9 @@
         </MultiDataTrigger>
         <!-- A short tab has no room to keep free for a button that is not showing, so it goes over the title. -->
         <MultiDataTrigger>
-          <MultiDataTrigger.Conditions><Condition Binding="{Binding IsCurrent, ElementName=Button}" Value="False"/><Condition Binding="{Binding Across, ElementName=Self}" Value="True"/></MultiDataTrigger.Conditions>
+          <MultiDataTrigger.Conditions><Condition Binding="{Binding IsCurrent, ElementName=Button}" Value="False"/><Condition Binding="{Binding Across, ElementName=Self}" Value="True"/>
+            <!-- Beside the sound button it keeps its own place, or the two would change places when the tab is opened. -->
+            <Condition Binding="{Binding ShowsSound}" Value="False"/></MultiDataTrigger.Conditions>
           <Setter TargetName="Close" Property="Grid.Column" Value="1"/>
           <Setter TargetName="Close" Property="HorizontalAlignment" Value="Right"/>
           <Setter TargetName="Close" Property="Background" Value="{DynamicResource Hover}"/>
@@ -208,8 +216,8 @@
 
     <DataTemplate x:Key="GroupRow">
       <Grid>
-        <Button Style="{StaticResource LineButton}" Foreground="{DynamicResource Muted}" Click="OnGroup" ContextMenuOpening="OnGroupMenu" PreviewKeyDown="OnGroupKey"
-                AllowDrop="True" Drop="OnGroupDrop" DragOver="OnGroupOver" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Spoken}">
+        <Button x:Name="Header" Style="{StaticResource LineButton}" Foreground="{DynamicResource Muted}" Click="OnGroup" ContextMenuOpening="OnGroupMenu" PreviewKeyDown="OnGroupKey"
+                AllowDrop="True" Drop="OnGroupDrop" DragOver="OnGroupOver" DragLeave="OnGroupLeave" ToolTip="{Binding Name}" AutomationProperties.Name="{Binding Spoken}">
           <Button.ContextMenu><ContextMenu/></Button.ContextMenu>
           <Grid>
             <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -219,11 +227,13 @@
             <TextBlock x:Name="Count" Grid.Column="2" Text="{Binding Count}" Style="{StaticResource Label}" Margin="0,0,6,0"/>
           </Grid>
         </Button>
-        <Border x:Name="Member" Height="1" VerticalAlignment="Bottom" Background="{DynamicResource Edge}" Visibility="Collapsed"/>
+        <!-- It starts a little in, so the lines of two groups side by side do not run together. -->
+        <Border x:Name="Member" Height="1" Margin="4,0,0,4" VerticalAlignment="Bottom" Background="{DynamicResource Edge}" Visibility="Collapsed"/>
         <TextBox Style="{StaticResource Field}" Height="30" Margin="2,0" Visibility="Collapsed" MaxLength="40"
                  AutomationProperties.Name="Group name" LostKeyboardFocus="OnRenamed" PreviewKeyDown="OnRenameKey"/>
       </Grid>
       <DataTemplate.Triggers>
+        <Trigger SourceName="Header" Property="IsEnabled" Value="False"><Setter TargetName="Member" Property="Opacity" Value="0.4"/></Trigger>
         <DataTrigger Binding="{Binding Collapsed}" Value="True"><Setter TargetName="Turn" Property="Kind" Value="right"/></DataTrigger>
         <DataTrigger Binding="{Binding Across, ElementName=Self}" Value="True"><Setter TargetName="Member" Property="Visibility" Value="Visible"/></DataTrigger>
         <DataTrigger Binding="{Binding Rail, ElementName=Self}" Value="True">
@@ -236,10 +246,10 @@
   </UserControl.Resources>
 
   <Border x:Name="Frame" Background="{DynamicResource Bg}" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,1,0">
-    <DockPanel x:Name="Panel" Width="256">
+    <DockPanel x:Name="Panel" Width="256" KeyboardNavigation.TabNavigation="Local">
       <!-- Holds the window's own buttons when the tabs are above the page. -->
-      <Decorator x:Name="End" DockPanel.Dock="Right"/>
-      <Grid x:Name="Head" DockPanel.Dock="Top" Height="{DynamicResource Bar}">
+      <Decorator x:Name="End" DockPanel.Dock="Right" KeyboardNavigation.TabNavigation="Local"/>
+      <Grid x:Name="Head" DockPanel.Dock="Top" KeyboardNavigation.TabNavigation="Local" Height="{DynamicResource Bar}">
         <StackPanel x:Name="Brand" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
           <c:RidgeMark Width="22" Height="22" Accent="{DynamicResource Accent}"/>
           <c:DotText x:Name="BrandWord" Text="RIDGE" Pitch="2.4" Margin="10,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="Ridge"/>
@@ -259,7 +269,7 @@
         </Grid>
       </Button>
 
-      <Border x:Name="FootFrame" DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="8">
+      <Border x:Name="FootFrame" DockPanel.Dock="Bottom" KeyboardNavigation.TabNavigation="Local" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="8">
         <StackPanel x:Name="Foot" HorizontalAlignment="Center" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained">
           <Button x:Name="ClosedButton" Style="{StaticResource IconButton}" r:Act.Id="view.closed"><c:Icon Kind="closed"/></Button>
           <Button x:Name="BookmarksButton" Style="{StaticResource IconButton}" r:Act.Id="view.bookmarks"><c:Icon Kind="bookmark"/></Button>
@@ -285,7 +295,12 @@
         </Grid>
       </Button>
 
-      <ScrollViewer x:Name="Scroll" Margin="8,2,2,4" PreviewMouseWheel="OnWheel"><StackPanel x:Name="Stack">
+      <!-- With tabs above the page: more tabs on this side, and a list of all of them. -->
+      <Border x:Name="MoreBefore" DockPanel.Dock="Left" Width="2" Height="20" Background="{DynamicResource Ink}" Visibility="Collapsed"/>
+      <Button x:Name="FindButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Foreground="{DynamicResource Muted}" Visibility="Collapsed" r:Act.Id="tab.search"><c:Icon Kind="down"/></Button>
+      <Border x:Name="MoreAfter" DockPanel.Dock="Left" Width="2" Height="20" Background="{DynamicResource Ink}" Visibility="Collapsed"/>
+
+      <ScrollViewer x:Name="Scroll" KeyboardNavigation.TabNavigation="Local" PreviewDragOver="OnRowOver" ScrollChanged="OnScrolled" Margin="8,2,2,4" PreviewMouseWheel="OnWheel"><StackPanel x:Name="Stack">
         <ItemsControl x:Name="Rows" Focusable="False" AutomationProperties.Name="Open tabs" Margin="0,0,6,0"
                       KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained"/>
       </StackPanel></ScrollViewer>

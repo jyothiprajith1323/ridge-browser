@@ -11,7 +11,11 @@ namespace Ridge.Presentation.Controls;
 public sealed class Strip : Panel
 {
     private const double Least = 140, Most = 208;
-    private double each = Most;
+    /// <summary>The open tab and one with sound have more buttons, and their site must stay readable beside them.</summary>
+    private const double Open = 184;
+    private double each = Most, open = Most;
+    private int before;
+    private bool held;
 
     public static readonly DependencyProperty RoomProperty = DependencyProperty.Register(nameof(Room), typeof(double), typeof(Strip),
         new FrameworkPropertyMetadata(double.PositiveInfinity, FrameworkPropertyMetadataOptions.AffectsMeasure));
@@ -21,6 +25,16 @@ public sealed class Strip : Panel
     public static readonly DependencyProperty ViewProperty = DependencyProperty.Register(nameof(View), typeof(double), typeof(Strip),
         new FrameworkPropertyMetadata(double.PositiveInfinity, FrameworkPropertyMetadataOptions.AffectsMeasure));
     public double View { get => (double)GetValue(ViewProperty); set => SetValue(ViewProperty, value); }
+
+    internal static bool NeedsMore(object? data) => data is Tab tab && (tab.Current || tab.ShowsSound);
+    private double Wide(UIElement child) => NeedsMore((child as FrameworkElement)?.DataContext) ? open : each;
+
+    /// <summary>Tabs keep their width while the pointer is here, so that the next close button comes under it.</summary>
+    protected override void OnMouseLeave(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (held) { held = false; InvalidateMeasure(); }
+    }
 
     private static bool IsTab(UIElement child) => (child as FrameworkElement)?.DataContext is Tab;
 
@@ -34,14 +48,26 @@ public sealed class Strip : Panel
             used += child.DesiredSize.Width;
             tall = Math.Max(tall, child.DesiredSize.Height);
         }
-        each = tabs == 0 || double.IsInfinity(Room) ? Most : Math.Floor(Math.Clamp((Room - used) / tabs, Math.Clamp(View, 92, Least), Most));
+        held = IsMouseOver && tabs > 0 && (tabs < before || (held && tabs == before));
+        before = tabs;
+        if (!held)
+        {
+            var least = Math.Clamp(View, 92, Least);
+            double Share(double room, int among) => among == 0 || double.IsInfinity(room) ? Most : Math.Floor(Math.Clamp(room / among, least, Most));
+            each = open = Share(Room - used, tabs);
+            var wanted = Math.Clamp(View, 92, Open);
+            var more = InternalChildren.OfType<FrameworkElement>().Count(c => NeedsMore(c.DataContext));
+            if (each < wanted && more > 0) (open, each) = (wanted, Share(Room - used - (more * wanted), tabs - more));
+        }
+        var along = used;
         foreach (UIElement child in InternalChildren)
         {
             if (!IsTab(child)) continue;
-            child.Measure(new(each, available.Height));
+            child.Measure(new(Wide(child), available.Height));
+            along += Wide(child);
             tall = Math.Max(tall, child.DesiredSize.Height);
         }
-        return new(used + tabs * each, tall);
+        return new(along, tall);
     }
 
     protected override Size ArrangeOverride(Size final)
@@ -49,7 +75,7 @@ public sealed class Strip : Panel
         var x = 0d;
         foreach (UIElement child in InternalChildren)
         {
-            var width = IsTab(child) ? each : child.DesiredSize.Width;
+            var width = IsTab(child) ? Wide(child) : child.DesiredSize.Width;
             child.Arrange(new(x, 0, width, final.Height));
             x += width;
         }

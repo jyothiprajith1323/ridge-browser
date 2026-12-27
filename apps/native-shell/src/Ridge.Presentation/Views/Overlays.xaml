@@ -8,7 +8,7 @@
   <Grid>
     <Border Background="{DynamicResource Scrim}" MouseLeftButtonDown="OnOutside"/>
 
-    <Border x:Name="Finder" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="680" MaxHeight="560" Margin="24,32,24,24" VerticalAlignment="Top" r:Motion.Enters="True"
+    <c:DialogFrame x:Name="Finder" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="680" MaxHeight="560" Margin="24,32,24,24" VerticalAlignment="Top" r:Motion.Enters="True"
             AutomationProperties.Name="Commands and search">
       <DockPanel>
         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Divider}" BorderThickness="0,0,0,1">
@@ -65,9 +65,9 @@
           </ListBox>
         </Grid>
       </DockPanel>
-    </Border>
+    </c:DialogFrame>
 
-    <Border x:Name="Editor" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="460" Margin="24" VerticalAlignment="Center" r:Motion.Enters="True">
+    <c:DialogFrame x:Name="Editor" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="460" Margin="24" VerticalAlignment="Center" r:Motion.Enters="True">
       <DockPanel>
       <!-- Outside the scrolling part, so that Save is in view however short the window is. -->
       <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="24,12">
@@ -103,9 +103,9 @@
         </StackPanel>
       </ScrollViewer>
       </DockPanel>
-    </Border>
+    </c:DialogFrame>
 
-    <Border x:Name="Question" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="440" Margin="24" VerticalAlignment="Center" r:Motion.Enters="True">
+    <c:DialogFrame x:Name="Question" AutomationProperties.Name="Delete workspace" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="440" Margin="24" VerticalAlignment="Center" r:Motion.Enters="True">
       <ScrollViewer>
       <StackPanel Margin="24">
         <TextBlock x:Name="QuestionTitle" Style="{StaticResource Title}" TextWrapping="Wrap"/>
@@ -117,6 +117,6 @@
         </WrapPanel>
       </StackPanel>
       </ScrollViewer>
-    </Border>
+    </c:DialogFrame>
   </Grid>
 </UserControl>

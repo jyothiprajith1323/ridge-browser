@@ -38,7 +38,8 @@ public partial class Overlays : UserControl
         Visibility If(bool on) => on ? Visibility.Visible : Visibility.Collapsed;
         Visibility = If(open != Overlay.None);
         Finder.Visibility = If(open is Overlay.Palette or Overlay.TabSearch or Overlay.Beside);
-        Editor.Visibility = If(open == Overlay.WorkspaceEditor);
+        Editor.Visibility = If(open is Overlay.WorkspaceEditor or Overlay.ProfileName);
+        foreach (var part in new UIElement[] { PictureName, Icons, ColourName, Colours }) part.Visibility = If(open == Overlay.WorkspaceEditor);
         Question.Visibility = If(open == Overlay.DeleteWorkspace);
         switch (open)
         {
@@ -55,12 +56,24 @@ public partial class Overlays : UserControl
                 break;
             case Overlay.WorkspaceEditor:
                 var w = shell.Editing;
+                AutomationProperties.SetName(WorkspaceName, "Workspace name");
+                AutomationProperties.SetName(Editor, w is null ? "New workspace" : "Edit workspace");
                 EditorTitle.Text = w is null ? "New workspace" : "Edit workspace";
                 AutomationProperties.SetHelpText(WorkspaceName, EditorTitle.Text);
                 Save.Content = w is null ? "Create" : "Save";
                 WorkspaceName.Text = w?.Name ?? "";
                 Icons.SelectedItem = w?.Icon ?? "star";
                 Colours.SelectedItem = w?.Colour ?? "white";
+                Problem.Text = "";
+                break;
+            case Overlay.ProfileName:
+                AutomationProperties.SetName(WorkspaceName, "Profile name");
+                AutomationProperties.SetName(Editor, shell.Renaming is null ? "New profile" : "Rename profile");
+                EditorTitle.Text = shell.Renaming is null ? "New profile" : "Rename profile";
+                AutomationProperties.SetHelpText(WorkspaceName, EditorTitle.Text);
+                Save.Content = shell.Renaming is null ? "Create" : "Save";
+                Save.IsEnabled = true;
+                WorkspaceName.Text = shell.Renaming?.Name ?? "";
                 Problem.Text = "";
                 break;
             case Overlay.DeleteWorkspace:
@@ -85,7 +98,7 @@ public partial class Overlays : UserControl
         switch (shell!.Overlay)
         {
             case Overlay.Palette or Overlay.TabSearch or Overlay.Beside: Query.Focus(); break;
-            case Overlay.WorkspaceEditor: WorkspaceName.Focus(); WorkspaceName.SelectAll(); break;
+            case Overlay.WorkspaceEditor or Overlay.ProfileName: WorkspaceName.Focus(); WorkspaceName.SelectAll(); break;
             // The safe answer has focus, so Enter by habit keeps the workspace.
             case Overlay.DeleteWorkspace: Keep.Focus(); break;
         }
@@ -150,7 +163,15 @@ public partial class Overlays : UserControl
 
     // Editor
 
-    private void OnName(object sender, TextChangedEventArgs e) => Problem.Text = "";
+    private void OnName(object sender, TextChangedEventArgs e) => Explain("");
+
+    /// <summary>The field says what is wrong with it, also when the focus comes back to it.</summary>
+    private void Explain(string problem)
+    {
+        Problem.Text = problem;
+        AutomationProperties.SetHelpText(WorkspaceName, problem.Length > 0 ? problem : EditorTitle.Text);
+    }
+
     private void OnLook(object sender, SelectionChangedEventArgs e)
     {
         // The pictures are shown in the chosen colour, so the two choices are seen together.
@@ -167,10 +188,20 @@ public partial class Overlays : UserControl
         OnSave(sender, e);
     }
 
-    private void OnSave(object sender, RoutedEventArgs e)
+    private async void OnSave(object sender, RoutedEventArgs e)
     {
-        if (shell!.SaveWorkspace(WorkspaceName.Text, (string)Icons.SelectedItem, (string)Colours.SelectedItem) is not { } problem) return;
-        Problem.Text = problem;
+        if (!Save.IsEnabled) return;
+        string? problem;
+        if (shell!.Overlay == Overlay.ProfileName)
+        {
+            // Another program does this, so it can take a moment. A second press must not make a second profile.
+            Save.IsEnabled = false;
+            problem = await shell.SaveProfile(WorkspaceName.Text);
+            Save.IsEnabled = true;
+        }
+        else problem = shell.SaveWorkspace(WorkspaceName.Text, (string)Icons.SelectedItem, (string)Colours.SelectedItem);
+        if (problem is null) return;
+        Explain(problem);
         UIElementAutomationPeer.CreatePeerForElement(Problem)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         WorkspaceName.Focus();
     }

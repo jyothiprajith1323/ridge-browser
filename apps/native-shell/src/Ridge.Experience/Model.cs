@@ -82,6 +82,12 @@ public sealed class Tab(Guid? id = null) : Observable
     public bool Current { get => current; set => Set(ref current, value); }
     public Guid? Group { get => group; set { if (Set(ref group, value)) Raise(nameof(Grouped)); } }
     public bool Grouped => group is not null;
+    /// <summary>The name of its group, for a screen reader.</summary>
+    public string GroupName { get => groupName; internal set { if (Set(ref groupName, value)) Raise(nameof(Spoken)); } }
+    /// <summary>One of the two pages of a split view.</summary>
+    public bool Paired { get => paired; internal set { if (Set(ref paired, value)) Raise(nameof(Spoken)); } }
+    private string groupName = "";
+    private bool paired;
     /// <summary>When it was last the open tab. Saved only while tidying is on.</summary>
     public DateTimeOffset Used { get; set; } = Clock();
     /// <summary>Changed only by tests.</summary>
@@ -92,7 +98,7 @@ public sealed class Tab(Guid? id = null) : Observable
     /// <summary>The whole row in words, for a screen reader and for the tooltip.</summary>
     public string Spoken => string.Join(", ", new[]
     {
-        title, Host == title ? "" : Host, pinned ? "pinned" : "", muted ? "muted" : audible ? "playing sound" : "",
+        title, Host == title ? "" : Host, pinned ? "pinned" : "", groupName.Length > 0 ? $"in {groupName}" : "", paired ? "one of two pages shown" : "", muted ? "muted" : audible ? "playing sound" : "",
         suspended ? "asleep" : "", state switch
         {
             PageState.Loading => "loading", PageState.Blocked => "blocked", PageState.Failed => "stopped",

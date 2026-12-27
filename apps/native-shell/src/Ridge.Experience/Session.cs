@@ -56,6 +56,7 @@ public sealed class Session : Observable
     private void Done(Workspace w, bool active = false)
     {
         w.Arrange();
+        foreach (var tab in w.Tabs) tab.GroupName = w.Groups.FirstOrDefault(g => g.Id == tab.Group)?.Name ?? "";
         // However a tab became the active one, it is not left hidden in a collapsed group.
         if (active && w.Groups.FirstOrDefault(g => g.Id == w.Active?.Group) is { } group) group.Collapsed = false;
         if (active) Raise(nameof(Active));

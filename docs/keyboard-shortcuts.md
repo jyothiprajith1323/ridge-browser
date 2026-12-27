@@ -4,7 +4,7 @@ The keys of the browser chrome in `apps/native-shell/src/Ridge.Presentation`. Th
 
 **Changing a key.** In that settings page choose a command's key and press the new one. Backspace removes it, Escape cancels, and "Reset all to default" undoes every change. A key needs Ctrl or Alt, or is a function key. Refused, with the reason: a key another command has, keys for editing text, keys with a fixed meaning (F2, F5, F6, Ctrl+1 to Ctrl+9, Shift+F10, Alt+F4), and Ctrl+Alt with a letter, digit or sign, which types a character on some keyboards. This page lists the defaults.
 
-The chrome is used by the design preview today. The 0.11 prototype window does not use it. Keys pressed inside a web view reach the chrome only if the host passes them to `BrowserShell.Handle`.
+The chrome is used by the design preview today. The 0.11 prototype window does not use it. The WPF web view raises the keys pressed inside a page on the window as well, and the window's own handler is the only place that acts on them. A key that is held down runs its command once, except those that move along: next and previous tab or workspace, moving a tab, and the size of the page. That a key held inside a page is recognised as held is not verified yet.
 
 ## Tabs
 
@@ -32,6 +32,18 @@ The chrome is used by the design preview today. The 0.11 prototype window does n
 | Alt+Left, Alt+Right | Back, forward |
 | Ctrl+R, F5 | Reload |
 | Alt+Home | Show home screen |
+| Ctrl+=, Ctrl+-, Ctrl+0 | Page larger, smaller, at 100%. Unavailable until the page engine reports that it can |
+
+## Two pages
+
+Unavailable until the page engine reports that it can.
+
+| Keys | Action |
+|---|---|
+| Ctrl+Shift+B | Open another tab beside this page |
+| Ctrl+Alt+Right | Go to the other page |
+| Shift+click on a link | Quick Look |
+| Left, Right on the divider; Enter | Move it; put it in the middle |
 
 ## Workspaces
 
@@ -65,16 +77,17 @@ The chrome is used by the design preview today. The 0.11 prototype window does n
 
 | Keys | Action |
 |---|---|
-| F6, Shift+F6 | Sidebar, toolbar, page, in a circle. Focus mode has no sidebar |
+| F6, Shift+F6 | Sidebar, toolbar, page and the second page when there is one, in a circle. Focus mode has no sidebar |
 | Tab, Shift+Tab | Next, previous control. Pinned tabs are one stop and the tab list another |
 | Up, Down in the tab list; Left, Right with horizontal tabs | Next, previous tab |
+| Home, End in the tab list | First, last tab |
 | Shift+F10 | Menu of the focused tab, group or workspace |
 | F2 | Rename the focused group |
 | Up, Down, Page Up, Page Down in the palette | Choose a row. The caret stays in the field |
-| Esc | One step: restore the address, leave the address field, close what is on top, leave settings or a list, clear the message, end focus mode |
+| Esc | One step: restore the address, leave the address field, close what is on top, leave settings or a list, close Quick Look, clear the message, end focus mode. Inside a page Escape is the page's own, unless Quick Look or a panel is open |
 
 Typing a letter while the home screen has focus starts a search with it.
 
 ## Without a key
 
-Switch between vertical and horizontal tabs, undo the last delete or tidy, close tabs not used for a while, put tab to sleep, close other tabs, put a tab in a new group or take it out, stop loading, edit, delete or move the workspace, recently closed tabs, add to workspace shortcuts, clear history and forget closed tabs are in Ctrl+K. Adding a tab to an existing group and moving it to another workspace are in the tab menu (Shift+F10).
+Find on this page is not built. Swap the two pages, show only one, keep or close Quick Look, open profiles or assistants, stop assistants, switch between vertical and horizontal tabs, undo the last delete or tidy, close tabs not used for a while, put tab to sleep, close other tabs, put a tab in a new group or take it out, stop loading, edit, delete or move the workspace, recently closed tabs, add to workspace shortcuts, clear history and forget closed tabs are in Ctrl+K. Adding a tab to an existing group and moving it to another workspace are in the tab menu (Shift+F10).

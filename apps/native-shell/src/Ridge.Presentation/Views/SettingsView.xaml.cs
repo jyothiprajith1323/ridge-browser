@@ -17,6 +17,8 @@ public partial class SettingsView : UserControl
 {
     private ShellModel? shell;
     private bool changing;
+    private PeoplePages? people;
+    internal PeoplePages People => people!;
 
     /// <summary>Asks the host for a picture for the home screen. Null when the host has no way to choose one.</summary>
     public Func<bool>? ChoosePicture { get; set; }
@@ -34,8 +36,13 @@ public partial class SettingsView : UserControl
             shell = e.NewValue as ShellModel;
             if (shell is null) return;
             shell.PropertyChanged += OnShell;
+            people = new(shell, focus => Redraw(focus));
+            // Something else changed it: the page is drawn again where it was, and the focus stays on the same button.
+            shell.Profiles.Changed += () => Later("profiles");
+            shell.Assistants.Changed += () => Later("ai");
             Fill();
         };
+        IsVisibleChanged += (_, _) => Watch();
         SizeChanged += (_, _) =>
         {
             var narrow = ActualWidth < 700;
@@ -62,7 +69,12 @@ public partial class SettingsView : UserControl
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(ShellModel.Section) or nameof(ShellModel.SettingsQuery)) Fill();
+        if (e.PropertyName == nameof(ShellModel.SettingsQuery) && shell!.SettingsQuery.Length > 0) Tell(Query, Heading.Text);
     }
+
+    /// <summary>Say how much a search found. Only the newest answer is spoken.</summary>
+    internal static void Tell(UIElement field, string text) => System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(field)?.RaiseNotificationEvent(
+        AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, text, "ridge.found");
 
     /// <summary>When narrow the section button already names the section, so the heading is only for search results.</summary>
     private void PlaceHeading()
@@ -73,9 +85,34 @@ public partial class SettingsView : UserControl
         Heading.Visibility = narrow && shell?.SettingsQuery is not { Length: > 0 } ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    /// <summary>Assistants are read only while their page is on screen.</summary>
+    private void Watch()
+    {
+        if (shell is not null) shell.Assistants.Watched = IsVisible && shell.Section == "ai" && shell.SettingsQuery.Length == 0;
+    }
+
+    private void Later(string section) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+    {
+        // Never while a number is being typed: drawing again would lose it.
+        if (!IsVisible || shell!.Section != section || shell.SettingsQuery.Length > 0 || Keyboard.FocusedElement is TextBox { Text.Length: > 0 } && Rows.IsKeyboardFocusWithin) return;
+        var name = Rows.IsKeyboardFocusWithin && Keyboard.FocusedElement is DependencyObject at ? AutomationProperties.GetName(at) : "";
+        Redraw(name.Length > 0 ? [name] : []);
+    });
+
+    /// <summary>Draw the rows again at the same place, and focus the first of these buttons that is there.</summary>
+    private void Redraw(string[] focus)
+    {
+        var place = Scroll.VerticalOffset;
+        Fill();
+        UpdateLayout();
+        Scroll.ScrollToVerticalOffset(place);
+        if (focus.Length > 0) Refocus(focus);
+    }
+
     private void Fill()
     {
         PlaceHeading();
+        Watch();
         var section = SettingsSchema.Sections.First(s => s.Id == shell!.Section);
         var query = shell!.SettingsQuery;
         changing = true;
@@ -101,6 +138,8 @@ public partial class SettingsView : UserControl
         Summary.Text = section.Summary + (choices && !shell.Saves ? " Changes last until Ridge closes." : "");
         foreach (var setting in listed) Rows.Children.Add(Row(setting));
         if (section.Id == "workspaces") Rows.Children.Add(Workspaces());
+        if (section.Id == "profiles") foreach (var part in people!.Profiles()) Rows.Children.Add(part);
+        if (section.Id == "ai") foreach (var part in people!.Assistants()) Rows.Children.Add(part);
     }
 
     private static TextBlock Text(string text, string? style = null)

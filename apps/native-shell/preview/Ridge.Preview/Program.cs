@@ -24,7 +24,7 @@ internal static class Program
         var saved = fresh ? null : StateFile.Load(path, out refused);
         var session = saved?.Session ?? Sample.Session();
         var settings = saved?.Settings ?? new SettingValues();
-        var shell = new ShellModel(session, new SyntheticEngine(), settings, saves: !fresh);
+        var shell = new ShellModel(session, new SyntheticEngine(), settings, saves: !fresh) { Profiles = new SampleProfiles(), Assistants = new SampleAssistants() };
         if (settings["startup.open"] == "home") shell.NewTab();
         // The picture itself is not remembered, only that one was chosen.
         if (settings["appearance.background"] == "image") settings["appearance.background"] = "ridge";

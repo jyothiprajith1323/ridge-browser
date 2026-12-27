@@ -4,7 +4,7 @@ namespace Ridge.Experience;
 
 public enum Surface { Page, Settings, Bookmarks, Reading, History, Downloads, Closed }
 /// <summary>What is open on top of the page. The web view is hidden while there is one.</summary>
-public enum Overlay { None, Palette, TabSearch, Beside, WorkspaceEditor, DeleteWorkspace }
+public enum Overlay { None, Palette, TabSearch, Beside, WorkspaceEditor, DeleteWorkspace, ProfileName }
 
 /// <summary>Everything the chrome shows, and every command. The WPF side only draws this and calls <see cref="Run"/>.</summary>
 public sealed partial class ShellModel : Observable
@@ -28,7 +28,15 @@ public sealed partial class ShellModel : Observable
     /// <summary>Whether the host keeps the session after Ridge closes. When not, nothing in the chrome says it does.</summary>
     public bool Saves { get; }
     /// <summary>The settings as they are true here.</summary>
-    public IReadOnlyList<Setting> SettingList => SettingsSchema.For(Saves, Engine);
+    public IReadOnlyList<Setting> SettingList => [.. SettingsSchema.For(Saves, Engine).Where(s => s.Key switch
+    {
+        // Their pages show the real thing instead.
+        "profiles.manage" => Profiles.Abilities == ProfileAbility.None,
+        "ai.manage" => Assistants.Unavailable is not null,
+        // Nothing is said about a guest session where none can be started.
+        "profiles.guest" => Profiles.Abilities.HasFlag(ProfileAbility.Guest),
+        _ => true,
+    })];
 
     /// <summary>Ask the window to put the caret in the address field.</summary>
     public event Action? AddressWanted;
@@ -60,7 +68,7 @@ public sealed partial class ShellModel : Observable
     /// A form or a question is open. Until it is answered nothing else changes, or the answer could be given to
     /// something other than what was asked.
     /// </summary>
-    public bool Asking => overlay is Overlay.WorkspaceEditor or Overlay.DeleteWorkspace;
+    public bool Asking => overlay is Overlay.WorkspaceEditor or Overlay.DeleteWorkspace or Overlay.ProfileName;
 
     public Tab Tab => Session.Active;
     public bool ShowsHome => surface == Surface.Page && Tab.IsHome;
@@ -118,7 +126,7 @@ public sealed partial class ShellModel : Observable
             ["tab.sleep"] = () => Sleep(Tab),
             ["tab.up"] = () => Step(-1),
             ["tab.down"] = () => Step(1),
-            ["tab.others"] = () => Session.CloseOthers(Tab),
+            ["tab.others"] = () => CloseOthers(Tab),
             ["tab.tidy"] = Tidy,
             ["workspace.undo"] = () => { var (done, words) = undo!(); if (done) undo = null; Say(words); },
             ["view.tabs"] = () => { Settings["tabs.layout"] = Across ? "vertical" : "horizontal"; Session.Touch(); Say(Across ? "Tabs are above the page." : "Tabs are beside the page."); },
@@ -126,6 +134,9 @@ public sealed partial class ShellModel : Observable
             ["go.forward"] = () => Engine.Forward(Tab.Id),
             ["go.reload"] = () => Reload(Tab),
             ["go.stop"] = () => Engine.Stop(Tab.Id),
+            ["page.larger"] = () => Engine.Zoom(Tab.Id, 1),
+            ["page.smaller"] = () => Engine.Zoom(Tab.Id, -1),
+            ["page.normal"] = () => Engine.Zoom(Tab.Id, 0),
             ["go.address"] = () => { Overlay = Overlay.None; AddressWanted?.Invoke(); },
             ["go.home"] = () => { if (Tab.IsHome) Page(); else NewTab(); },
             ["workspace.new"] = () => Edit(null),
@@ -137,6 +148,9 @@ public sealed partial class ShellModel : Observable
             ["view.sidebar"] = () => Collapsed = !Collapsed,
             ["view.focus"] = () => { Focus = !Focus; Page(); Say(Focus ? $"Focus mode on. {(Settings.Keys["view.focus"].Length > 0 ? Settings.Keys.Shown("view.focus") : "Escape")} ends it." : "Focus mode off."); },
             ["view.settings"] = () => ShowSettings(Section),
+            ["view.profiles"] = () => ShowSettings("profiles"),
+            ["view.assistants"] = () => ShowSettings("ai"),
+            ["assistant.stop"] = () => _ = Do(Assistants.Stop(), "Assistants that use Ridge on Windows are stopped. They stay off until you switch them on in a terminal."),
             ["view.shortcuts"] = () => ShowSettings("shortcuts"),
             ["view.bookmarks"] = () => Show(Surface.Bookmarks),
             ["view.reading"] = () => Show(Surface.Reading),
@@ -170,7 +184,7 @@ public sealed partial class ShellModel : Observable
     private static readonly HashSet<string> OnTab =
     [
         "tab.duplicate", "tab.pin", "tab.mute", "tab.sleep", "tab.up", "tab.down", "tab.others", "tab.group", "tab.ungroup",
-        "go.back", "go.forward", "go.reload", "go.stop", "split.open", "split.other", "split.swap", "split.end", "peek.keep", "peek.end", "save.bookmark", "save.reading", "save.shortcut",
+        "go.back", "go.forward", "go.reload", "go.stop", "page.larger", "page.smaller", "page.normal", "split.open", "split.other", "split.swap", "split.end", "peek.keep", "peek.end", "save.bookmark", "save.reading", "save.shortcut",
     ];
 
     public bool Handles(string id) => handlers.ContainsKey(id);
@@ -190,7 +204,7 @@ public sealed partial class ShellModel : Observable
             "go.back" when !Tab.CanGoBack => "Nothing to go back to",
             "go.forward" when !Tab.CanGoForward => "Nothing to go forward to",
             "go.stop" when !Tab.Loading => "Nothing is loading",
-            "go.reload" or "tab.mute" or "tab.sleep" or "tab.duplicate" or "save.bookmark" or "save.reading" or "save.shortcut"
+            "page.larger" or "page.smaller" or "page.normal" or "go.reload" or "tab.mute" or "tab.sleep" or "tab.duplicate" or "save.bookmark" or "save.reading" or "save.shortcut"
                 when Tab.IsHome => "Open a page first",
             "tab.sleep" when Tab.Suspended => "Already asleep",
             "tab.ungroup" when !Tab.Grouped => "This tab is not in a group",
@@ -200,6 +214,8 @@ public sealed partial class ShellModel : Observable
             "tab.tidy" when Settings["tabs.tidy"] == "off" => "Choose after how many days in Tabs settings first",
             "tab.tidy" when Idle().Count == 0 => "No tab is that old",
             "workspace.undo" when undo is null => "Nothing was deleted since Ridge started",
+            "assistant.stop" when Assistants.Unavailable is not null || Assistants.All.Count == 0 => "No assistant is listed here",
+            "assistant.stop" when Assistants.Off => "They are stopped already",
             "split.open" => WhyNotSplit(),
             "split.other" or "split.swap" when !Split => "Only one page is shown",
             "split.end" when !InPair(Tab) => "Only one page is shown",
@@ -350,9 +366,23 @@ public sealed partial class ShellModel : Observable
         Announced?.Invoke($"Closed {tab.Title}. {Tab.Title} is open.");
     }
 
+    public void CloseOthers(Tab keep)
+    {
+        if (Asking) return;
+        var before = Session.Home(keep)?.Tabs.Count ?? 0;
+        Session.CloseOthers(keep);
+        Announced?.Invoke($"Closed {before - (Session.Home(keep)?.Tabs.Count ?? 0)} tabs. {Tab.Title} is open.");
+    }
+
+    /// <summary>Give a group another name, or say why not.</summary>
+    public void Rename(TabGroup group, string name)
+    {
+        if (!Session.Rename(group, name)) Say($"A group needs a name that no other group here has. It is still {group.Name}.");
+    }
+
     private void Step(int by)
     {
-        if (Session.Step(Tab, by)) Announced?.Invoke($"Moved {(by < 0 ? "earlier" : "later")}");
+        if (Session.Step(Tab, by)) Announced?.Invoke($"Moved to {Session.Current.Tabs.IndexOf(Tab) + 1} of {Session.Current.Tabs.Count}");
         else Say(by < 0 ? "It is already first in its section." : "It is already last in its section.");
     }
 

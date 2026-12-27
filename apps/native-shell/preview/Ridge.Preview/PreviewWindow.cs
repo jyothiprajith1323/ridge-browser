@@ -76,10 +76,15 @@ internal sealed class PreviewWindow : Window
         (Width, Height, MinWidth, MinHeight) = (1280, 800, 480, 360);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         SetResourceReference(BackgroundProperty, "Bg");
-        WindowChrome.SetWindowChrome(this, new WindowChrome
+        var chrome = new WindowChrome
         {
             CaptionHeight = 48, ResizeBorderThickness = new(6), GlassFrameThickness = new(0, 0, 0, 1), CornerRadius = new(0), UseAeroCaptionButtons = false,
-        });
+        };
+        WindowChrome.SetWindowChrome(this, chrome);
+        // The part to drag the window by is as tall as the top row, whatever the size of the interface.
+        void Tall() => chrome.CaptionHeight = 48 * double.Parse(shell.Settings["accessibility.scale"], System.Globalization.CultureInfo.InvariantCulture) / 100;
+        shell.Settings.Changed += _ => Tall();
+        Tall();
         Content = frame = new PreviewFrame(shell);
         // A maximised window without a system frame reaches past the screen by the frame's width.
         StateChanged += (_, _) => frame.Margin = new(WindowState == WindowState.Maximized ? 8 : 0);

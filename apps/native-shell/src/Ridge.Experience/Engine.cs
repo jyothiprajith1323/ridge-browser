@@ -24,6 +24,8 @@ public enum Ability
     Split = 128,
     /// <summary>It can tell a Shift+click on a link from every other way a page asks for a window.</summary>
     Peek = 256,
+    /// <summary>The size of a page can be changed.</summary>
+    Zoom = 512,
 }
 
 /// <summary>The one interface between the chrome and a browser engine. Events arrive on the interface thread.</summary>
@@ -60,6 +62,8 @@ public interface IEngine
     void Stop(Guid tab);
     void SetMuted(Guid tab, bool muted);
     void Suspend(Guid tab);
+    /// <summary>Larger (1), smaller (-1) or back to 100 % (0). Called only when <see cref="Ability.Zoom"/> is reported.</summary>
+    void Zoom(Guid tab, int step) { }
     /// <summary>Safe to call for a tab that was never opened.</summary>
     void Close(Guid tab);
 

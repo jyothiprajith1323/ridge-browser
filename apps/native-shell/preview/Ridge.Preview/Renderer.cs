@@ -78,6 +78,8 @@ internal static class Renderer
         yield return new("across-200", 1366, 768, 2, Across(On("https://docs.example/guides/layout")));
         yield return new("across-compact", 1366, 768, 1, Across(s => { On("https://docs.example/")(s); s.Settings["appearance.density"] = "compact"; }));
         yield return new("across-many", 1366, 768, 1, Across(Many));
+        // The open tab plays sound while the tabs are as narrow as they get: its site must still be readable.
+        yield return new("across-many-sound", 1366, 768, 1, Across(s => { Many(s); s.Pick(s.Session.Current.Tabs.First(t => t.Host == "music.example")); }));
         yield return new("across-small", 640, 480, 1, Across(On("https://docs.example/guides")));
         yield return new("across-smallest-130", 480, 360, 1, Across(s => { s.Settings["accessibility.scale"] = "130"; On("https://docs.example/guides")(s); }));
         yield return new("across-focus-mode", 1366, 768, 1, Across(Run("view.focus")));
@@ -138,11 +140,21 @@ internal static class Renderer
         yield return new("split-across", 1366, 768, 1, Across(Two));
         yield return new("split-palette", 1366, 768, 1, s => { Two(s); s.Run("view.palette"); });
         yield return new("split-choose", 1366, 768, 1, s => { On("https://docs.example/guides")(s); s.Run("split.open"); });
+        static Action<PreviewFrame> Unfold(params string[] ids) => f =>
+        {
+            foreach (var id in ids) f.Chrome.SettingsScreen.People.Open(id);
+            f.Chrome.Shell.ShowSettings("about");
+            f.Chrome.Shell.ShowSettings("ai");
+        };
+        yield return new("assistants-permissions", 1366, 1600, 1, s => s.ShowSettings("ai"), Unfold("claude-code in personal/permissions", "claude-code in personal/limits"));
+        yield return new("assistants-tools", 1366, 2000, 1, s => s.ShowSettings("ai"), Unfold("claude-code in personal/tools", "activity"));
+        yield return new("assistants-small", 640, 480, 1, s => s.ShowSettings("ai"));
+        yield return new("profile-name", 1366, 768, 1, s => { s.ShowSettings("profiles"); s.NameProfile(s.Profiles.All[0]); });
         yield return new("quick-look", 1366, 768, 1, Look("https://papers.example/quiet"));
         yield return new("quick-look-narrow", 900, 600, 1, Look("https://papers.example/quiet"));
         yield return new("quick-look-loading", 1366, 768, 1, Look("https://slow.example/"));
         // What a host that saves nothing says, as the 0.11 prototype does.
-        foreach (var section in new[] { "startup", "tabs", "privacy" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
+        foreach (var section in new[] { "startup", "tabs", "privacy", "profiles", "ai" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
         yield return new("settings-1920x1080", 1920, 1080, 1, s => s.ShowSettings("appearance"));
         yield return new("settings-150", 1366, 768, 1.5, s => s.ShowSettings("appearance"));
         yield return new("settings-200", 1366, 768, 2, s => s.ShowSettings("appearance"));
@@ -195,7 +207,7 @@ internal static class Renderer
         {
             var settings = new SettingValues();
             settings["accessibility.motion"] = "off";
-            var shell = new ShellModel(Sample.Session(), new SyntheticEngine(instant: true), settings, scene.Saves);
+            var shell = new ShellModel(Sample.Session(), new SyntheticEngine(instant: true), settings, scene.Saves) { Profiles = scene.Saves ? new SampleProfiles() : null!, Assistants = scene.Saves ? new SampleAssistants() : new NoAssistants() };
             var frame = new PreviewFrame(shell) { Width = scene.Width / scene.Scale, Height = scene.Height / scene.Scale };
             using var source = Host(frame, scene.Scale);
             Pump();
@@ -305,6 +317,13 @@ internal static class Renderer
         // The window can always be moved out of the way or closed, whatever is asked in it.
         foreach (var name in new[] { "Minimise", "Maximise", "CloseWindow" })
             if (All<Button>(root).Count(b => b.Name == name && b.IsVisible && b.IsEnabled) != 1) Problems.Add($"{scene}: {name} does not work");
+        // With tabs above the page: the tabs, then new tab, then search, then the window's buttons.
+        foreach (var row in All<Ridge.Presentation.Views.Sidebar>(root).Where(s => s.Across && s.IsVisible))
+        {
+            var at = new FrameworkElement[] { row.WorkspaceButton, row.MoreBefore, row.Scroll, row.MoreAfter, row.NewButton, row.FindButton, row.End }
+                .Where(p => p.Visibility != Visibility.Collapsed && p.ActualWidth > 0).Select(p => (p.Name, X: p.TranslatePoint(default, root).X)).ToList();
+            for (var i = 1; i < at.Count; i++) if (at[i].X <= at[i - 1].X) Problems.Add($"{scene}: {at[i].Name} is before {at[i - 1].Name}");
+        }
         // A site's name may lose its start, never its end. A name laid out wider than what holds it is cut at its end.
         foreach (var host in All<HostText>(root).Where(h => h.IsVisible && h.Text.Length > 0))
         {

@@ -28,6 +28,8 @@ public partial class BrowserShell : UserControl
     private Tab? watched, looked;
     private string? waiting;
     private bool aside, settling;
+    /// <summary>The page the focus went into last, until something of the chrome gets it.</summary>
+    private Guid? inPage;
 
     public ShellModel Shell { get; }
     /// <summary>Where the engine's web views go.</summary>
@@ -60,7 +62,12 @@ public partial class BrowserShell : UserControl
             if (waiting is { } text) { waiting = null; Speak(text); quiet.Start(); }
         };
         shell.Session.Changed += Settle;
-        AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, _) => aside = Side.IsKeyboardFocusWithin), handledEventsToo: true);
+        AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
+        {
+            aside = Side.IsKeyboardFocusWithin;
+            if (e.NewFocus is not DependencyObject at || !IsPage(at)) inPage = null;
+        }), handledEventsToo: true);
+        shell.Engine.Focused += tab => (inPage, aside) = (tab, false);
         SizeChanged += (_, _) => shell.Narrow = ActualWidth / Scale < Wide;
         PanesPart.Connect(shell);
         Cell.SizeChanged += (_, _) => Room();
@@ -116,7 +123,8 @@ public partial class BrowserShell : UserControl
 
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(ShellModel.Tab) or nameof(ShellModel.Surface) or nameof(ShellModel.ShowsPage) or nameof(ShellModel.ShowsState) or nameof(ShellModel.ShowsHome)) Settle();
+        if (e.PropertyName is nameof(ShellModel.Tab) or nameof(ShellModel.Surface) or nameof(ShellModel.ShowsPage) or nameof(ShellModel.ShowsState) or nameof(ShellModel.ShowsHome)
+            or nameof(ShellModel.Focus) or nameof(ShellModel.Across) or nameof(ShellModel.Rail)) Settle();
         switch (e.PropertyName)
         {
             case nameof(ShellModel.Tab): Watch(); break;
@@ -166,6 +174,8 @@ public partial class BrowserShell : UserControl
     {
         Grid.SetRow(StatusLine, Shell.Alert ? 1 : 3);
         StatusIcon.Kind = Shell.Alert ? "blocked" : "info";
+        // A refusal that waits to be spoken is out of date when its message is gone.
+        if (!Shell.Alert) waiting = null;
         var ink = Shell.Alert ? "Alert" : "Muted";
         StatusIcon.SetResourceReference(Icon.ForegroundProperty, ink);
         StatusText.SetResourceReference(TextBlock.ForegroundProperty, Shell.Alert ? "Alert" : "Ink");
@@ -197,7 +207,15 @@ public partial class BrowserShell : UserControl
     }
 
     /// <summary>True when what had the focus is gone, hidden or switched off.</summary>
-    private static bool Lost => Keyboard.FocusedElement is null or Window or UIElement { IsVisible: false } or UIElement { IsEnabled: false };
+    private bool Lost => !InPage && Keyboard.FocusedElement is null or Window or UIElement { IsVisible: false } or UIElement { IsEnabled: false };
+
+    /// <summary>
+    /// True while a page that is on screen has the focus. WPF may not know: it can say that nothing has it. Taking
+    /// the focus then would pull it from under someone who is typing.
+    /// </summary>
+    private bool InPage => new[] { Shell.First, Shell.Second }.Any(tab => tab is not null && Shell.ShowsPageOf(tab) && (tab.Id == inPage || Pages.Holds(tab.Id)));
+
+    private bool IsPage(DependencyObject at) => at is Visual visual && at != Pages && Pages.IsAncestorOf(visual);
 
     /// <summary>
     /// After any change: when what had the focus is gone, it goes to the nearest row in the sidebar or to what
@@ -226,19 +244,38 @@ public partial class BrowserShell : UserControl
 
     private void FocusPane(Tab tab)
     {
-        if (Shell.ShowsPageOf(tab)) Pages.FocusPage(tab.Id); else PanesPart.FocusState(tab);
+        if (!Shell.ShowsPageOf(tab)) PanesPart.FocusState(tab);
+        else if (Pages.FocusPage(tab.Id)) inPage = tab.Id;
     }
 
     private void OnKeys(object sender, KeyEventArgs e)
     {
-        if (e.IsRepeat && e.Key is Key.F6) return;
         // The next press is the new key for a command.
         if (SettingsPart.Recording) return;
-        e.Handled = Handle(e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        var (key, held) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        // A key that is held down would close or open one tab after another. Only moving along goes on.
+        if (e.IsRepeat && (key == Key.F6 || (Keys.Find(Shell.Settings.Keys, key, held) is { } again && !Repeats.Contains(again)))) { e.Handled = true; return; }
+        if (e.OriginalSource is not DependencyObject from || !IsPage(from)) { e.Handled = Handle(key, held); return; }
+        // The view waits for this answer, and a command can close that very view. So: answer now, act after.
+        if (!Wants(key, held)) return;
+        e.Handled = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Handle(key, held));
     }
 
-    /// <summary>One key press. Also called for keys pressed inside the web view, which WPF does not see.</summary>
-    public bool Handle(Key key, ModifierKeys held)
+    private static readonly HashSet<string> Repeats = ["tab.next", "tab.previous", "tab.up", "tab.down", "workspace.next", "workspace.previous", "page.larger", "page.smaller"];
+
+    /// <summary>
+    /// Whether a key pressed inside a page is for the chrome. Escape is the page's own, for its dialogs and menus,
+    /// unless something of the chrome is open over or beside it.
+    /// </summary>
+    private bool Wants(Key key, ModifierKeys held) =>
+        key == Key.Escape && held == ModifierKeys.None ? Shell.Overlay != Overlay.None || Shell.Surface != Surface.Page || Shell.Peek is not null || Bar.PanelOpen
+        : (key == Key.F6 && (held is ModifierKeys.None or ModifierKeys.Shift))
+            || (held == ModifierKeys.Control && (key is (>= Key.D1 and <= Key.D9) or (>= Key.NumPad1 and <= Key.NumPad9)))
+            || Keys.Find(Shell.Settings.Keys, key, held) is not null;
+
+    /// <summary>One key press. The window's own handler is the only way in: a web view raises its keys there too.</summary>
+    internal bool Handle(Key key, ModifierKeys held)
     {
         if (Shell.Asking && (key == Key.F6 || (held == ModifierKeys.Control && key is (>= Key.D1 and <= Key.D9) or (>= Key.NumPad1 and <= Key.NumPad9)))) return true;
         if (held == ModifierKeys.Control && key is >= Key.D1 and <= Key.D9) { Shell.Page(); Shell.Session.SelectNumber(key - Key.D0); return true; }
@@ -260,7 +297,7 @@ public partial class BrowserShell : UserControl
         Shell.Run(id);
         if (closing) Side.FocusTab();
         // What had the focus may be gone, so it goes to what is shown now. The address field asks for it itself.
-        else if (id == "tab.close" || ((id.StartsWith("view.", StringComparison.Ordinal) || id.StartsWith("split.", StringComparison.Ordinal) || id.StartsWith("peek.", StringComparison.Ordinal)) && id != "view.sidebar" && Shell.Overlay == Overlay.None))
+        else if (id == "tab.close" || ((id.StartsWith("view.", StringComparison.Ordinal) || id.StartsWith("split.", StringComparison.Ordinal) || id.StartsWith("peek.", StringComparison.Ordinal)) && id is not ("view.sidebar" or "view.palette") && Shell.Overlay == Overlay.None))
             Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusContent);
         return true;
     }
@@ -290,7 +327,7 @@ public partial class BrowserShell : UserControl
 
     private void Announce(string text)
     {
-        if (!Shell.Alert) { Speak(text); return; }
+        if (!Shell.Alert) { waiting = null; Speak(text); return; }
         if (quiet.IsEnabled) { waiting = text; return; }
         Speak(text);
         quiet.Start();

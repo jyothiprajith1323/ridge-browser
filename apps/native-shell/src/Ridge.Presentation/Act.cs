@@ -149,8 +149,8 @@ internal static class Menus
         Add(Item("Move earlier", shell.Across ? "back" : "up", () => session.Step(tab, -1), shell.Settings.Keys["tab.up"]));
         Add(Item("Move later", shell.Across ? "forward" : "down", () => session.Step(tab, 1), shell.Settings.Keys["tab.down"]));
         Add(new Separator());
-        Add(Item("Close", "close", () => shell.Close(tab), shell.Settings.Keys["tab.close"]));
-        Add(Item("Close other tabs", "", () => session.CloseOthers(tab)));
+        Add(Item("Close", "close", () => shell.Close(tab), tab == shell.Tab ? shell.Settings.Keys["tab.close"] : ""));
+        Add(Item("Close other tabs", "", () => shell.CloseOthers(tab)));
         return menu;
     }
 

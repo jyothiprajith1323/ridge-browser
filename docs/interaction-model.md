@@ -10,7 +10,7 @@ Unmarked text is in that code or in the views of `Ridge.Presentation`. **Layout*
 |---|---|
 | Sidebar, 256 px, full height, left | Wordmark, workspace button, pinned tiles, new tab, groups and tabs; at the foot recently closed, bookmarks, reading list, history, settings |
 | Rail, 56 px | The collapsed sidebar |
-| Tab row, 48 px, above everything | Replaces the sidebar with horizontal tabs: workspace button, pinned tiles, groups and tabs, new tab, window buttons |
+| Tab row, 48 px, above everything | Replaces the sidebar with horizontal tabs: workspace button, pinned tiles, groups and tabs, new tab, search tabs, window buttons |
 | Top bar, 48 px | Back, forward, reload or stop, address field with origin chip and save button, permissions, settings, window buttons. With horizontal tabs also a button for the lists |
 | Content cell | One surface at a time |
 | Status line | A refusal appears directly under the top bar, any other message under the content |
@@ -19,18 +19,26 @@ The surfaces are the page, settings, bookmarks, reading list, history, downloads
 
 ## What hides the web view
 
-The web view is a separate native window and would cover anything WPF draws in the same place. The host may show it only when all of these are true: the page surface is selected, no overlay is open, the tab has an address, the tab is awake, and its state is Ready. The model names the one tab that may be shown, or none, and the engine may still keep it hidden. Loading therefore hides it, including a reload that the engine reports as loading.
+The web view is a separate native window and would cover anything WPF draws in the same place. The host may show it only when all of these are true: the page surface is selected, no overlay is open, the tab has an address, the tab is awake, and its state is Ready. The model names the tabs that may be shown, none, one or two, and the engine may still keep it hidden. Loading therefore hides it, including a reload that the engine reports as loading.
 
-There are four overlays, drawn in the content cell: the palette (Ctrl+K), tab search (Ctrl+Shift+A), the workspace editor (Ctrl+Shift+N, or Edit workspace) and the delete confirmation. One is open at a time. A command closes the palette or tab search first. While the workspace editor or the delete question is open, commands are refused and the sidebar and toolbar do not respond until it is finished or cancelled, so nothing typed is lost. The origin stays readable and the window buttons keep working. Small menus are separate popup windows and leave the page visible (layout).
+The overlays are drawn in the content cell: the palette (Ctrl+K), tab search (Ctrl+Shift+A), the choice of a second page (Ctrl+Shift+B), the workspace editor (Ctrl+Shift+N, or Edit workspace), the name of a profile and the delete confirmation. One is open at a time. A command closes the palette or tab search first. While the workspace editor or the delete question is open, commands are refused and the sidebar and toolbar do not respond until it is finished or cancelled, so nothing typed is lost. The origin stays readable and the window buttons keep working. Small menus are separate popup windows and leave the page visible (layout).
+
+## Two pages
+
+**Split view** shows two tabs of one workspace side by side. Each keeps its own checks and its own line with the origin the engine reports. That line and the page get their places from one function, `PaneLayout`, so no web view can cover it. The active page has the brighter line; the address field is always about that one. The divider moves with the mouse or the arrow keys, from a quarter to three quarters. The pages can be swapped, either can be closed, and one command goes back to a single page. Both tabs have a mark in the tab list. When the page area has no room for two pages of 320 units, one is shown and the pair is kept.
+
+**Quick Look** opens a link with Shift+click beside its page. It is in no list and leaves no history. Escape closes it and its view. "Open as tab" keeps the same view, so nothing loads again. Only a request the engine reports as a real Shift+click opens it; every other window a page asks for stays refused.
+
+Both are unavailable, with the reason, until the page engine reports `Split` and `Peek`.
 
 ## Vertical or horizontal tabs
 
 Settings > Tabs > Tab layout chooses, and so does "Switch between vertical and horizontal tabs" in Ctrl+K. Vertical is the default. It is the same list in both: order, groups, pins, dragging, menus and keys do not change.
 
-- Horizontal tabs share the row, from 208 units down to 140 each. After that the row scrolls, with the wheel or by moving through the tabs. The new tab button stays at its end.
+- Horizontal tabs share the row, from 208 units down to 140 each. The open tab, and one that plays sound, has at least 184, so that its site can be read beside its buttons. After that the row scrolls, with the wheel or by moving through the tabs, and a line at either end says that more tabs are out of view. New tab and the button for searching all tabs stay at its end. Tabs keep their width while the pointer is on the row, so the next close button comes under it.
 - A line under a group's name and its tabs shows where the group ends. The open tab has its bar on top.
 - The lists at the sidebar's foot are in one button in the toolbar. Collapsing the sidebar is unavailable, with that reason.
-- Under 900 units the wordmark and the workspace's name go. The workspace's picture stays.
+- Under 1100 units the wordmark and the workspace's name go. The workspace's picture stays.
 - Focus mode hides the row, and the window buttons move to the toolbar.
 
 ## Tab life cycle
@@ -122,7 +130,10 @@ The model asks for focus in one case: New tab and Edit address (Ctrl+L) put the 
 
 | Event | Focus goes to |
 |---|---|
-| F6, Shift+F6 | Sidebar, top bar, content, in a circle. Focus mode has no sidebar |
+| F6, Shift+F6 | Sidebar, top bar, content and the second page when there is one, in a circle. Focus mode has no sidebar |
+| Page starts to load | The heading of the loading state, never a button. The page when it is ready |
+| Tab key into the tab list | The open tab |
+| The page has the focus | It stays there, whatever the engine reports about this or another tab |
 | Tab closed from its row | The row that takes its place |
 | Tab closed with Ctrl+W | The new active tab's content, or its row when the sidebar had the focus |
 | Overlay opened | Its first field; on the delete question, Keep workspace |
@@ -134,11 +145,13 @@ Shift+F10 opens the menu of the focused tab or workspace, and Delete closes the 
 
 ## Escape
 
-An open menu or panel closes first. In the address field the first press puts the address back and the next leaves the field. After that, one step per press: close the overlay; leave settings or a list; clear the status line; end focus mode. Escape does not stop loading.
+An open menu or panel closes first. In the address field the first press puts the address back and the next leaves the field. After that, one step per press: close the overlay; leave settings or a list; close Quick Look; clear the status line; end focus mode. Escape does not stop loading. While a page has the focus Escape belongs to the page, for its own dialogs, unless Quick Look or a panel is open. Focus mode then ends with its key or its button.
 
 ## Screen readers
 
 The model announces every status message, which covers refused input, trouble the engine reports in the active tab, anything a page asked for and was refused, saved links, cleared lists, a deleted workspace, closed old tabs, a changed key and focus mode. It also announces the workspace's name after Ctrl+Alt+Up or Ctrl+Alt+Down.
+
+Tabs say their group, their place ("3 of 12") and whether they are one of two pages shown. Dialogs report themselves as dialogs. Searches in settings and lists say how much they found.
 
 Closing, moving and pinning a tab with a key are announced without filling the status line. A message is cleared when another tab opens.
 
@@ -163,9 +176,11 @@ Ctrl+Shift+F turns it on or off, and Escape ends it as its last step. The sideba
 | Status | What |
 |---|---|
 | Real, in the model | Tabs, groups, workspaces, saved links, history in memory, palette, settings values, address reading, and the saved session (plain text, addresses without anything after `?` or `#`) |
-| Simulated in the design preview (layout) | Pages, sound, sleep and permissions. The preview is permanently labelled |
+| Real in the model, waiting for the engine | Split view, Quick Look, page size |
+| Real in the window, waiting for the host | Profiles and assistants. Without a connection the pages explain them and offer nothing. The window can take rights from an assistant and never give them; for that it shows the command |
+| Simulated in the design preview (layout) | Pages, sound, sleep, permissions, profiles and assistants. The preview is permanently labelled |
 | With no engine connected | Every address is refused. Back, forward, reload, stop, mute and sleep are unavailable, with a reason |
 | Stated in settings, enforced by the engine host | Downloads, site permissions and windows opened by pages are always refused |
-| Not built | Creating and switching profiles, a download folder, memory by tab, managing assistant connections, updates |
+| Not built | Find on a page, a download folder, memory by tab, updates |
 
 The [0.11 prototype](native-shell.md) is a separate window with two fixed local pages. It does not use this model.
