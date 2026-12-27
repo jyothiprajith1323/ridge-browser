@@ -11,7 +11,7 @@ node integrations/setup/setup.ts --check
 node integrations/setup/setup.ts --remove
 ```
 
-Run it again after a new build. It backs up each assistant's configuration first, and changes only its own entries. An assistant is registered for one profile at a time. A profile is a label that keeps drafts and tasks apart; it opens no browser profile.
+Run it again after a new build. It keeps the profile that is registered unless you give `--profile`. It backs up each assistant's configuration first, and changes only its own entries. An assistant is registered for one profile at a time. A profile is a label that keeps drafts and tasks apart; it opens no browser profile.
 
 **Windows.** Make a folder with `node integrations/setup/setup.ts --pack NEWFOLDER --binary /path/to/ridge.exe`, copy it to a local Windows folder and open `setup.cmd`. Windows and WSL have separate workspaces.
 
@@ -32,7 +32,7 @@ ridge assistant task add claude-code personal weekdays 09:00 "Update" "Draft a s
 ridge assistant task list                   task remove 2
 ```
 
-`off` works at once, also for open sessions. `on`, `allow`, a higher limit, a new task and `delete all` ask you to type `yes` in a terminal.
+`off` works from the next call, also for open sessions and for page checks that still wait their turn. One that is already open may finish. `off NAME` also covers a profile that is set up later. `on`, `allow`, a higher limit, a new task and `delete all` ask you to type `yes` in a terminal.
 
 ## What is stored, and who can read it
 
