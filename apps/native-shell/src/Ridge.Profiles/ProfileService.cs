@@ -22,10 +22,11 @@ public sealed record ProfileSummary(
 
 /// <param name="NotOpened">Why the wanted profile was not opened. A guest session is current instead.</param>
 /// <param name="Profiles">What was finished, undone or kept from an earlier run.</param>
+/// <param name="NotTidied">Why an earlier run's leftovers could not be looked at. The next start tries again.</param>
 /// <param name="SessionsRemoved">Guest and automation sessions of an earlier run that are now gone.</param>
 /// <param name="SessionsKept">Those still there: held by another window, or not removable yet.</param>
 public sealed record Started(
-    BrowserSession Current, Problem? NotOpened, Recovery Profiles, int SessionsRemoved, int SessionsKept);
+    BrowserSession Current, Problem? NotOpened, Recovery Profiles, Problem? NotTidied, int SessionsRemoved, int SessionsKept);
 
 /// <param name="LeftFiles">A guest session was closed and some of its files are still there. The next start tries again.</param>
 public sealed record Switched(BrowserSession Current, bool LeftFiles);
@@ -115,9 +116,16 @@ public sealed class ProfileService
         if (current is not null) throw new ProfileException(Problem.NotAllowed);
         var (held, started) = await Task.Run(() => Guarded(() =>
         {
-            var recovery = store.Recover();
-            var (guestsRemoved, guestsKept) = guests.Sweep();
-            var (agentsRemoved, agentsKept) = agents.Sweep();
+            // Tidying up must never keep a person out. What is left waits for the next start.
+            Problem? untidy = null;
+            T Tidy<T>(Func<T> work, T nothing)
+            {
+                try { return Guarded(work); }
+                catch (ProfileException error) { untidy ??= error.Problem; return nothing; }
+            }
+            var recovery = Tidy(store.Recover, new Recovery(0, 0, 0, 0));
+            var (guestsRemoved, guestsKept) = Tidy(guests.Sweep, (0, 0));
+            var (agentsRemoved, agentsKept) = Tidy(agents.Sweep, (0, 0));
             Held? first = null;
             Problem? problem = null;
             if (wanted is { } id)
@@ -126,7 +134,7 @@ public sealed class ProfileService
                 catch (ProfileException error) { problem = error.Problem; }
             }
             first ??= Reserve(null);
-            return (first, new Started(first.Session, problem, recovery, guestsRemoved + agentsRemoved, guestsKept + agentsKept));
+            return (first, new Started(first.Session, problem, recovery, untidy, guestsRemoved + agentsRemoved, guestsKept + agentsKept));
         }));
         current = held;
         return started;

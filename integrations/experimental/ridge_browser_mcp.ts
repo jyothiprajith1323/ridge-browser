@@ -308,7 +308,11 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
     if (rest.length > MAX_FRAME) shut(1);
   });
   // A client may ask for the tools and close its side at once. It still gets them.
-  input.on("end", () => void Promise.all(listing).then(() => shut(0)));
+  input.on("end", () => {
+    queue.length = 0;
+    running?.stop.abort();
+    void Promise.all(listing).then(() => shut(0));
+  });
   input.on("error", () => shut(1));
   output.on("error", () => shut(1));
   record("start");

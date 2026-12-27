@@ -26,7 +26,7 @@ const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMA
   task add NAME PROFILE once|daily|weekdays|weekly TIME TITLE INSTRUCTION
   task list | task remove ID
   enroll NAME PROFILE                        used by setup
-  copy FILE | put-back FILE                  used by the upgrade; FILE is a full path
+  step-back 1|2                              used by a rollback to an earlier Ridge
 PROFILE is personal, development, research or company. TIME is 09:00 or \"2027-01-31 09:00\".";
 
 /// Where setup keeps Ridge's data for this user.
@@ -483,21 +483,6 @@ fn reopen(space: &Workspace) -> Outcome<Workspace> {
     Workspace::open(space.folder())
 }
 
-fn put_back(
-    place: &std::path::Path,
-    from: &std::path::Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let newer = Workspace::open(place)?.drafts_since(from)?;
-    if newer > 0 {
-        confirm(&format!(
-            "{newer} drafts were made or changed since that copy. They are lost if you go on."
-        ))?;
-    }
-    Workspace::put_back(place, from)?;
-    println!("Put back.");
-    Ok(())
-}
-
 /// The exit code. 3 is a refusal, with its fixed word alone on standard output.
 pub fn main(args: &[String]) -> i32 {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -515,11 +500,24 @@ pub fn main(args: &[String]) -> i32 {
             .and_then(|mut space| space.enroll(name, profile))
             .map(|()| println!("Ready."))
             .map_err(Into::into),
-        // Before anything opens the file, because opening brings it to this version.
-        ["copy", to] => Workspace::copy(&place, to.as_ref())
-            .map(|()| println!("Copied."))
+        ["step-back", version] => number(version)
+            .and_then(|n| Workspace::step_back(&place, n))
+            .map(|narrow| {
+                println!("ok");
+                if narrow {
+                    eprintln!(
+                        "Everything is switched off now: the earlier Ridge does not know read-only \
+                         or single tools. Look at the permissions, then: ridge assistant on"
+                    );
+                }
+            })
             .map_err(Into::into),
-        ["put-back", from] => put_back(&place, from.as_ref()),
+        // It has to work whatever Ridge set this up.
+        ["stop"] if Workspace::open(&place).err() == Some(Refusal::Older) => {
+            Workspace::stop_older(&place)
+                .map(|()| println!("Everything is off."))
+                .map_err(Into::into)
+        }
         _ => Workspace::open(&place)
             .map_err(Into::into)
             .and_then(|mut space| command(&mut space, args)),

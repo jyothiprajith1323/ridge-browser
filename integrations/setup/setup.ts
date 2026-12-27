@@ -15,8 +15,9 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Site } from "../headless/site.ts";
 import {
-  AS, enroll, home, install, NAME, PAGES, pageScript, place, profileOf, PROFILES, put, status, Stop, uninstall, verify, workspace, type Client,
+  AS, enroll, home, install, NAME, PAGES, pageScript, place, profileOf, PROFILES, put, registered, status, Stop, uninstall, verify, workspace, type Client,
 } from "../register/register.ts";
+import { apply } from "./upgrade.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const windows = process.platform === "win32";
@@ -55,12 +56,13 @@ export function ownerCopy(ridge: string): string {
   return target;
 }
 
-/** Copies the page tools under a name made from their content, so a running session keeps its own. */
-export function pageTools(): string {
+/** Copies the page tools under a name made from their content, so a running session keeps its own. `dry` only says where. */
+export function pageTools(dry = false): string {
   const hash = createHash("sha256");
   for (const file of PAGE_FILES) hash.update(readFileSync(join(ROOT, file)));
   const script = pageScript(hash.digest("hex").slice(0, 16));
   const folder = resolve(dirname(script), "../..");
+  if (dry) return script;
   for (const file of PAGE_FILES) {
     const target = join(folder, file);
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
@@ -127,6 +129,10 @@ async function main(args: string[]): Promise<number> {
   }
   const source = program(binary);
   if (!isAbsolute(source) || !existsSync(source)) throw new Stop("The program was not found.");
+  // What is registered already moves together first, because the entries share one workspace.
+  if (clients.some((name) => { try { return [NAME, PAGES].some((server) => registered(name, server as typeof NAME)); } catch { return false; } })) {
+    for (const line of await apply(source, "")) console.log(line);
+  }
   const mine = ownerCopy(place(source, false));
   const chosen = new Map<Client, string>();
   for (const name of clients) {
@@ -141,10 +147,10 @@ async function main(args: string[]): Promise<number> {
     await step(name, () => install(name, source, false, use));
     await step(`${name}, connection`, () => verify(name));
     if (!folder) continue;
-    await step(`${name}, page checks`, () => put(name, PAGES, () => {
-      const ridge = place(source, false);
-      const script = pageTools();
-      return { command: process.execPath, args: [script, "--enable-experimental", "--pages", folder, "--ridge", ridge, ...enroll(ridge, name, use)] };
+    await step(`${name}, page checks`, () => put(name, PAGES, (only) => {
+      const ridge = place(source, only);
+      const who = only ? ["--workspace", workspace(), "--as", AS[name], "--profile", use] : enroll(ridge, name, use);
+      return { command: process.execPath, args: [pageTools(only), "--enable-experimental", "--pages", folder, "--ridge", ridge, ...who] };
     }));
   }
   const say = windows ? `& "${mine}"` : `"${mine}"`;

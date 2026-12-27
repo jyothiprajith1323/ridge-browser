@@ -30,7 +30,7 @@ var profiles = new ProfileService(root, ownedByThisUser);
 | `BrowserSession` | `Id`, `Name`, `Persistence` (Disposable or Persistent), `BrowserData`, `Kind` (Profile, Guest, Automation) |
 | `ProfileSummary` | `Id`, `Name`, `Kind`, `Avatar`, `Settings`, `Current`, `Damaged` |
 | `Progress` | `Total`, `SignedIn`, `Skipped`, `Failed`, `Remaining`. Numbers only |
-| `Started` | `Current`, `NotOpened`, `Profiles`, `SessionsRemoved`, `SessionsKept` |
+| `Started` | `Current`, `NotOpened`, `Profiles`, `NotTidied`, `SessionsRemoved`, `SessionsKept` |
 | `Switched` | `Current`, `LeftFiles` |
 
 `BrowserData` is the only path anywhere. It is for the engine. Never show it, log it or pass it to the page.
@@ -95,7 +95,7 @@ Every error is a `ProfileException`. `Problem` is the code. `Message` is one pla
 
 1. Make the `ProfileService`.
 2. `await StartAsync()`. For 0.11 without an ID, so a guest is current.
-3. If `Started.Profiles.Kept` is above 0, say that some profile data could not be recognised and was left alone. If `NotOpened` is set, show its sentence with `new ProfileException(problem).Message`. `SessionsKept` also counts another window's sessions, so do not warn about it.
+3. If `Started.Profiles.Kept` is above 0, say that some profile data could not be recognised and was left alone. If `NotOpened` is set, show its sentence with `new ProfileException(problem).Message`. `NotTidied` means that leftovers could not be looked at; the start goes on, and the next one tries again. `SessionsKept` also counts another window's sessions, so do not warn about it.
 4. Make the engine on `Current.BrowserData`. Then show the list.
 
 **Switch**

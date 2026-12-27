@@ -174,3 +174,30 @@ test("the server asks Ridge before each call and records how it ended", needsLin
   assert.equal(log.filter((l) => l === "permit unknown").length, 5);
   assert.ok(!log.join().includes("example"));
 });
+
+test("wrong calls cannot start more than a few questions, and a list taken back is not answered", async () => {
+  let open = 0, most = 0;
+  const releases: (() => void)[] = [];
+  const wait = <T>(value: T) => new Promise<T>((done) => { most = Math.max(most, ++open); releases.push(() => { open--; done(value); }); });
+  const gate: Gate = { offered: () => wait([]), permit: () => wait("invalid"), result: async () => true, choices: async () => [] };
+  const [input, output] = [new PassThrough(), new PassThrough()];
+  const server = serve(input, output, { name: "ridge-connect", instructions: "x", tools: [], gate });
+  let text = "";
+  output.on("data", (d) => { text += d; });
+  const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+  const say = (o: object) => input.write(JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n");
+  const pause = () => new Promise((r) => setTimeout(r, 50));
+  say({ id: "list", method: "tools/list", params: { _meta: meta } });
+  for (let i = 0; i < 300; i++) say({ id: i, method: "tools/call", params: { name: "nothing", _meta: meta } });
+  await pause();
+  assert.equal(most, 8);
+  say({ method: "notifications/cancelled", params: { requestId: "list" } });
+  await pause();
+  for (const release of releases) release();
+  await pause();
+  const answers = text.trim().split("\n").map((l) => JSON.parse(l));
+  assert.equal(answers.length, 300);
+  assert.ok(!answers.some((a) => a.id === "list"));
+  input.end();
+  assert.equal(await server.done, 0);
+});

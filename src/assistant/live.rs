@@ -97,6 +97,12 @@ fn sweep(tx: &Connection, folder: &Path) -> Outcome<()> {
     Ok(())
 }
 
+/// How many programs run now. Inside a write transaction, like `sweep`.
+pub(super) fn count(tx: &Connection, folder: &Path) -> Outcome<i64> {
+    sweep(tx, folder)?;
+    Ok(tx.query_row("SELECT count(*) FROM live", [], |r| r.get(0))?)
+}
+
 impl Session {
     /// Says that a program of this assistant runs now, for as long as this value or the program
     /// lasts.
@@ -237,14 +243,6 @@ impl Workspace {
         })
     }
     /// How many programs run now.
-    pub(super) fn live(&mut self) -> Outcome<i64> {
-        let folder = self.folder.clone();
-        let tx = self.begin()?;
-        sweep(&tx, &folder)?;
-        let count = tx.query_row("SELECT count(*) FROM live", [], |r| r.get(0))?;
-        tx.commit()?;
-        Ok(count)
-    }
     /// Switches every assistant off and ends every running program, in one step.
     pub fn stop(&mut self) -> Outcome<usize> {
         let time = (self.clock)();

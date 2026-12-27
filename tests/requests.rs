@@ -483,6 +483,8 @@ fn a_workspace_of_the_first_version_is_upgraded() {
         db.execute_batch(extra).unwrap();
     };
     old("");
+    assert_eq!(Workspace::open(&place.folder()).err(), Some(Refusal::Older));
+    Workspace::create(&place.folder()).unwrap();
     let space = place.owner();
     let all = space.clients().unwrap();
     assert_eq!(all[0].allowed, [Group::Drafts, Group::Pages]);
@@ -510,5 +512,6 @@ fn a_workspace_of_the_first_version_is_upgraded() {
     old("CREATE TABLE extra(x);");
     let before = std::fs::read(place.file()).unwrap();
     assert!(Workspace::open(&place.folder()).is_err());
+    assert!(Workspace::create(&place.folder()).is_err());
     assert!(before == std::fs::read(place.file()).unwrap());
 }

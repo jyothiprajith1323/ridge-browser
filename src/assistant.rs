@@ -138,6 +138,7 @@ pub enum Refusal {
     ReadOnly,
     Ended,
     Busy,
+    Older,
     Unavailable,
 }
 impl Refusal {
@@ -155,6 +156,7 @@ impl Refusal {
             Self::ReadOnly => "read_only",
             Self::Ended => "disconnected",
             Self::Busy => "connected",
+            Self::Older => "older",
             Self::Unavailable => "unavailable",
         }
     }
@@ -172,6 +174,7 @@ impl Refusal {
             Self::ReadOnly => "The owner lets this assistant read only.",
             Self::Ended => "The owner has ended this session.",
             Self::Busy => "An assistant is still connected. Disconnect it first.",
+            Self::Older => "An earlier Ridge set this up. Upgrade it first.",
             Self::Unavailable => "The workspace cannot be used.",
         }
     }
@@ -510,6 +513,14 @@ fn wait(tries: i32) -> bool {
     since.is_some_and(|since| since.elapsed() < PATIENCE)
 }
 
+/// Work that opens the file: one limit for all of its waits together.
+fn patiently<T>(work: impl FnOnce() -> Outcome<T>) -> Outcome<T> {
+    OPENING.set(Some(Instant::now()));
+    let result = work();
+    OPENING.set(None);
+    result
+}
+
 fn private(folder: &Path) -> Outcome<()> {
     let info = folder
         .symlink_metadata()
@@ -565,17 +576,39 @@ fn checked(db: &Connection) -> Outcome<()> {
     }
     Ok(())
 }
-/// All pages in one step, so that no other program sees or writes half of it.
-fn pour(from: &Connection, to: &mut Connection) -> Outcome<()> {
-    use rusqlite::backup::{Backup, StepResult};
-    let backup = Backup::new(from, to)?;
-    for _ in 0..200 {
-        match backup.step(-1)? {
-            StepResult::Done => return Ok(()),
-            _ => std::thread::sleep(std::time::Duration::from_millis(50)),
+/// Takes one step back for each version, inside the caller's transaction. Drafts, tasks and the main
+/// switches stay as they are now. True if everything had to be switched off, because the earlier
+/// version cannot hold an assistant to what the owner has set.
+fn older(tx: &Transaction, folder: &Path, target: i64, time: i64) -> Outcome<bool> {
+    let mut narrow = false;
+    if version(tx)? == SCHEMA {
+        narrow = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM mode WHERE read_only = 1)
+                 OR EXISTS (SELECT 1 FROM tool WHERE allowed = 0)",
+            [],
+            |r| r.get(0),
+        )?;
+        if live::count(tx, folder)? > 0 {
+            return Err(Refusal::Busy);
         }
+        if narrow {
+            tx.execute("UPDATE switch SET off = 1", [])?;
+        }
+        // Asked for again in the version that will send them.
+        end(tx, time, "expired", "state IN ('waiting', 'approved')", [])?;
+        tx.execute_batch("DROP TABLE mode; DROP TABLE tool; DROP TABLE live;")?;
     }
-    Err(Refusal::Unavailable)
+    if target == 1 {
+        tx.execute_batch(include_str!("sql/assistant_back.sql"))?;
+        tx.execute_batch(SQL_V1)?;
+        tx.execute_batch(include_str!("sql/assistant_backed.sql"))?;
+    }
+    tx.pragma_update(None, "user_version", target)?;
+    let sql = if target == 1 { SQL_V1 } else { SQL_V2 };
+    if !defined_by(tx, sql)? {
+        return Err(Refusal::Unavailable);
+    }
+    Ok(narrow)
 }
 fn file(folder: &Path) -> Outcome<PathBuf> {
     if !folder.is_absolute() {
@@ -585,11 +618,23 @@ fn file(folder: &Path) -> Outcome<PathBuf> {
 }
 
 impl Workspace {
-    /// Makes the folder and the file. Does nothing if a usable workspace is there already.
+    /// Makes the folder and the file, or brings what is there to this version. Only setup calls it:
+    /// an earlier Ridge that is still registered could not open the file any more.
     pub fn create(folder: &Path) -> Outcome<()> {
         let path = file(folder)?;
         if path.symlink_metadata().is_ok() {
-            return Self::open(folder).map(|_| ());
+            return patiently(|| {
+                let mut db = Self::connection(folder)?;
+                let look = db.unchecked_transaction()?;
+                checked(&look)?;
+                let older = [1, 2].contains(&version(&look)?);
+                look.commit()?;
+                if older {
+                    upgrade(&mut db)?;
+                }
+                Ok(())
+            })
+            .and_then(|()| Self::open(folder).map(|_| ()));
         }
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
@@ -627,73 +672,79 @@ impl Workspace {
     pub fn open(folder: &Path) -> Outcome<Self> {
         Self::open_at(folder, now)
     }
+    /// Never changes the file. One of an earlier version is refused as such.
     pub fn open_at(folder: &Path, clock: Clock) -> Outcome<Self> {
-        OPENING.set(Some(Instant::now()));
-        let space = Self::open_now(folder, clock);
-        OPENING.set(None);
-        space
+        patiently(|| {
+            let db = Self::connection(folder)?;
+            // One look for all of it. Each look has to find a gap between the writers, and on a slow
+            // disk several looks one after the other did not fit into the time.
+            let look = db.unchecked_transaction()?;
+            checked(&look)?;
+            let is = version(&look)?;
+            for (older, sql) in [(1, SQL_V1), (2, SQL_V2)] {
+                if is == older && defined_by(&look, sql)? {
+                    return Err(Refusal::Older);
+                }
+            }
+            if is != SCHEMA || !defined_by(&look, SQL)? {
+                return Err(Refusal::Unavailable);
+            }
+            look.commit()?;
+            Ok(Self {
+                folder: folder.to_owned(),
+                db,
+                clock,
+                real: REAL_ACCOUNTS,
+            })
+        })
     }
-    fn open_now(folder: &Path, clock: Clock) -> Outcome<Self> {
+    /// The file in any version, not looked at yet.
+    fn connection(folder: &Path) -> Outcome<Connection> {
         let path = file(folder)?;
         private(folder)?;
-        let mut db = connect_with(&path, |db| db.busy_handler(Some(wait)))
+        let db = connect_with(&path, |db| db.busy_handler(Some(wait)))
             .map_err(|_| Refusal::Unavailable)?;
         // Several sessions may write at once, and each write waits for the disk. Emptying the journal
         // is quicker on Windows than deleting it, and no other program can hold it open meanwhile.
         db.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=TRUNCATE;")?;
-        checked(&db)?;
-        if [1, 2].contains(&version(&db)?) {
-            upgrade(&mut db)?;
-        }
-        if version(&db)? != SCHEMA || !defined_by(&db, SQL)? {
-            return Err(Refusal::Unavailable);
-        }
-        Ok(Self {
-            folder: folder.to_owned(),
-            db,
-            clock,
-            real: REAL_ACCOUNTS,
+        Ok(db)
+    }
+    /// Brings the file back to an earlier version, for a rollback. Refused while an assistant is
+    /// connected. True if everything was switched off for it.
+    pub fn step_back(folder: &Path, target: i64) -> Outcome<bool> {
+        let time = now();
+        patiently(|| {
+            let mut db = Self::connection(folder)?;
+            db.execute_batch("PRAGMA temp_store=MEMORY;")?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            checked(&tx)?;
+            let at = version(&tx)?;
+            if at == target {
+                return Ok(false);
+            }
+            if !(1..SCHEMA).contains(&target) || at < target || at > SCHEMA {
+                return Err(Refusal::Invalid);
+            }
+            let narrow = older(&tx, folder, target, time)?;
+            note(&tx, time, "owner", "all", "", "step-back", "ok", None)?;
+            tx.commit()?;
+            Ok(narrow)
         })
     }
-    /// A copy of the file as it is, without bringing it to this version. Sessions may be open.
-    pub fn copy(folder: &Path, to: &Path) -> Outcome<()> {
-        private(folder)?;
-        if !to.is_absolute() {
-            return Err(Refusal::Invalid);
-        }
-        let db = connect_with(&file(folder)?, |db| db.busy_handler(Some(wait)))
-            .map_err(|_| Refusal::Unavailable)?;
-        checked(&db)?;
-        reserve(to).map_err(|_| Refusal::Unavailable)?;
-        let made = connect(to)
-            .map_err(|_| Refusal::Unavailable)
-            .and_then(|mut copy| pour(&db, &mut copy).and_then(|()| checked(&copy)));
-        if made.is_err() {
-            let _ = std::fs::remove_file(to);
-        }
-        made
-    }
-    /// Drafts that a copy does not have, or has in an older revision.
-    pub fn drafts_since(&self, copy: &Path) -> Outcome<usize> {
-        let old = connect(copy).map_err(|_| Refusal::Unavailable)?;
-        checked(&old)?;
-        let mut query = old.prepare("SELECT id, revision FROM draft")?;
-        let kept: Vec<(i64, i64)> = query
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?;
-        let same = |d: &Draft| kept.contains(&(d.id, d.revision));
-        Ok(self.drafts()?.iter().filter(|d| !same(d)).count())
-    }
-    /// Puts a copy in the place of what is there now. Refused while an assistant is connected.
-    pub fn put_back(folder: &Path, from: &Path) -> Outcome<()> {
-        let old = connect(from).map_err(|_| Refusal::Unavailable)?;
-        checked(&old)?;
-        let mut space = Self::open(folder)?;
-        if space.live()? > 0 {
-            return Err(Refusal::Busy);
-        }
-        pour(&old, &mut space.db)?;
-        checked(&space.db)
+    /// The emergency stop for a file of an earlier version, which has the same main switch.
+    pub fn stop_older(folder: &Path) -> Outcome<()> {
+        let time = now();
+        patiently(|| {
+            let mut db = Self::connection(folder)?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            checked(&tx)?;
+            tx.execute("UPDATE switch SET off = 1", [])?;
+            if version(&tx)? > 1 {
+                end(&tx, time, "expired", "state = 'approved'", [])?;
+            }
+            note(&tx, time, "owner", "all", "", "stop", "ok", None)?;
+            Ok(tx.commit()?)
+        })
     }
     /// For tests against pretend services. The program never calls it.
     pub fn with_pretend_services(mut self) -> Self {

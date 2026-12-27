@@ -14,8 +14,20 @@ const posix = { skip: process.platform === "win32" }; // the stand-ins are scrip
 const real = { skip: process.env.RIDGE_REAL_CLIENTS !== "1" };
 
 const SERVER = `#!${process.execPath}
-if (process.argv[2] === "assistant") process.exit(process.env.FAKE_NO_SPACE ? 1 : 0);
-const space = process.argv.includes("--workspace");
+const FORM = 2, fs = require("node:fs"), at = process.argv.indexOf("--workspace");
+const space = at !== -1, file = space && process.argv[at + 1] + "/assistant.db";
+// The workspace is only its version number, where SQLite has it.
+const form = () => (file && fs.existsSync(file) ? fs.readFileSync(file).readUInt32BE(60) : 0);
+const write = (n) => { fs.mkdirSync(process.argv[at + 1], { recursive: true }); const b = Buffer.alloc(64); b.writeUInt32BE(n, 60); fs.writeFileSync(file, b); };
+if (process.argv[2] === "assistant") {
+  const [command, value] = process.argv.slice(at + 2);
+  if (process.env.FAKE_NO_SPACE) process.exit(1);
+  if (command === "enroll") { if (form() > FORM) process.exit(1); write(FORM); if (process.env.FAKE_KILL) process.kill(process.ppid, "SIGKILL"); }
+  if (command === "status" && form() < FORM) { console.log("older"); process.exit(3); }
+  if (command === "step-back") { if (process.env.FAKE_BUSY) { console.log("connected"); process.exit(3); } write(Number(value)); console.log("ok"); }
+  process.exit(0);
+}
+if (space && form() !== FORM) process.exit(1);
 const tools = space ? ["help.list", "help.read", ...process.env.FAKE_EXTRA ? ["shell.run"] : []] : (process.env.FAKE_TOOLS ?? "draft.cancel,draft.create,draft.list,guide.read").split(",");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
@@ -250,6 +262,61 @@ test("an upgrade keeps what an entry is, can be repeated, and can be taken back"
   assert.match(run(["--binary", newer]).stderr, /missing or was changed/);
   assert.deepEqual(read(), old);
   assert.equal(run(["--binary", newer, "--keep-drafts", "other"]).status, 2);
+});
+
+test("an upgrade of the shared workspace is never left half done", posix, (t) => {
+  const { base, call, server, config } = setup(t);
+  const run = (args: string[], env = {}, script = upgradeProgram) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), ...env } });
+  const entry = () => JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge;
+  const form = () => readFileSync(join(base, "home", "assistant", "assistant.db")).readUInt32BE(60);
+  const works = () => assert.match(call(["verify", "claude"]).stdout, /connected/);
+  writeFileSync(config, seed);
+  call(["install", "claude", "--binary", server, "--profile", "company"]);
+  const old = entry();
+  assert.equal(form(), 2);
+  const newer = join(base, "newer");
+  writeFileSync(newer, SERVER.replace("FORM = 2", "FORM = 3"), { mode: 0o700 });
+
+  // A setting added by hand stops every way in before anything is touched.
+  const add = (more: object) => { const c = JSON.parse(readFileSync(config, "utf8")); c.mcpServers.ridge = { ...c.mcpServers.ridge, ...more }; writeFileSync(config, JSON.stringify(c)); };
+  add({ alwaysLoad: true });
+  for (const out of [run(["--binary", newer]), run(["--binary", newer], {}, setupProgram), call(["install", "claude", "--binary", newer])]) {
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /added by hand/);
+    assert.equal(form(), 2);
+  }
+  add({ alwaysLoad: undefined });
+  assert.deepEqual(entry(), old);
+  // The single step would leave another entry behind, so it refuses too.
+  assert.match(call(["install", "claude", "--binary", newer]).stderr, /Use upgrade\.ts/);
+  works();
+
+  // Cut short after the workspace has moved, then done again, then taken back.
+  assert.equal(run(["--binary", newer], { FAKE_KILL: "1" }).signal, "SIGKILL");
+  assert.equal(form(), 3);
+  const again = run(["--binary", newer]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(form(), 3);
+  works();
+  // Refused as a whole while an assistant is connected, or after a change by hand.
+  const upgraded = entry();
+  assert.match(run(["--rollback"], { FAKE_BUSY: "1" }).stderr, /still connected/);
+  add({ alwaysLoad: true });
+  assert.match(run(["--rollback"]).stderr, /added by hand/);
+  add({ alwaysLoad: undefined });
+  assert.deepEqual([entry(), form()], [upgraded, 3]);
+  assert.equal(run(["--rollback"]).status, 0);
+  assert.deepEqual([entry(), form()], [old, 2]);
+  works();
+  assert.match(run(["--rollback"]).stderr, /no upgrade to take back/);
+
+  // Setup takes the same way.
+  const setUp = run(["--binary", newer], {}, setupProgram);
+  assert.equal(setUp.status, 0, setUp.stdout + setUp.stderr);
+  assert.deepEqual([form(), entry().args.at(-1)], [3, "company"]);
+  assert.equal(run(["--rollback"]).status, 0);
+  works();
 });
 
 test("key order is not a change, and a value or list order is", () => {

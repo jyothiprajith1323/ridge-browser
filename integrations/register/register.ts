@@ -222,16 +222,24 @@ function putBack(name: Client, server: Server, old: Entry | undefined): string {
   return `The entry called "${server}" could not be put back as it was. Check it with "${name} mcp get ${server}".`;
 }
 
-/** Puts one entry of ours in place, or leaves everything as it was. `make` runs once nothing stands in the way. */
-export function put(name: Client, server: Server, make: () => Entry, dry = false): string {
+/** Stops if an update of our entry would drop something that a person added. */
+export function adjustable(name: Client, server: Server): void {
+  if (!customised(name, servers(name), server)) return;
+  throw new Stop(`The entry "${server}" of ${name} has settings that were added by hand, and an update would drop them. Nothing was changed. Note them, run uninstall and install, then add them again.`);
+}
+
+/**
+ * Puts one entry of ours in place, or leaves everything as it was. `make(true)` only says what the
+ * entry would be. `make(false)` also prepares it, and runs once nothing stands in the way.
+ */
+export function put(name: Client, server: Server, make: (dry: boolean) => Entry, dry = false): string {
   const before = servers(name);
   const now = entry(before, server);
   if (now && !ours(server, now)) throw new Stop(`${name} already has a server called "${server}" that this script did not add. Nothing was changed.`);
-  const wanted = make();
+  let wanted = make(true);
   if (same(now, wanted)) return "Already registered with this build. Nothing was changed.";
-  if (now && customised(name, before, server)) {
-    throw new Stop(`The entry "${server}" has settings that were added by hand, and an update would drop them. Nothing was changed. Note them, run uninstall and install, then add them again.`);
-  }
+  if (now) adjustable(name, server);
+  if (!dry) wanted = make(false);
   if (dry) return `Would register "${server}" with ${name}, running ${wanted.command} ${wanted.args.join(" ")}.`;
   if (!ours(server, wanted)) throw new Stop("The entry would not be recognised later, so it was not added.");
   const was = { others: others(before, server), rest: rest(name, server) };
@@ -253,6 +261,19 @@ export function put(name: Client, server: Server, make: () => Entry, dry = false
   return `Registered. ${copy ? `Backup: ${copy}` : "There was no configuration before."}\nStart a new ${name} session to see it.`;
 }
 
+/** The version of the workspace's file, from SQLite's own header. 0: there is none. */
+export function form(): number {
+  const file = join(workspace(), "assistant.db");
+  return existsSync(file) ? readFileSync(file).readUInt32BE(60) : 0;
+}
+/** One command of the owner's program, and its first line. */
+export const ask = (ridge: string, ...args: string[]) =>
+  (spawnSync(ridge, ["assistant", "--workspace", workspace(), ...args], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "ignore"] }).stdout ?? "").split(/\r?\n/)[0];
+/** Whether any entry of ours, of either client, works with the workspace now. */
+const shared = () => (["claude", "codex"] as const).some((client) => {
+  try { return ([NAME, PAGES] as const).some((server) => registered(client, server)?.args.includes("--workspace")); } catch { return false; }
+});
+
 /** Makes the workspace if there is none, and this assistant's place in it. Existing drafts and permissions stay. */
 export function enroll(ridge: string, name: Client, profile: string): string[] {
   if (!PROFILES.includes(profile)) throw new Stop(`The profile must be one of: ${PROFILES.join(", ")}.`);
@@ -270,10 +291,13 @@ export function profileOf(name: Client): string {
 export function install(name: Client, binary: string, dry = false, given = ""): string {
   const profile = given || profileOf(name);
   if (profile && !PROFILES.includes(profile)) throw new Stop(`The profile must be one of: ${PROFILES.join(", ")}.`);
-  return put(name, NAME, () => {
-    const command = place(binary, dry);
+  return put(name, NAME, (only) => {
+    const command = place(binary, only);
     if (!profile) return { command, args: ["mcp"] };
-    if (dry) return { command, args: ["mcp", "--workspace", workspace(), "--as", AS[name], "--profile", profile] };
+    if (only) return { command, args: ["mcp", "--workspace", workspace(), "--as", AS[name], "--profile", profile] };
+    if (form() > 0 && ask(command, "status") === "older" && shared()) {
+      throw new Stop("Another entry of Ridge's still needs the drafts in their earlier form. Use upgrade.ts, which moves all of them together. Nothing was changed.");
+    }
     const args = ["mcp", ...enroll(command, name, profile)];
     handshake(command, args);
     return { command, args };

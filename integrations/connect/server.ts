@@ -5,6 +5,8 @@ import type { Readable, Writable } from "node:stream";
 import { discovery, dressed, isModern, problem, VERSION } from "../mcp.ts";
 
 const MAX_FRAME = 65_536;
+/** Questions to Ridge beside the call that runs. Each is a small program. */
+const MAX_ASKING = 8;
 const MAX_QUEUE = 4;
 
 type Id = string | number;
@@ -53,6 +55,7 @@ const word = (error: unknown) => {
 /** Serves one client, one call at a time, until its input ends. */
 export function serve(input: Readable, output: Writable, { name, instructions, tools, gate }: Options): { done: Promise<number>; stop: () => void } {
   const queue: Call[] = [];
+  const asking = new Map<Id, object>();
   /** The last questions for the list of tools. */
   const listing: Promise<void>[] = [];
   let phase: "new" | "negotiated" | "ready" = "new";
@@ -103,17 +106,27 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
     void next();
   }
 
-  async function list(id: Id): Promise<void> {
+  /** One question that is no call. Nothing is answered if the client has taken it back. */
+  async function beside(id: Id, question: () => Promise<() => void>): Promise<void> {
+    if (asking.size >= MAX_ASKING) return refuse(id, -32603, "Busy");
+    const token = {};
+    asking.set(id, token);
+    const then = await question();
+    if (asking.get(id) !== token) return;
+    asking.delete(id);
+    then();
+  }
+  async function list(id: Id): Promise<() => void> {
     const shown = [];
     const offered = await gate.offered();
     for (const t of tools) {
       if (offered.includes(t.name)) shown.push({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: t.readOnly, openWorldHint: true } });
     }
-    send({ id, result: { tools: shown } });
+    return () => send({ id, result: { tools: shown } });
   }
 
   function request(id: Id, method: string, params: any): void {
-    if (running?.id === id || queue.some((c) => c.id === id)) return refuse(null, -32600, "Invalid request");
+    if (running?.id === id || asking.has(id) || queue.some((c) => c.id === id)) return refuse(null, -32600, "Invalid request");
     if (isModern(method, params)) {
       const wrong = problem(params);
       if (wrong) return refuse(id, wrong.code, wrong.message, wrong.data);
@@ -132,14 +145,13 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
   }
   /** What both versions share. */
   function common(id: Id, method: string, params: any): void {
-    if (method === "tools/list") { listing.push(list(id)); listing.splice(0, listing.length - 8); return; }
+    if (method === "tools/list") { listing.push(beside(id, () => list(id))); listing.splice(0, listing.length - MAX_ASKING); return; }
     if (method !== "tools/call") return refuse(id, -32601, "Method not found");
     const tool = tools.find((t) => t.name === params.name);
     const args = params.arguments ?? {};
     if (!tool || typeof args !== "object" || args === null || Array.isArray(args) || !tool.fits(args)) {
       // Counted by Ridge, which refuses the word "unknown" as any tool it does not have.
-      void gate.permit("unknown");
-      return refuse(id, -32602, "Invalid parameters");
+      return void beside(id, async () => { await gate.permit("unknown"); return () => refuse(id, -32602, "Invalid parameters"); });
     }
     if (queue.length >= MAX_QUEUE) return answer(id, { code: "queue_full" }, true);
     queue.push({ id, tool, args, stop: new AbortController(), cancelled: false });
@@ -155,7 +167,8 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
       if (method === "notifications/initialized" && phase === "negotiated") phase = "ready";
       if (method === "notifications/cancelled") {
         const waiting = queue.findIndex((c) => c.id === params?.requestId);
-        if (waiting !== -1) { queue.splice(waiting, 1); modern.delete(params.requestId); }
+        if (asking.delete(params?.requestId)) modern.delete(params.requestId);
+        else if (waiting !== -1) { queue.splice(waiting, 1); modern.delete(params.requestId); }
         else if (running && running.id === params?.requestId) { modern.delete(params.requestId); running.cancelled = true; running.stop.abort(); }
       }
       return;
@@ -177,7 +190,11 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
     if (rest.length > MAX_FRAME) shut(1);
   });
   // A client may ask for the tools and close its side at once. It still gets them.
-  input.on("end", () => void Promise.all(listing).then(() => shut(0)));
+  input.on("end", () => {
+    queue.length = 0;
+    running?.stop.abort();
+    void Promise.all(listing).then(() => shut(0));
+  });
   input.on("error", () => shut(1));
   output.on("error", () => shut(1));
   return { done, stop: () => shut(0) };

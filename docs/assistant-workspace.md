@@ -26,9 +26,9 @@ node integrations/setup/upgrade.ts --rollback
 ```
 
 - An entry that keeps nothing goes on keeping nothing. Only `--keep-drafts PROFILE` moves it to the workspace ([comparison](draft-storage-decision.md)).
-- It checks that the registered program is unchanged, backs up each configuration, copies the workspace, installs, and lets each assistant connect. If a step fails, everything is taken back.
-- A newer Ridge can bring the workspace to a new form that an older one refuses. A rollback then puts the copy back. It asks first if newer drafts would be lost, and is refused while an assistant is connected.
-- Sessions that are open keep their old program until they end.
+- It checks that the registered program is unchanged and has no settings added by hand, backs up each configuration, installs, and lets each assistant connect. If a step fails, everything is taken back. If it is cut short, the next run takes that back first.
+- A newer Ridge can bring the workspace to a new form that an older one refuses. **A rollback turns it back and keeps your drafts and tasks as they are now.** Open requests end. If you had used read-only or switched single tools off, everything is switched off, because the older Ridge does not know them. It is refused while an assistant is connected.
+- End open sessions afterwards. They keep the old program, which does not know read-only, single tools or `disconnect`. `off` and `stop` do reach them.
 
 ## Your command
 
@@ -93,7 +93,7 @@ These belong to separate programs in `integrations/connect` that setup does not 
 | History: time, assistant, tool, result, number. No text, title or address | The same file | 90 days, at most 10,000 rows |
 | Which Ridge programs run now: assistant, kind, start and last use | The same file | Until the program ends |
 
-Any program that runs as you can read the file, and so can an administrator. `ridge assistant delete ID` or `delete all` removes drafts and overwrites the space in the file; copies in your backups remain. To remove everything, run setup with `--remove` and delete the `assistant` folder. Never put a password or a code in a draft.
+Any program that runs as you can read the file, and so can an administrator. `ridge assistant delete ID` or `delete all` removes drafts and overwrites the space in the file; copies in your backups remain. To remove everything, run setup with `--remove` and delete the `assistant` folder. `backups` holds copies of the assistants' own configurations, without drafts. Never put a password or a code in a draft.
 
 ## Limits
 

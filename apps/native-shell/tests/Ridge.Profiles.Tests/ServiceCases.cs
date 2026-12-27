@@ -130,6 +130,14 @@ internal static class ServiceCases
             Same((2, 0), (started.SessionsRemoved, started.SessionsKept));
             Same(1, In(folder, "guests").Length);
         }));
+        yield return ("leftovers that cannot be looked at do not keep a person out", () => Scratch(folder =>
+        {
+            Begun(folder);
+            // Another window is in the middle of a change.
+            using var busy = new FileStream(Path.Combine(folder, "profiles", "store.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            var started = Wait(Service(folder).StartAsync());
+            Same((Problem.Busy, SessionKind.Guest), (started.NotTidied!.Value, started.Current.Kind));
+        }));
         yield return ("a switch reserves the next, stops the engine, then hands over", () => Scratch(folder =>
         {
             var service = Begun(folder);

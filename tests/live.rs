@@ -383,7 +383,7 @@ fn programs_at_the_same_time_lose_nothing() {
             client.send(json!(n), "draft.create", json!({"text":"x"}));
         }
     }
-    // The page is asked for meanwhile, and does not wait for them.
+    // The page is asked for meanwhile, and gets its answer although they write.
     let mut slowest = Duration::ZERO;
     for _ in 0..10 {
         let start = Instant::now();
@@ -401,72 +401,111 @@ fn programs_at_the_same_time_lose_nothing() {
     assert!(slowest < Duration::from_secs(10), "{slowest:?}");
 }
 
-#[test]
-fn a_copy_can_be_put_back() {
-    let place = Place::new();
-    let copy = place.0.join("copy.db");
-    let copy = copy.to_str().unwrap();
-    let mut s = place.session();
-    s.create("note", "", "before").unwrap();
-    assert!(place.says(&["copy", copy]).status.success());
-    assert!(
-        !place.says(&["copy", copy]).status.success(),
-        "never replaced"
-    );
-    s.join("workspace").unwrap();
-    let path = std::path::Path::new(copy);
-    assert_eq!(place.owner().drafts_since(path), Ok(0));
-    assert_eq!(
-        Workspace::put_back(&place.folder(), path),
-        Err(Refusal::Busy)
-    );
-    s.create("note", "", "after").unwrap();
-    drop(s);
-    // Something would be lost, so a person is asked.
-    assert_eq!(place.owner().drafts_since(path), Ok(1));
-    assert_eq!(place.says(&["put-back", copy]).status.code(), Some(1));
-    Workspace::put_back(&place.folder(), path).unwrap();
-    let left = place.owner().drafts().unwrap();
-    assert_eq!((left.len(), left[0].text.as_str()), (1, "before"));
-    // Its numbers begin again where the copy was, and a leftover lock file does not matter.
-    place.session().join("workspace").unwrap();
-    let wrong = place.0.join("wrong.db");
-    std::fs::write(&wrong, "not a database").unwrap();
-    assert!(Workspace::put_back(&place.folder(), &wrong).is_err());
-    assert_eq!(place.owner().drafts().unwrap().len(), 1);
-}
-
-/// The file of version 2 is copied as it is and works again after the way back.
-#[test]
-fn the_copy_of_an_older_workspace_stays_old() {
-    let place = Place::new();
+/// A workspace that an earlier Ridge set up, in version 2.
+fn earlier(place: &Place) -> PathBuf {
     let file = place.folder().join("assistant.db");
     std::fs::remove_file(&file).unwrap();
-    let db = raw(&file);
-    db.execute_batch(include_str!("../src/sql/assistant.sql"))
+    raw(&file)
+        .execute_batch(&format!(
+            "{} INSERT INTO client(name, profile) VALUES ('claude-code', 'personal');
+             INSERT INTO draft(name, profile, kind, title, text, updated)
+                 VALUES ('claude-code', 'personal', 'note', '', 'old', 1);
+             PRAGMA application_id = 1380533313;
+             PRAGMA user_version = 2;",
+            include_str!("../src/sql/assistant.sql")
+        ))
         .unwrap();
-    db.execute_batch(
-        "INSERT INTO client(name, profile) VALUES ('claude-code', 'personal');
-         INSERT INTO draft(name, profile, kind, title, text, updated)
-             VALUES ('claude-code', 'personal', 'note', '', 'old', 1);
-         PRAGMA application_id = 1380533313;
-         PRAGMA user_version = 2;",
-    )
-    .unwrap();
-    drop(db);
-    let version = || -> i64 {
-        let db = raw(&file);
-        db.pragma_query_value(None, "user_version", |r| r.get(0))
+    file
+}
+
+/// Only setup brings a file to this version. Looking does not, and the emergency stop works on both.
+#[test]
+fn an_earlier_workspace_is_not_changed_by_looking() {
+    let place = Place::new();
+    let file = earlier(&place);
+    let before = std::fs::read(&file).unwrap();
+    for args in [&["page"][..], &["status"], &["off"], &["drafts"]] {
+        let out = place.says(args);
+        assert_eq!(out.status.code(), Some(3), "{args:?}");
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "older");
+    }
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    assert!(place.says(&["stop"]).status.success());
+    let db = raw(&file);
+    let off = |db: &rusqlite::Connection| -> (i64, bool) {
+        let sql = "SELECT (SELECT user_version FROM pragma_user_version), off FROM switch";
+        db.query_row(sql, [], |r| Ok((r.get(0)?, r.get(1)?)))
             .unwrap()
     };
-    let copy = place.0.join("old.db");
-    Workspace::copy(&place.folder(), &copy).unwrap();
-    assert_eq!(version(), 2);
-    assert_eq!(place.session().list().unwrap()[0].text, "old");
-    assert_eq!(version(), 3);
-    Workspace::put_back(&place.folder(), &copy).unwrap();
-    assert_eq!(version(), 2);
-    assert_eq!(place.session().list().unwrap()[0].text, "old");
+    assert_eq!(off(&db), (2, true));
+    drop(db);
+    assert!(place.says(&["enroll", ME.0, ME.1]).status.success());
+    assert_eq!(off(&raw(&file)), (3, true));
+    assert_eq!(place.owner().drafts().unwrap()[0].text, "old");
+}
+
+/// A rollback keeps today's drafts and tasks, and gives no assistant more than the owner left it.
+#[test]
+fn stepping_back_keeps_drafts_and_widens_nothing() {
+    for target in [2, 1] {
+        let place = Place::new();
+        let mut owner = place.owner();
+        owner.enroll("codex", "company").unwrap();
+        owner.allow(ME.0, ME.1, Group::Tasks, false).unwrap();
+        owner.limit(ME.0, ME.1, "drafts", 7).unwrap();
+        owner.switch(Some("codex"), true).unwrap();
+        owner
+            .add_task(("codex", "company"), "daily", "09:00", "T", "Do it")
+            .unwrap();
+        let mut s = place.session();
+        for text in ["one", "two", "three"] {
+            s.create("note", "", text).unwrap();
+        }
+        let edit = Edit {
+            text: Some("changed"),
+            ..Edit::default()
+        };
+        s.update(1, 1, edit).unwrap();
+        owner.delete(Some(3)).unwrap();
+        owner.allow(ME.0, ME.1, Group::Requests, true).unwrap();
+        s.request(2, 1, "practice", None).unwrap();
+        let id = s.join("workspace").unwrap();
+        assert!(id > 0);
+        let back = || Workspace::step_back(&place.folder(), target);
+        assert_eq!(back(), Err(Refusal::Busy));
+        drop(s);
+        assert_eq!(back(), Ok(false));
+        assert_eq!(back(), Ok(false), "a second time changes nothing");
+        assert_eq!(Workspace::open(&place.folder()).err(), Some(Refusal::Older));
+        // Up again shows what was kept.
+        Workspace::create(&place.folder()).unwrap();
+        let mut owner = place.owner();
+        let drafts = owner.drafts().unwrap();
+        let texts: Vec<_> = drafts
+            .iter()
+            .map(|d| (d.id, d.revision, d.text.as_str()))
+            .collect();
+        assert_eq!(texts, [(1, 2, "changed"), (2, 1, "two")]);
+        assert_eq!(owner.tasks().unwrap()[0].instruction, "Do it");
+        let all = owner.clients().unwrap();
+        assert!(!all[0].allowed.contains(&Group::Tasks) && all[1].off);
+        assert_eq!(all[0].count("drafts"), Ok((3, 7)));
+        assert!(owner.requests().unwrap().iter().all(|r| r.text.is_empty()));
+        // The number of a deleted draft is not given again.
+        let mut s = place.session();
+        assert_eq!(s.create("note", "", "new").unwrap().id, 4);
+        drop(s);
+        // An earlier Ridge does not know read-only, so there nothing may run.
+        place.owner().set_read_only(ME.0, ME.1, true).unwrap();
+        assert_eq!(back(), Ok(true));
+        Workspace::create(&place.folder()).unwrap();
+        assert_eq!(place.session().list(), Err(Refusal::Off));
+    }
+    let place = Place::new();
+    for wrong in [0, 4] {
+        let back = Workspace::step_back(&place.folder(), wrong);
+        assert_eq!(back, Err(Refusal::Invalid));
+    }
 }
 
 /// A program that is ended in the middle of its writes leaves a good file, with all it had confirmed.

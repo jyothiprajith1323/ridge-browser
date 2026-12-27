@@ -26,6 +26,7 @@
 - Reading what is stored. Profiles, checklists, backups, drafts and tasks are not encrypted.
 - A sign-in pass that allows more than Ridge does, once one exists. Google's `drive.readonly` covers the whole Drive and `gmail.compose` allows sending. The limit to picked folders and to drafts is kept by Ridge, not by Google.
 - A picture that Instagram fetches by itself. The approval covers its content, and Ridge compares it before and during publishing, but Instagram downloads the picture on its own, so whoever controls the address could show it another one.
+- A changed calendar event: the review shows the new title, text and times, and only the ID of the event that is replaced. It has to show the present event too before a real calendar is used.
 - A model choosing a wrong tool.
 - A flaw in Chromium. The headless runner is for packaged pages and for local pages of your own.
 
