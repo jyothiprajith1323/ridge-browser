@@ -48,6 +48,8 @@ try {
   assert.equal(good.title, "Module ran 768");
   assert.deepEqual([good.page!.missing, good.blocked, good.page!.triedToLeave], [["/none.css"], 0, false]);
   assert.equal(good.png!.subarray(1, 4).toString(), "PNG");
+  page("twice.html", `<title>T</title>${Array.from({ length: 12 }, (_, n) => `<img src="gone.png?${n}">`).join("")}<img src=other.png>`);
+  assert.deepEqual((await open("twice.html")).page!.missing.sort(), ["/gone.png", "/other.png"], "each missing file once");
   page("errors.html", "<title>E</title><script>console.error('first'); alert('x'); confirm('y'); history.pushState({}, '', '/other'); null.boom</script>");
   const errors = await open("errors.html");
   assert.equal(errors.page!.address, "/other");
