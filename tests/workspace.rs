@@ -254,7 +254,7 @@ fn widening_needs_a_terminal() {
         assert_eq!(out.status.code(), Some(1), "{args:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains("Nothing was changed"));
     }
-    place.says(&["limit", me[0], me[1], "calls", "3"]);
+    place.says(&["limit", me[0], me[1], "calls", "300"]);
     assert_eq!(place.owner(&["off", "claude"]).status.code(), Some(3));
     assert_eq!(place.owner(&["nonsense"]).status.code(), Some(2));
     // The page tools ask in the same way as a person, and get one fixed word.

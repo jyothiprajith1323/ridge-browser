@@ -59,6 +59,14 @@ CREATE TABLE task (
     due TEXT CHECK(due IS NULL OR length(due) = 16),
     FOREIGN KEY(name, profile) REFERENCES client(name, profile)
 ) STRICT;
+-- What the owner has picked for a profile, one row each: a website, or later a folder. Nothing is
+-- picked at first.
+CREATE TABLE choice (
+    profile TEXT NOT NULL CHECK(profile IN ('personal', 'development', 'research', 'company')),
+    what TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY(profile, what, value)
+) STRICT;
 -- A copy of one draft revision for one destination. title and text are emptied when it ends; the
 -- digest stays. since is when the present state began.
 CREATE TABLE request (
