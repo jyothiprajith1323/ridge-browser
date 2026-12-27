@@ -53,6 +53,8 @@ const word = (error: unknown) => {
 /** Serves one client, one call at a time, until its input ends. */
 export function serve(input: Readable, output: Writable, { name, instructions, tools, gate }: Options): { done: Promise<number>; stop: () => void } {
   const queue: Call[] = [];
+  /** The last questions for the list of tools. */
+  const listing: Promise<void>[] = [];
   let phase: "new" | "negotiated" | "ready" = "new";
   let running: Call | undefined;
   let closing = false;
@@ -130,7 +132,7 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
   }
   /** What both versions share. */
   function common(id: Id, method: string, params: any): void {
-    if (method === "tools/list") { void list(id); return; }
+    if (method === "tools/list") { listing.push(list(id)); listing.splice(0, listing.length - 8); return; }
     if (method !== "tools/call") return refuse(id, -32601, "Method not found");
     const tool = tools.find((t) => t.name === params.name);
     const args = params.arguments ?? {};
@@ -174,7 +176,8 @@ export function serve(input: Readable, output: Writable, { name, instructions, t
     }
     if (rest.length > MAX_FRAME) shut(1);
   });
-  input.on("end", () => shut(0));
+  // A client may ask for the tools and close its side at once. It still gets them.
+  input.on("end", () => void Promise.all(listing).then(() => shut(0)));
   input.on("error", () => shut(1));
   output.on("error", () => shut(1));
   return { done, stop: () => shut(0) };

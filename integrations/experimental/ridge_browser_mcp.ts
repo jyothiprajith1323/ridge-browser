@@ -91,6 +91,8 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
   const queue: Call[] = [];
   /** Waiting for Ridge's answer, apart from the page that runs. */
   const asking: Call[] = [];
+  /** The last questions for the list of tools. */
+  const listing: Promise<void>[] = [];
   let phase: "new" | "negotiated" | "ready" = "new";
   let running: Call | undefined;
   let calls = 0;
@@ -255,7 +257,8 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
       if (!options.pages) return send({ id, result: { tools: tools() } });
       const { gate } = options.pages;
       if (asking.length >= MAX_ASKING) return refuse(id, -32603, "Busy");
-      return void ask(id, (signal) => gate.offered(signal), (names) => send({ id, result: { tools: tools().filter((t) => names.includes(t.name)) } }));
+      listing.push(ask(id, (signal) => gate.offered(signal), (names) => send({ id, result: { tools: tools().filter((t) => names.includes(t.name)) } })));
+      return void listing.splice(0, listing.length - MAX_ASKING);
     }
     if (method !== "tools/call") return refuse(id, -32601, "Method not found");
     if (options.pages) return pageCall(id, params, options.pages);
@@ -304,7 +307,8 @@ export function serve(input: Readable, output: Writable, options: Options = {}):
     }
     if (rest.length > MAX_FRAME) shut(1);
   });
-  input.on("end", () => shut(0));
+  // A client may ask for the tools and close its side at once. It still gets them.
+  input.on("end", () => void Promise.all(listing).then(() => shut(0)));
   input.on("error", () => shut(1));
   output.on("error", () => shut(1));
   record("start");

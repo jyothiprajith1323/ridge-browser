@@ -39,7 +39,7 @@ export class Site {
     const home = realpathSync(homedir());
     const parts = real.split(sep).filter(Boolean);
     if (real !== folder.replace(/(.)[/\\]+$/, "$1") || parts.length < 2 || parts.some(hidden)
-      || real === home || home.startsWith(real + sep) || real === dirname(home) || /^\/mnt\/[a-z]\/users(\/[^/]+)?$/i.test(real) || !lstatSync(real).isDirectory()) throw bad();
+      || real === home || home.startsWith(real + sep) || real === dirname(home) || /^\/mnt\/[a-z](\/users(\/[^/]+)?)?$/i.test(real) || !lstatSync(real).isDirectory()) throw bad();
     this.folder = real;
   }
 

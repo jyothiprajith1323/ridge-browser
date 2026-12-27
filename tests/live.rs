@@ -460,3 +460,31 @@ fn the_copy_of_an_older_workspace_stays_old() {
     assert_eq!(version(), 2);
     assert_eq!(place.session().list().unwrap()[0].text, "old");
 }
+
+/// A program that is ended in the middle of its writes leaves a good file, with all it had confirmed.
+#[test]
+fn a_killed_program_loses_nothing_it_confirmed() {
+    let place = Place::new();
+    for round in 1..=3 {
+        let mut client = place.start();
+        for n in 0..30 {
+            client.send(json!(n), "draft.create", json!({"text":"x"}));
+        }
+        let mut confirmed = Vec::new();
+        for _ in 0..round * 5 {
+            let reply = client.answer();
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+            let draft: Value = serde_json::from_str(text).unwrap();
+            confirmed.push(draft["id"].as_i64().unwrap());
+        }
+        client.child.kill().unwrap();
+        client.child.wait().unwrap();
+        // Opening it checks the whole file.
+        let mut owner = place.owner();
+        let kept: Vec<_> = owner.drafts().unwrap().iter().map(|d| d.id).collect();
+        assert!(confirmed.iter().all(|id| kept.contains(id)));
+        for id in kept {
+            owner.delete(Some(id)).unwrap();
+        }
+    }
+}

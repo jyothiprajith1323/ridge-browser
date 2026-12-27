@@ -132,7 +132,11 @@ async function main(args: string[]): Promise<number> {
   for (const name of clients) {
     // An update keeps the profile that is registered. Only `--profile` changes it.
     let use = profile;
-    try { use ||= profileOf(name) || "personal"; } catch { use = "personal"; } // the next step says why it fails
+    if (!use) {
+      const before = failures;
+      await step(name, () => { use = profileOf(name) || "personal"; return "Its registration was read."; });
+      if (failures > before) continue; // a guess could move it to another profile
+    }
     chosen.set(name, use);
     await step(name, () => install(name, source, false, use));
     await step(`${name}, connection`, () => verify(name));
@@ -145,7 +149,7 @@ async function main(args: string[]): Promise<number> {
   }
   const say = windows ? `& "${mine}"` : `"${mine}"`;
   console.log(`\nStart a new session to see the tools.\nYour own command:  ${say} assistant status`);
-  if (folder) for (const name of clients) console.log(`To allow page checks:  ${say} assistant allow ${AS[name]} ${chosen.get(name)} pages`);
+  if (folder) for (const name of chosen.keys()) console.log(`To allow page checks:  ${say} assistant allow ${AS[name]} ${chosen.get(name)} pages`);
   return failures ? 1 : 0;
 }
 

@@ -273,3 +273,19 @@ test("the owner sees both programs and can end them", { skip: !real }, async (t)
   assert.deepEqual(await Promise.all(ended), [0, 0]);
   assert.deepEqual(kinds(), []);
 });
+
+test("both programs answer a client that closes its side at once", { skip: !real }, (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "ridge-short-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const space = join(base, "w");
+  mkdirSync(join(base, "site"));
+  assert.equal(spawnSync(real!, ["assistant", "--workspace", space, "enroll", "claude-code", "personal"]).status, 0);
+  const who = ["--ridge", real!, "--workspace", space, "--as", "claude-code", "--profile", "personal"];
+  const input = [{ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } }, { method: "notifications/initialized" }, { id: 2, method: "tools/list" }]
+    .map((m) => JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n").join("");
+  for (const args of [[program, "--enable-experimental", "--pages", join(base, "site"), ...who], [join(import.meta.dirname, "../connect/ridge_connect_mcp.ts"), ...who]]) {
+    const out = spawnSync(process.execPath, args, { encoding: "utf8", input, timeout: 60_000 });
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(JSON.parse(out.stdout.trim().split("\n")[1]).result.tools, [], "nothing is allowed yet, and that is an answer");
+  }
+});

@@ -26,7 +26,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
 `;
 const CLAUDE = `#!${process.execPath}
 const fs = require("node:fs"), file = process.env.CLAUDE_CONFIG_DIR + "/.claude.json";
-const [, action, name, json] = process.argv.slice(2);
+const [first, action, name, json] = process.argv.slice(2);
+if (first === "--version") process.exit(0);
 // Breaks from the first add on, as if the client had been removed or hung half way through.
 if (process.env.FAKE_BREAK && action === "add-json" && !fs.existsSync(process.env.FAKE_BREAK)) { fs.writeFileSync(process.env.FAKE_BREAK, ""); process.exit(1); }
 const c = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {};
@@ -170,6 +171,10 @@ test("setup registers what it finds, repeats without a change, and removes only 
   assert.equal(run("--binary", server, "--profile", "company").status, 0);
   assert.equal(run("--binary", server).status, 0);
   assert.equal(profile(), "company", "running it again does not move it");
+  const good = readFileSync(config, "utf8");
+  writeFileSync(config, "{ broken");
+  assert.match(run("--binary", server).stdout, /claude: FAILED\. Claude Code's configuration cannot be read/);
+  writeFileSync(config, good);
   mkdirSync(join(base, "site"));
   if (process.platform === "linux") {
     const pages = run("--binary", server, "--pages", join(base, "site"));

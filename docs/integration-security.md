@@ -9,7 +9,7 @@
 | An assistant | Approval | No such tool; the reviewer is not reachable from MCP ([review](review.md)) |
 | An assistant | The network | `ridge mcp` has no network code. The experimental browser loads packaged files only. The page tools load one folder the owner chose and refuse every other request |
 | An assistant | Drafts and tasks of another assistant or profile | The name and profile come from the registration, never from a call ([workspace](assistant-workspace.md)) |
-| An assistant | Its own limits and permissions | No tool changes them. The commands that widen access need a terminal |
+| An assistant | Its own limits and permissions | No tool changes them. The commands that widen access need a terminal. `enroll`, which setup uses, does not: it adds a profile with the first permissions only, and one that is off stays off |
 | An assistant | Websites, mail, calendar, files | Separate programs in `integrations/connect`. Constants refuse every real host and account, and setup does not install them. Each has its own permission, off at first, and a daily limit |
 | An assistant | Publishing, and changing a calendar | No tool. The owner types the account and picture in `review`, both are part of the approval, and `send` refuses real services |
 | An approved text | The service | `publish.ts` gets the text from Ridge, once, with its digest. It asks Ridge again before each visible step, so a stop still counts. A picture is compared with the approved content before it is used |
@@ -49,7 +49,7 @@ On 2026-12-27, in WSL2, with synthetic data. No model was called and no account 
 | Registration, repeat, update, failure, removal | VERIFIED on Linux | The same, and a stand-in client |
 | Claude Code 2.1.357 on Windows, the four-tool server | VERIFIED: installed, repeated, checked and removed in throwaway settings, then installed in the owner's own | Run by hand on 2026-12-27 |
 | Codex on Windows | IMPLEMENTED, never run | |
-| Workspace: drafts, tasks, history, switch, limits, permissions | VERIFIED on Linux and Windows | `tests/assistant.rs`, `tests/workspace.rs`, in CI (run 52097926864) |
+| Workspace: drafts, tasks, history, switch, limits, permissions | VERIFIED on Linux and Windows | `tests/assistant.rs`, `tests/workspace.rs`, in CI (run 52175746738 at `add1768`) |
 | Page tools with hostile pages | VERIFIED on Linux; not offered on Windows | `site.test.ts`, `check_pages.ts`, same run |
 | Setup of the workspace in real assistants | IMPLEMENTED, not run | Stand-in clients only |
 | Headless runner: limits, cancelling, cleanup, pages, screenshot | VERIFIED on Linux | `headless.test.ts`, first part of `check_headless.ts` |
