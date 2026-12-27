@@ -335,11 +335,13 @@ async function visitSite(pipe: Pipe, request: Request, site: Site): Promise<Omit
   const { targetId } = await pipe.send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await pipe.send("Target.attachToTarget", { targetId, flatten: true });
   const answer = (method: string, params: object) => { pipe.send(method, params, sessionId).catch(() => {}); };
+  let served = false;
   let loaded = () => {};
   const load = new Promise<void>((done) => { loaded = done; });
   pipe.on = ({ method, params, sessionId: from }) => {
     if (from !== sessionId) return;
-    if (method === "Page.loadEventFired") loaded();
+    // A page that is stopped while it tries to leave has no load event, but it does stop loading.
+    if (method === "Page.loadEventFired" || (served && method === "Page.frameStoppedLoading" && params.frameId === targetId)) loaded();
     // A message box would hold the page for ever.
     if (method === "Page.javascriptDialogOpening") answer("Page.handleJavaScriptDialog", { accept: false });
     if (method === "Runtime.exceptionThrown") {
@@ -358,6 +360,7 @@ async function visitSite(pipe: Pipe, request: Request, site: Site): Promise<Omit
       return answer("Fetch.failRequest", { requestId, errorReason: leaves ? "Aborted" : "BlockedByClient" });
     }
     const file = site.file(url);
+    if (url === start) served = true;
     if (!file && page.missing.length < 10) page.missing.push(plain(new URL(url).pathname));
     answer("Fetch.fulfillRequest", {
       requestId, responseCode: file ? 200 : 404, body: (file?.data ?? Buffer.alloc(0)).toString("base64"),

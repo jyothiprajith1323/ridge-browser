@@ -289,7 +289,10 @@ impl Workspace {
         let path = file(folder)?;
         private(folder)?;
         let db = connect(&path).map_err(|_| Refusal::Unavailable)?;
-        db.execute_batch("PRAGMA secure_delete=ON;")?;
+        // Several sessions may write at once, and each write waits for the disk. Emptying the journal
+        // is quicker on Windows than deleting it, and no other program can hold it open meanwhile.
+        db.busy_timeout(std::time::Duration::from_secs(8))?;
+        db.execute_batch("PRAGMA secure_delete=ON; PRAGMA journal_mode=TRUNCATE;")?;
         let app: i64 = db.pragma_query_value(None, "application_id", |r| r.get(0))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
         let status: String = db.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
