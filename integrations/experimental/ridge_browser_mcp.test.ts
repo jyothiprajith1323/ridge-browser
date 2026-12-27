@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { JobError, type Request, type Result } from "../headless/headless.ts";
-import { serve, type Options } from "./ridge_browser_mcp.ts";
+import { Site } from "../headless/site.ts";
+import { ridgeGate, serve, type Options } from "./ridge_browser_mcp.ts";
 
 const program = join(import.meta.dirname, "ridge_browser_mcp.ts");
 const init = { id: 0, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "secret-client", version: "1" } } };
@@ -168,4 +169,73 @@ test("the audit holds fixed words only", async (t) => {
   writeFileSync(join(folder, "full"), "x".repeat(1024 * 1024), { mode: 0o600 });
   const full = client({ runner: quick, audit: join(folder, "full") });
   assert.equal(await full.server.done, 1, "it stops when it cannot record");
+});
+
+const pageCall = (id: number | string, name = "page.check") => ({ id, method: "tools/call", params: { name, arguments: name === "page.list" ? {} : { page: "a.html" } } });
+/** A pretend Ridge that answers when it is told to. */
+function owner(allowed = () => true) {
+  const seen: string[] = [];
+  const word = async (tool: string) => { seen.push(tool); await tick(); return allowed() ? "ok" : "switched_off"; };
+  return { seen, gate: { open: async () => allowed(), permit: word, result: async (outcome: string) => { seen.push(outcome); return true; } } };
+}
+
+test("the owner's stop reaches the calls that wait", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "ridge-pages-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  let on = true;
+  const s = slow();
+  const o = owner(() => on);
+  const c = await ready({ runner: s.runner, pages: { site: new Site(realpathSync(folder)), gate: o.gate } });
+  c.send(...[1, 2, 3, 4, 5, 6].map((id) => pageCall(id)), pageCall("list", "page.list"), pageCall("bad", "page.open"));
+  await tick(); await tick();
+  assert.equal(code(c.of(6)), "queue_full");
+  assert.equal(c.of("list").result.isError, false);
+  assert.equal(c.of("bad").error.code, -32602);
+  assert.deepEqual(o.seen.sort(), ["check", "list", "unknown"], "the others are not asked about before their turn");
+  c.send({ method: "notifications/cancelled", params: { requestId: 3 } });
+  on = false;
+  s.release[0]();
+  for (let i = 0; i < 20; i++) await tick();
+  assert.ok(c.of(1).result.isError === false);
+  for (const id of [2, 4, 5]) assert.equal(code(c.of(id)), "switched_off");
+  assert.equal(c.of(3), undefined);
+  assert.equal(s.started.length, 1);
+  c.send({ id: 9, method: "tools/list" });
+  await tick();
+  assert.deepEqual(c.of(9).result.tools, []);
+});
+
+test("a slow answer from Ridge holds up neither a ping nor a cancellation nor the end", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "ridge-pages-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const s = slow();
+  const never = (signal: AbortSignal) => new Promise<string>((done) => signal.addEventListener("abort", () => done("unavailable")));
+  const gate = { open: async () => true, permit: (_: string, signal: AbortSignal) => never(signal), result: async () => true };
+  const c = await ready({ runner: s.runner, pages: { site: new Site(realpathSync(folder)), gate } });
+  c.send(pageCall(1), pageCall(2, "page.list"), { id: 3, method: "ping" });
+  await tick();
+  assert.deepEqual(c.of(3).result, {});
+  c.send({ method: "notifications/cancelled", params: { requestId: 1 } });
+  await tick();
+  assert.equal(c.of(1), undefined);
+  c.input.end();
+  assert.equal(await c.server.done, 0);
+  assert.equal(s.started.length, 0);
+});
+
+// Needs the built program: RIDGE_BINARY=/absolute/ridge.
+test("it understands the real program", { skip: !process.env.RIDGE_BINARY }, async (t) => {
+  const base = mkdtempSync(join(tmpdir(), "ridge-gate-"));
+  t.after(() => rmSync(base, { recursive: true }));
+  const [ridge, space] = [process.env.RIDGE_BINARY!, join(base, "w")];
+  assert.equal(spawnSync(ridge, ["assistant", "--workspace", space, "enroll", "claude-code", "personal"]).status, 0);
+  const gate = ridgeGate(ridge, space, "claude-code", "personal");
+  const { signal } = new AbortController();
+  assert.equal(await gate.open(signal), false);
+  assert.equal(await gate.permit("check", signal), "not_allowed");
+  assert.equal(await gate.permit("nonsense", signal), "invalid");
+  assert.equal(await gate.result("ok"), true);
+  assert.equal(await gate.result("nonsense"), false);
+  const gone = ridgeGate(ridge, join(base, "none"), "claude-code", "personal");
+  assert.equal(await gone.permit("check", signal), "unavailable");
 });
