@@ -71,24 +71,24 @@ export function googleTools(network: Network, account: Account, gate: Gate): Too
   return [
     {
       name: "calendar.list", group: "calendar", readOnly: true,
-      description: "List the events of the owner's calendar from one day to another, such as 2027-01-31, at most 62 days, in UTC days. Guests and notes are left out.",
+      description: "List the events of the owner's calendar from one day to another, such as 2027-01-31, at most 62 days, in UTC days. Guests and notes are left out. The id and etag of an event name it in a request to change it.",
       inputSchema: { type: "object", required: ["from", "to"], additionalProperties: false, properties: { from: day, to: day } },
       fits: (args) => only(args, ["from", "to"]) && isDay(args.from) && isDay(args.to),
       run: (args, signal) => events(network, account, args.from, args.to, signal),
     },
     {
       name: "files.search", group: "files", readOnly: true,
-      description: "Search by name or content in the Drive folders the owner has picked. Folders inside them are not searched. Returns up to 20 files.",
+      description: "Search by name or content in the Drive folders the owner has picked, and in the folders inside them where the owner allowed that. Returns up to 20 files. With more, something may have been left out.",
       inputSchema: { type: "object", required: ["query"], additionalProperties: false, properties: { query: { type: "string", maxLength: 200 } } },
       fits: (args) => only(args, ["query"]) && words(args.query, 200),
-      run: async (args, signal) => files(network, account, await gate.choices("folder"), args.query, signal),
+      run: async (args, signal) => files(network, account, await gate.choices("folder"), await gate.choices("tree"), args.query, signal),
     },
     {
       name: "files.read", group: "files", readOnly: true,
-      description: "Read one text file or Google document from a picked folder as plain text.",
+      description: "Read one text file or Google document from a picked folder, or from a folder inside it where the owner allowed that, as plain text.",
       inputSchema: { type: "object", required: ["id"], additionalProperties: false, properties: { id: { type: "string", pattern: "^[A-Za-z0-9_-]{5,128}$" } } },
       fits: (args) => only(args, ["id"]) && isFile(args.id),
-      run: async (args, signal) => file(network, account, await gate.choices("folder"), args.id, signal),
+      run: async (args, signal) => file(network, account, await gate.choices("folder"), await gate.choices("tree"), args.id, signal),
     },
   ];
 }
