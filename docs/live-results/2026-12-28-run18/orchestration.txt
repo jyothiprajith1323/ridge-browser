@@ -1,0 +1,23 @@
+22:31:57 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+22:31:57 webview2 before: 
+22:31:57 webview2 per preflight: webview2-runtime: not found
+22:32:11 installer copied to the local disk
+22:33:32 installing, minute 1: cpu 20%, disk queue 0, read 0 KB/s, write 0 KB/s, free 2754 MB
+22:34:33 installing, minute 2: cpu 0%, disk queue 1, read 1453 KB/s, write 2391 KB/s, free 2858 MB
+22:35:33 installing, minute 3: cpu 4%, disk queue 237, read 34864 KB/s, write 0 KB/s, free 2640 MB
+22:36:42 installing, minute 4: cpu 50%, disk queue 0, read 994 KB/s, write 5061 KB/s, free 2862 MB
+22:36:48 webview2 installer exit 0; after: 159.0.4402.78
+22:36:49 edge baseline: 159.0.4402.78
+22:39:15 secondary logon service: Stopped Manual
+22:39:15 throwaway user groups: Users
+22:39:23 loopback certificate trusted in this Sandbox only: True
+22:39:23 baseline build: False
+22:39:23 starting live-check.ps1 -Isolated as the throwaway user
+22:55:32 live-check exit 1 (0 complete, 1 failed, 2 blocked, 3 incomplete)
+22:58:28 left running after live-check: msedgewebview2.exe
+22:58:31 left running after live-check: msedgewebview2.exe
+22:58:32 left running after live-check: msedgewebview2.exe
+22:58:32 left running after live-check: msedgewebview2.exe
+22:58:44 left running after live-check: Ridge.Shell.exe
+22:58:49 Ridge left open as the standard user for manual checks
+22:58:50 END exit=1 results copied; close the sandbox to discard everything else
