@@ -21,7 +21,7 @@ Both use the same WebView2 engine. Each further tab costs about 21 MiB in Ridge 
 
 ## What the Rust window still lacks
 
-A second version with 1 to 20 tabs, its own title bar, keyboard control, high contrast and UI Automation is on the branch `campaign/rust-window` (2,470 lines, 252 lines of tests). **It has not been compiled or run.** By its author's own list it has no session lock, no removal of leftover data, no check of the engine's data folder and no sleeping tabs. It has none of the new chrome: no address field, commands, workspaces, groups, settings or dialogs. An editable address field needs text, caret and input-method support written by hand.
+A second version with 1 to 20 tabs, its own title bar, keyboard control, high contrast and UI Automation is on the branch `campaign/rust-window` (2,470 lines, 252 lines of tests). It compiles for Windows (0.5 MB) and its 16 tests pass on Linux. **It has not been run on Windows.** By its author's own list it has no session lock, no removal of leftover data, no check of the engine's data folder and no sleeping tabs. It has none of the new chrome: no address field, commands, workspaces, groups, settings or dialogs. An editable address field needs text, caret and input-method support written by hand.
 
 It would also have to pass every live check that the WPF window passes.
 
