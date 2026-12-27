@@ -13,6 +13,20 @@ Programs that reach outside this computer. **They are finished against pretend s
 | `ridge_connect_mcp.ts` | The program an assistant would start |
 | `pretend.ts` | The pretend server for the tests |
 
+| `service.ts` | A signed-in call to one service, and what counts as doubtful |
+| `mail.ts` | Search and read mail, and put a draft into Drafts |
+
+## Mail
+
+Through the Gmail API. `mail.search` and `mail.read` return plain text; attachments are listed and not opened, and pictures are not loaded. `mail.draft` puts a mail into the owner's Drafts. **Nothing sends: the owner presses Send in Gmail.**
+
+- An answer goes only to the address in From, never to Reply-To. A new mail has no recipient; the owner fills it in.
+- If Gmail gives no clear reply to a new draft, the result is `doubtful` and it is not tried again.
+- The permission Google calls `gmail.compose` would allow sending too. The program has no function for it, and a test looks for one.
+- Everything an assistant reads goes to the company behind that assistant.
+
+No sign-in exists yet. Where sign-in passes are kept is the owner's decision ([plan](../../docs/mcp-large-plan.md)).
+
 ## Reading websites
 
 The owner lists each website with `ridge assistant site add PROFILE HOST` and allows it with `ridge assistant allow NAME PROFILE research`. Both ask for confirmation in a terminal.

@@ -11,7 +11,7 @@ export const REAL_ACCOUNTS: boolean = false;
 
 /** Fixed words only. They reach the history; the address and the server's words do not. */
 export type Code = "real_off" | "address" | "not_listed" | "private_address" | "redirects" | "not_text" | "http_error"
-  | "network" | "timeout" | "cancelled" | "too_large" | "bad_answer" | "signed_out" | "not_found";
+  | "network" | "timeout" | "cancelled" | "too_large" | "bad_answer" | "signed_out" | "not_found" | "doubtful" | "invalid";
 export class FetchError extends Error {
   readonly code: Code;
   /** True when the server may have acted on the request although no clear answer came. */
