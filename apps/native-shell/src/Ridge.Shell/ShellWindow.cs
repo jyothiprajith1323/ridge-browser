@@ -88,11 +88,11 @@ internal sealed class ShellWindow : Window
         Pages.Opened(Shell.Tab.Id);
         // Not in this constructor: before the window runs there is no interface-thread context, so the page's start
         // would go on elsewhere. The first page waits for the engine; the others wait to be chosen.
-        Loaded += async (_, _) =>
+        Loaded += (_, _) => _ = Dispatcher.BeginInvoke(async () =>
         {
             Shell.Wake();
             await Pages.Begin();
-        };
+        });
         Closing += async (_, e) =>
         {
             if (closed) return;

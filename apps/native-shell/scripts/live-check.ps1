@@ -164,6 +164,13 @@ public static class Shot {
         $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
             (New-Object System.Windows.Automation.PropertyCondition $property, $value))
     }
+    # A tab is named after its page, and its state follows: "Beta fixture, beta.ridge.invalid, asleep". The page itself has
+    # the same title, so only something that can be selected counts.
+    function Tab($p, [string]$site) {
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+        $can = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::IsSelectionItemPatternAvailableProperty), $true
+        $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $can) | Where-Object { $_.Current.Name -match "^$site\b" } | Select-Object -First 1
+    }
     $name = [System.Windows.Automation.AutomationElement]::NameProperty
     # The owner heard Narrator repeat the tab names and the app name on its own after clicking a tab
     # (2026-12-26). Record where keyboard focus goes for six seconds after a selection: focus that keeps
@@ -181,14 +188,14 @@ public static class Shot {
         Record "focus settles after $after ($($seen.Count) focus changes)" ($seen.Count -le 4)
     }
     Picture $second "app-tab-alpha"
-    $beta = Element $second $name "Beta"
+    $beta = Tab $second "Beta"
     Record "the Beta tab is reachable by accessibility" ($null -ne $beta)
     if ($beta) {
         $beta.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
         Focus-Trace "selecting Beta by accessibility"
         Picture $second "app-tab-beta"
         # A real mouse click, as the owner did. Isolated only: it moves the pointer on the whole desktop.
-        $alpha = Element $second $name "Alpha"
+        $alpha = Tab $second "Alpha"
         if ($Isolated -and $alpha) {
             $r = $alpha.Current.BoundingRectangle
             [Shot]::SetCursorPos([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2)) | Out-Null
@@ -196,7 +203,7 @@ public static class Shot {
             Focus-Trace "clicking Alpha with the mouse"
         }
     }
-    $link = Element $second ([System.Windows.Automation.AutomationElement]::ControlTypeProperty) ([System.Windows.Automation.ControlType]::Hyperlink)
+    $link = Element $second $name "This outside link is refused."
     Record "the refused link is reachable by accessibility" ($null -ne $link)
     if ($link) {
         $link.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()

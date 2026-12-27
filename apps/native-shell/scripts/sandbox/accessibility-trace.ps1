@@ -59,6 +59,11 @@ function Find([string]$name) {
     $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,
         (New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::NameProperty), $name))
 }
+# A tab is named after its page, so it is found by the start of its name among the things that can be selected.
+function Tab([string]$site) {
+    $can = New-Object System.Windows.Automation.PropertyCondition ([System.Windows.Automation.AutomationElement]::IsSelectionItemPatternAvailableProperty), $true
+    $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $can) | Where-Object { $_.Current.Name -match "^$site\b" } | Select-Object -First 1
+}
 # The page is shown once its document can be found.
 do { Start-Sleep -Milliseconds 500 } while (-not (Find "This outside link is refused.") -and (Get-Date) -lt $end)
 Start-Sleep 3
@@ -68,7 +73,7 @@ Start-Sleep 3
 
 function Step([string]$what, [string]$click, [switch]$Announced) {
     if ($click) {
-        $r = (Find $click).Current.BoundingRectangle
+        $r = $(if ($click -in "Alpha", "Beta") { Tab $click } else { Find $click }).Current.BoundingRectangle
         $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
         $under = [System.Windows.Automation.AutomationElement]::FromPoint((New-Object System.Windows.Point $x, $y))
         if (-not [Trace]::Ours($under.Current.ProcessId)) { Add-Content $file "NOT RUN $($what): another window covers it"; $script:missed++; return }
