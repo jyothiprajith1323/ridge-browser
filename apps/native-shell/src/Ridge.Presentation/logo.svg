@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" role="img" aria-labelledby="name">
+  <title id="name">Ridge</title>
+  <!-- The same dots as RidgeMark in Controls/Identity.cs. Colours: text and accent in design/tokens.json. -->
+  <g fill="#F5F5F5">
+    <circle cx="45" cy="20" r="4"/>
+    <circle cx="65" cy="20" r="4"/>
+    <circle cx="15" cy="30" r="4"/>
+    <circle cx="35" cy="30" r="4"/>
+    <circle cx="75" cy="30" r="4"/>
+    <circle cx="5" cy="40" r="4"/>
+    <circle cx="25" cy="40" r="4"/>
+    <circle cx="55" cy="40" r="4"/>
+    <circle cx="45" cy="50" r="4"/>
+    <circle cx="65" cy="50" r="4"/>
+    <circle cx="15" cy="60" r="4"/>
+    <circle cx="35" cy="60" r="4"/>
+    <circle cx="75" cy="60" r="4"/>
+    <circle cx="5" cy="70" r="4"/>
+    <circle cx="25" cy="70" r="4"/>
+  </g>
+  <g fill="#FF3B30">
+    <circle cx="55" cy="10" r="4"/>
+  </g>
+</svg>

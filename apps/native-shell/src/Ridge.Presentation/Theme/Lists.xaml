@@ -1,0 +1,112 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:r="clr-namespace:Ridge.Presentation"
+                    xmlns:c="clr-namespace:Ridge.Presentation.Controls">
+  <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="Controls.xaml"/>
+  </ResourceDictionary.MergedDictionaries>
+
+  <Style x:Key="Plain" TargetType="ListBox">
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBox"><ScrollViewer Focusable="False"><ItemsPresenter/></ScrollViewer></ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- A row whose chosen state is a fill and a bar at its start. -->
+  <Style x:Key="PickRow" TargetType="ListBoxItem">
+    <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRingInside}"/>
+    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+    <Setter Property="MinHeight" Value="{DynamicResource Row}"/>
+    <Setter Property="Padding" Value="12,0"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Grid Background="Transparent">
+            <Border x:Name="Fill" CornerRadius="{DynamicResource Radius}" Background="{DynamicResource Hover}" BorderBrush="{DynamicResource HoverEdge}" BorderThickness="1" Opacity="0"/>
+            <Border x:Name="Bar" Width="2" Margin="0,8" HorizontalAlignment="Left" Background="{DynamicResource Ink}" Visibility="Collapsed"/>
+            <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Fill" Property="Opacity" Value="0.6"/></Trigger>
+            <Trigger Property="IsSelected" Value="True">
+              <Setter TargetName="Fill" Property="Opacity" Value="1"/>
+              <Setter TargetName="Bar" Property="Visibility" Value="Visible"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- A few exclusive choices side by side. Arrow keys move between them. -->
+  <Style x:Key="Segments" TargetType="ListBox" BasedOn="{StaticResource Plain}">
+    <Setter Property="HorizontalAlignment" Value="Left"/>
+    <Setter Property="KeyboardNavigation.TabNavigation" Value="Once"/>
+    <Setter Property="KeyboardNavigation.DirectionalNavigation" Value="Contained"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBox">
+          <Border BorderBrush="{DynamicResource Edge}" BorderThickness="1" CornerRadius="{DynamicResource Radius}" Padding="2"><ItemsPresenter/></Border>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="ItemsPanel">
+      <Setter.Value><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></Setter.Value>
+    </Setter>
+    <Setter Property="ItemContainerStyle">
+      <Setter.Value>
+        <Style TargetType="ListBoxItem">
+          <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+          <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Border x:Name="Face" Background="Transparent" CornerRadius="3" Padding="10,0" MinHeight="26">
+                  <ContentPresenter VerticalAlignment="Center"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Ink}"/></Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="Face" Property="Background" Value="{DynamicResource Ink}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource OnAccent}"/>
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- A letter from the site's name, where other browsers fetch an icon. -->
+  <DataTemplate x:Key="Letter">
+    <Border Width="20" Height="20" CornerRadius="3" BorderBrush="{DynamicResource Divider}" BorderThickness="1" Background="{DynamicResource Raised}">
+      <TextBlock Text="{Binding}" FontFamily="{DynamicResource Mono}" FontSize="{DynamicResource Size.Label}"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    </Border>
+  </DataTemplate>
+
+  <!-- An empty list: a pictogram, what would be here, and how it gets here. -->
+  <Style x:Key="Empty" TargetType="HeaderedContentControl">
+    <Setter Property="Focusable" Value="False"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="HeaderedContentControl">
+          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="380" Margin="24">
+            <c:DotGlyph Glyph="{TemplateBinding Tag}" Width="42" Height="42" Foreground="{DynamicResource Edge}" HorizontalAlignment="Center"/>
+            <TextBlock Text="{TemplateBinding Header}" FontWeight="SemiBold" Margin="0,16,0,4" TextAlignment="Center" TextWrapping="Wrap"/>
+            <TextBlock Text="{TemplateBinding Content}" Style="{StaticResource Small}" TextAlignment="Center"/>
+          </StackPanel>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

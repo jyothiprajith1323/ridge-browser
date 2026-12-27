@@ -1,0 +1,114 @@
+<UserControl x:Class="Ridge.Presentation.Views.HomeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:r="clr-namespace:Ridge.Presentation"
+             xmlns:c="clr-namespace:Ridge.Presentation.Controls"
+             Focusable="False" AutomationProperties.Name="Home">
+  <UserControl.Resources>
+    <Style x:Key="Card" TargetType="ButtonBase" BasedOn="{StaticResource Quiet}">
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Divider}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Height" Value="52"/>
+      <Setter Property="Padding" Value="12,0"/>
+    </Style>
+    <DataTemplate x:Key="LinkRow">
+      <Button Style="{StaticResource Quiet}" Height="40" Padding="8,0" HorizontalContentAlignment="Stretch" Click="OnLink"
+              FocusVisualStyle="{StaticResource FocusRingInside}" AutomationProperties.Name="{Binding Title}" AutomationProperties.HelpText="{Binding Host}" ToolTip="{Binding Host}">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <ContentPresenter Content="{Binding Monogram}" ContentTemplate="{StaticResource Letter}"/>
+          <TextBlock Grid.Column="1" Text="{Binding Title}" Margin="12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          <c:HostText Grid.Column="2" Text="{Binding Host}" MaxWidth="150" FontFamily="{DynamicResource Mono}" FontSize="{DynamicResource Size.Label}"
+                      Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+        </Grid>
+      </Button>
+    </DataTemplate>
+  </UserControl.Resources>
+  <Grid Background="{DynamicResource Bg}">
+    <c:Backdrop x:Name="Drawn" Ink="{DynamicResource BackdropInk}"/>
+    <Image x:Name="Picture" Stretch="UniformToFill" Visibility="Collapsed"/>
+    <Border x:Name="Shade" Background="{DynamicResource Scrim}" Visibility="Collapsed"/>
+    <ScrollViewer x:Name="Scroll">
+      <Grid x:Name="Column" MaxWidth="920" Margin="40,56,40,40">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="Head">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <c:DotText x:Name="Wordmark" Text="RIDGE" Pitch="7" Stop="{DynamicResource Accent}" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                     AutomationProperties.Name="Ridge"/>
+          <StackPanel x:Name="Time" Grid.Column="1" VerticalAlignment="Bottom">
+            <c:DotText x:Name="Clock" Pitch="4" HorizontalAlignment="Right"/>
+            <TextBlock x:Name="Date" Style="{StaticResource Small}" HorizontalAlignment="Right" Margin="0,8,0,0"/>
+          </StackPanel>
+        </Grid>
+
+        <!-- A button that opens the palette, so there is one search and it always behaves the same. -->
+        <Button x:Name="Ask" Grid.Row="1" Style="{StaticResource Quiet}" Height="52" Margin="0,32,0,0" Padding="16,0" Background="{DynamicResource Surface}"
+                BorderBrush="{DynamicResource Edge}" HorizontalContentAlignment="Stretch" r:Act.Id="view.palette">
+          <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <c:Icon Kind="search" Width="18" Height="18" Foreground="{DynamicResource Muted}"/>
+            <TextBlock Grid.Column="1" Text="Search tabs, saved pages, notes and commands" Margin="12,0" Foreground="{DynamicResource Muted}"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="2" x:Name="AskKeys" Style="{StaticResource Label}"/>
+          </Grid>
+        </Button>
+
+        <StackPanel x:Name="Spaces" Grid.Row="2" Margin="0,28,0,0">
+          <DockPanel Margin="0,0,0,10">
+            <Button DockPanel.Dock="Right" Style="{StaticResource SmallIcon}" r:Act.Id="workspace.new"><c:Icon Kind="plus" Width="14" Height="14"/></Button>
+            <TextBlock Text="WORKSPACES" Style="{StaticResource Section}"/>
+          </DockPanel>
+          <ItemsControl ItemsSource="{Binding Session.Workspaces}" Focusable="False" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Contained">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><c:Tiles Least="160" Gap="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Button x:Name="Card" Style="{StaticResource Card}" Click="OnWorkspace" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Name}">
+                  <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <c:DotGlyph Glyph="{Binding Icon}" Width="21" Height="21" c:Tint.Name="{Binding Colour}"/>
+                    <TextBlock Grid.Column="1" Text="{Binding Name}" Margin="12,0,8,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                    <TextBlock Grid.Column="2" Text="{Binding Tabs.Count}" Style="{StaticResource Label}"/>
+                  </Grid>
+                </Button>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding Current}" Value="True">
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource Ink}"/>
+                    <Setter TargetName="Card" Property="BorderThickness" Value="2"/>
+                    <Setter TargetName="Card" Property="AutomationProperties.ItemStatus" Value="Open now"/>
+                  </DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+
+        <Grid x:Name="Lower" Grid.Row="3" Margin="0,28,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="Gap" Width="32"/><ColumnDefinition x:Name="Second" Width="*"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <StackPanel x:Name="Left">
+            <DockPanel Margin="0,0,0,6"><TextBlock x:Name="ShortcutsLabel" Text="SHORTCUTS" Style="{StaticResource Section}"/></DockPanel>
+            <ItemsControl x:Name="Shortcuts" ItemsSource="{Binding Session.Current.Shortcuts}" ItemTemplate="{StaticResource LinkRow}" Focusable="False" Margin="-8,0,0,0"/>
+            <TextBlock Style="{StaticResource Small}" Text="Open a page, then use the save button in the address bar."
+                       Visibility="{Binding Session.Current.Shortcuts.Count, Converter={StaticResource Shown}, ConverterParameter=not}"/>
+            <TextBlock Text="RECENT HERE" Style="{StaticResource Section}" Margin="0,24,0,6"/>
+            <ItemsControl x:Name="Recent" ItemTemplate="{StaticResource LinkRow}" Focusable="False" Margin="-8,0,0,0"/>
+            <TextBlock x:Name="NoRecent" Style="{StaticResource Small}" Text="Tabs open or closed in this workspace appear here."/>
+          </StackPanel>
+          <StackPanel x:Name="Right" Grid.Column="2">
+            <TextBlock x:Name="ReadingLabel" Text="READING LIST" Style="{StaticResource Section}" Margin="0,0,0,6"/>
+            <ItemsControl x:Name="Reading" ItemTemplate="{StaticResource LinkRow}" Focusable="False" Margin="-8,0,0,0"/>
+            <TextBlock x:Name="NoReading" Style="{StaticResource Small}" Text="The save button in the address bar keeps a page to read later."/>
+            <TextBlock x:Name="NoteLabel" Text="NOTE" Style="{StaticResource Section}" Margin="0,24,0,6"/>
+            <TextBox x:Name="Note" Style="{StaticResource Field}" Height="132" Padding="10,8" VerticalContentAlignment="Top" AcceptsReturn="True" TextWrapping="Wrap"
+                     MaxLength="12000" Tag="Kept with this workspace, unencrypted" AutomationProperties.Name="Workspace note" TextChanged="OnNote"/>
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </ScrollViewer>
+    <Button x:Name="LeaveFocus" Style="{StaticResource Secondary}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24" Visibility="Collapsed" r:Act.Id="view.focus">End focus mode</Button>
+  </Grid>
+</UserControl>
