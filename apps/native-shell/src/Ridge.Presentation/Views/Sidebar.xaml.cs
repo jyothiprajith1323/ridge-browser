@@ -195,18 +195,23 @@ public partial class Sidebar : UserControl
         NewButton.Margin = Across ? new(4, 0, 0, 0) : new(8, 4, 8, 0);
         NewButton.Padding = Across ? new(8, 0, 8, 0) : new(10, 0, 8, 0);
         // The new tab button is above a list and after a row, so it stays put when the row scrolls.
-        var last = Panel.Children.IndexOf(NewButton) > Panel.Children.IndexOf(Scroll);
-        if (last != Across)
+        // Places, the keyboard and a screen reader all follow this order. The window's own buttons are last in a row.
+        UIElement[] line = Across ? [Head, WorkspaceButton, FootFrame, MoreBefore, Scroll, MoreAfter, NewButton, FindButton, End]
+            : [End, Head, WorkspaceButton, MoreBefore, MoreAfter, FindButton, FootFrame, NewButton, Scroll];
+        if (!Panel.Children.Cast<UIElement>().Where(c => c != Pins).SequenceEqual(line))
         {
-            Panel.Children.Remove(NewButton);
-            Panel.Children.Insert(Across ? Panel.Children.Count : Panel.Children.IndexOf(Scroll), NewButton);
+            var fixedPins = Panel.Children.Contains(Pins);
+            Panel.Children.Clear();
+            foreach (var part in line)
+            {
+                if (part == NewButton && fixedPins) Panel.Children.Add(Pins);
+                Panel.Children.Add(part);
+            }
         }
-        // The keyboard and a screen reader go through the parts in the order they are seen: the window's buttons last.
-        Panel.Children.Remove(End);
-        Panel.Children.Insert(Across ? Panel.Children.Count : 0, End);
+        // The foot is docked before the list, and is still after it for the keyboard.
         var order = Across ? new UIElement[] { Head, WorkspaceButton, Scroll, NewButton, FindButton, End } : [Head, WorkspaceButton, Pins, NewButton, Scroll, FootFrame, End];
         for (var i = 0; i < order.Length; i++) KeyboardNavigation.SetTabIndex(order[i], i);
-        FindButton.Visibility = If(Across && ActualWidth is 0 or >= 420 && Across);
+        FindButton.Visibility = If(Across && (ActualWidth is 0 or >= 420));
         MarkEnds();
         Panel.LastChildFill = !Across;
         Stack.Orientation = Across ? Orientation.Horizontal : Orientation.Vertical;

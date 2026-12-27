@@ -317,6 +317,13 @@ internal static class Renderer
         // The window can always be moved out of the way or closed, whatever is asked in it.
         foreach (var name in new[] { "Minimise", "Maximise", "CloseWindow" })
             if (All<Button>(root).Count(b => b.Name == name && b.IsVisible && b.IsEnabled) != 1) Problems.Add($"{scene}: {name} does not work");
+        // With tabs above the page: the tabs, then new tab, then search, then the window's buttons.
+        foreach (var row in All<Ridge.Presentation.Views.Sidebar>(root).Where(s => s.Across && s.IsVisible))
+        {
+            var at = new FrameworkElement[] { row.WorkspaceButton, row.MoreBefore, row.Scroll, row.MoreAfter, row.NewButton, row.FindButton, row.End }
+                .Where(p => p.Visibility != Visibility.Collapsed && p.ActualWidth > 0).Select(p => (p.Name, X: p.TranslatePoint(default, root).X)).ToList();
+            for (var i = 1; i < at.Count; i++) if (at[i].X <= at[i - 1].X) Problems.Add($"{scene}: {at[i].Name} is before {at[i - 1].Name}");
+        }
         // A site's name may lose its start, never its end. A name laid out wider than what holds it is cut at its end.
         foreach (var host in All<HostText>(root).Where(h => h.IsVisible && h.Text.Length > 0))
         {
