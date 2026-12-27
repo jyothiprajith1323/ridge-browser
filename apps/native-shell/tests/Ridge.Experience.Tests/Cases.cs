@@ -568,8 +568,10 @@ internal static class Cases
                 "T", "Shift+T", "Left", "Ctrl", "Ctrl+", "Ctrl+C", "Ctrl+D3", "F2", "F5", "F6", "Alt+F4", "Shift+Ctrl+T", "ctrl+T", "Ctrl+t", "Ctrl+Escape", "Ctrl+Return",
                 "Ctrl+Alt+Q", "Ctrl+Alt+D2", "Ctrl+Alt+OemPlus", "Ctrl+Ctrl+T", "Win+T", "Ctrl+Shift+Left", "Alt+Tab", "Ctrl+W",
             }) True(keys.Problem("tab.new", bad) is not null && keys.Set("tab.new", bad) is not null && keys["tab.new"] == "Ctrl+T", bad);
-            foreach (var good in new[] { "F9", "Shift+F9", "Alt+Q", "Ctrl+Alt+PageDown", "Ctrl+Alt+Left", "Ctrl+OemPeriod", "Ctrl+D0" })
+            foreach (var good in new[] { "F9", "Shift+F9", "Alt+Q", "Ctrl+Alt+PageDown", "Ctrl+Alt+Left", "Ctrl+OemPeriod", "Ctrl+Shift+D0" })
                 True(keys.Problem("tab.new", good) is null, good);
+            // Ctrl+1 to Ctrl+9 are fixed, Ctrl+0 is not: it is a command's key, and free when that command gives it up.
+            True(keys.Problem("tab.new", "Ctrl+D0")!.Contains("Show the page at 100%") && keys.Set("page.normal", "") is null && keys.Problem("tab.new", "Ctrl+D0") is null);
             Same("Ctrl+0", Commands.Shown("Ctrl+D0"));
             Same("Ctrl+D", Commands.Shown("Ctrl+D"));
         });
