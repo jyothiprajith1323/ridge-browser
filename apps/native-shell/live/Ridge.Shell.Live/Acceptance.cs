@@ -299,6 +299,25 @@ internal sealed partial class Checks
         return Since(before);
     }
 
+    /// <summary>Like <see cref="Appeared"/>, and says whether a window came at all and how long one lay over the origin.</summary>
+    private async Task<(List<Opened> Last, bool Came, long Over)> Followed(List<Opened> before, int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        var (came, over, last) = (-1L, 0L, 0L);
+        while (clock.ElapsedMilliseconds < (came < 0 ? milliseconds : came + 700))
+        {
+            var (now, at) = (Since(before), clock.ElapsedMilliseconds);
+            if (now.Count > 0)
+            {
+                if (came < 0) came = at;
+                if (Covering(now).Item1) over += at - last;
+            }
+            last = at;
+            await Task.Delay(15);
+        }
+        return (Since(before), came >= 0, over);
+    }
+
     private bool AllGone(IEnumerable<Opened> shown) => Windows() is var now && shown.All(s => now.All(w => w.Handle != s.Handle));
 
     /// <summary>Close windows of ours: Escape first, then a request to close.</summary>
@@ -605,7 +624,7 @@ internal sealed partial class Checks
                     if (await Middle("ridge-row", window.View(0)!) is not { } at) return "the page did not say where the element is";
                     // The tooltip waits for a pointer that moved over the page and then rests.
                     return await PointAt(at.X - 3, at.Y) ?? await PointAt(at.X, at.Y);
-                });
+                }, tooltip: true);
             await Tall("the bubble of a field that is not valid", low,
                 "'<form><input id=\"ridge-field\" style=\"width:50%\"><button id=\"ridge-row\" style=\"width:40%\">Send</button></form>'",
                 () => ClickIn("ridge-row"),
@@ -630,7 +649,8 @@ internal sealed partial class Checks
     /// <param name="open">Opens it. Returns why it could not be tried, or null.</param>
     /// <param name="then">A script to run after the markup is in the page.</param>
     /// <param name="tried">A count in the page that shows it was asked for, for one that may have no window.</param>
-    private async Task Tall(string what, bool low, string html, Func<Task<string?>> open, string? then = null, string? tried = null)
+    /// <param name="tooltip">It comes when the pointer rests, so it can be asked for again.</param>
+    private async Task Tall(string what, bool low, string html, Func<Task<string?>> open, string? then = null, string? tried = null, bool tooltip = false)
     {
         var name = $"{what} does not cover the origin, {(low ? "low on the screen" : "near the top of the page")}";
         // The pointer leaves the page first, or an old tooltip could be taken for the new one.
@@ -651,12 +671,21 @@ internal sealed partial class Checks
         if (made is null || (then is not null && await Tell(then) is null)) { NotTested(name, "the page did not take the test element"); return; }
         var before = Windows();
         if (await open() is { } why) { NotTested(name, why); return; }
-        var shown = await Appeared(before, 2500);
+        var (shown, came, over) = await Followed(before, 2500);
+        // A tooltip can go again at once. Its pointer then moves a little and rests again.
+        for (var more = 0; tooltip && shown.Count == 0 && more < 2; more++)
+        {
+            if (await open() is { } later) { NotTested(name, later); return; }
+            var next = await Followed(before, 2500);
+            (shown, came, over) = (next.Last, came || next.Came, Math.Max(over, next.Over));
+        }
+        var moment = $"over it for about {over} ms while it opened";
         if (shown.Count > 0)
         {
             var (covered, words) = Covering(shown);
-            Record(name, !covered, words);
+            Record(name, !covered, $"{words}, {moment}");
         }
+        else if (came) NotTested(name, $"its window came and went again within 0.7 s, {moment}");
         else if (tried is not null && await Tell(tried) is { } count and not "0")
             Observe($"{what}, {(low ? "low on the screen" : "near the top of the page")}: asked for {count} time(s) and no window of its own appeared, so it was drawn inside the page or not at all");
         else NotTested(name, "no window for it was found");
