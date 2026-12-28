@@ -484,7 +484,7 @@ fn a_wait_that_is_too_long_ends_and_leaves_nothing() {
         assert_eq!(one.join().unwrap(), Some(Refusal::Unavailable));
         assert_eq!(two.join().unwrap(), Some(Refusal::Unavailable));
     });
-    assert!(since.elapsed() < Duration::from_secs(20));
+    assert!(since.elapsed() < Duration::from_secs(40));
     db.execute_batch("COMMIT").unwrap();
     queued(&place, 0);
     assert_eq!(place.owner().drafts().unwrap().len(), 1);

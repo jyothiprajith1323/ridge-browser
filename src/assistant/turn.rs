@@ -7,11 +7,11 @@
 //!
 //! This only sets the order. What protects the data is still SQLite's own lock, so anything that goes
 //! wrong here is passed over, and a program that knows no queue does no harm.
-use super::{LOOK, PATIENCE};
+use super::{time_left, CALL, LOOK};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
@@ -35,9 +35,8 @@ fn held(path: &Path) -> bool {
     file.is_ok_and(|f| matches!(f.try_lock_shared(), Err(TryLockError::WouldBlock)))
 }
 
-/// Waits until everyone who came earlier has had a turn, or nearly the whole patience is used.
+/// Waits until everyone who came earlier has had a turn, or the time of this call is nearly used.
 pub(super) fn wait_for_turn(folder: &Path) -> Option<Turn> {
-    let start = Instant::now();
     let place = folder.join("queue");
     let _ = std::fs::create_dir(&place);
     if !place.symlink_metadata().ok()?.is_dir() {
@@ -54,7 +53,7 @@ pub(super) fn wait_for_turn(folder: &Path) -> Option<Turn> {
         .ok()?;
     let turn = Turn { path, _lock: lock };
     turn._lock.try_lock().ok()?;
-    while start.elapsed() < PATIENCE - Duration::from_secs(1) && earlier(&place, &name) {
+    while time_left() > Duration::from_secs(1) && earlier(&place, &name) {
         std::thread::sleep(LOOK / 2);
     }
     Some(turn)
@@ -74,7 +73,7 @@ fn earlier(place: &Path, name: &str) -> bool {
             continue;
         };
         // Everyone gives up by then. What is still there was left by a crash, or its program sleeps.
-        if now.saturating_sub(came) > PATIENCE.as_nanos() {
+        if now.saturating_sub(came) > CALL.as_nanos() {
             if !held(&entry.path()) {
                 let _ = std::fs::remove_file(entry.path());
             }

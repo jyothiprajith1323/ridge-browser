@@ -1,10 +1,10 @@
 //! `ridge assistant`: what the owner types. Assistants have no tool for any of it.
 use ridge_policy::assistant::{
-    check_client, for_review, printable, Group, Outcome, Picture, Refusal, Workspace,
+    check_client, for_review, one_call, printable, Group, Outcome, Picture, Refusal, Workspace,
 };
 use sha2::{Digest, Sha256};
 use std::io::{self, IsTerminal, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage: ridge assistant [--workspace /absolute/folder] COMMAND
   status                                     switch, permissions, use today, tasks due
@@ -496,15 +496,46 @@ pub fn main(args: &[String]) -> i32 {
         eprintln!("Ridge's data folder is not known.");
         return 1;
     };
-    let result = match args {
+    let work = || run(&place, args);
+    let result = match args.first() {
+        Some(first) if ONE_ANSWER.contains(first) => one_call(work),
+        _ => work(),
+    };
+    let Err(error) = result else { return 0 };
+    if let Some(refusal) = error.downcast_ref::<Refusal>() {
+        println!("{}", refusal.code());
+        eprintln!("{refusal}");
+        return 3;
+    }
+    eprintln!("{error}");
+    1
+}
+/// What other programs start and wait for. None of these asks a person.
+const ONE_ANSWER: [&str; 13] = [
+    "page",
+    "stop",
+    "enroll",
+    "step-back",
+    "offered",
+    "allowed",
+    "choices",
+    "permit",
+    "result",
+    "pages",
+    "claim",
+    "still",
+    "finish",
+];
+fn run(place: &Path, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
+    match args {
         ["enroll", name, profile] => check_client(name, profile)
-            .and_then(|()| Workspace::create(&place))
-            .and_then(|()| Workspace::open(&place))
+            .and_then(|()| Workspace::create(place))
+            .and_then(|()| Workspace::open(place))
             .and_then(|mut space| space.enroll(name, profile))
             .map(|()| println!("Ready."))
             .map_err(Into::into),
         ["step-back", version] => number(version)
-            .and_then(|n| Workspace::step_back(&place, n))
+            .and_then(|n| Workspace::step_back(place, n))
             .map(|narrow| {
                 println!("ok");
                 if narrow {
@@ -516,21 +547,13 @@ pub fn main(args: &[String]) -> i32 {
             })
             .map_err(Into::into),
         // It has to work whatever Ridge set this up.
-        ["stop"] if Workspace::open(&place).err() == Some(Refusal::Older) => {
-            Workspace::stop_older(&place)
+        ["stop"] if Workspace::open(place).err() == Some(Refusal::Older) => {
+            Workspace::stop_older(place)
                 .map(|()| println!("Everything is off."))
                 .map_err(Into::into)
         }
-        _ => Workspace::open(&place)
+        _ => Workspace::open(place)
             .map_err(Into::into)
             .and_then(|mut space| command(&mut space, args)),
-    };
-    let Err(error) = result else { return 0 };
-    if let Some(refusal) = error.downcast_ref::<Refusal>() {
-        println!("{}", refusal.code());
-        eprintln!("{refusal}");
-        return 3;
     }
-    eprintln!("{error}");
-    1
 }

@@ -496,12 +496,16 @@ pub struct Workspace {
     real: bool,
 }
 
-/// The longest wait for other programs: for one lock, or for opening the file as a whole. The clients
-/// wait longer (register.ts and ridge_browser_mcp.ts), so none gives up on a call that is then done.
+/// The longest wait for other programs when the file is opened. The assistants' programs do not wait
+/// long for a server that starts.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// The longest wait for other programs in one whole call. The clients wait 45 seconds (register.ts,
+/// ridge_browser_mcp.ts and connect/), so none gives up on a call that is then done. It has to be
+/// this long: when a disk stalls, one write can take three seconds, and six may be in the queue.
+const CALL: Duration = Duration::from_secs(30);
 thread_local! {
     static STARTED: Cell<Option<Instant>> = const { Cell::new(None) };
-    static OPENING: Cell<Option<Instant>> = const { Cell::new(None) };
+    static WITHIN: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
     static WROTE: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 /// How often a program that waits looks again. SQLite's own wait looks ten times a second.
@@ -512,16 +516,31 @@ fn wait(tries: i32) -> bool {
         STARTED.set(Some(Instant::now()));
     }
     std::thread::sleep(LOOK);
-    let since = OPENING.get().or(STARTED.get());
-    since.is_some_and(|since| since.elapsed() < PATIENCE)
+    !time_left().is_zero()
+}
+fn time_left() -> Duration {
+    let one = STARTED.get().map(|since| (since, PATIENCE));
+    let (since, limit) = WITHIN.get().or(one).unwrap_or((Instant::now(), PATIENCE));
+    limit.saturating_sub(since.elapsed())
 }
 
-/// Work that opens the file: one limit for all of its waits together.
-fn patiently<T>(work: impl FnOnce() -> Outcome<T>) -> Outcome<T> {
-    OPENING.set(Some(Instant::now()));
+/// One limit for all waits of this work together. Inside other such work, that one's limit counts.
+fn within<T>(limit: Duration, work: impl FnOnce() -> T) -> T {
+    if WITHIN.get().is_some() {
+        return work();
+    }
+    WITHIN.set(Some((Instant::now(), limit)));
     let result = work();
-    OPENING.set(None);
+    WITHIN.set(None);
     result
+}
+fn patiently<T>(work: impl FnOnce() -> Outcome<T>) -> Outcome<T> {
+    within(PATIENCE, work)
+}
+/// For a program that is started for one answer. It opens the file, waits and writes within the time
+/// of one call. Not for work that asks a person something.
+pub fn one_call<T>(work: impl FnOnce() -> T) -> T {
+    within(CALL, work)
 }
 
 fn private(folder: &Path) -> Outcome<()> {
@@ -770,8 +789,7 @@ impl Workspace {
     fn begin(&mut self) -> Outcome<Transaction<'_>> {
         let start = Instant::now();
         let (folder, db) = (&self.folder, &mut self.db);
-        // One limit for both waits together.
-        let tx = patiently(move || {
+        let tx = within(CALL, move || -> Outcome<_> {
             let _turn = turn::wait_for_turn(folder);
             Ok(db.transaction_with_behavior(TransactionBehavior::Immediate)?)
         })?;
@@ -1627,6 +1645,15 @@ impl Session {
     /// and is undone when it refuses. Either way the call is counted and recorded. `cost` is what a
     /// call that succeeds uses up besides one of the day's calls.
     fn act<T>(
+        &mut self,
+        action: &str,
+        group: Option<Group>,
+        cost: Option<&'static str>,
+        work: impl FnOnce(&Connection, i64) -> Outcome<(T, Option<i64>)>,
+    ) -> Outcome<T> {
+        within(CALL, || self.act_now(action, group, cost, work))
+    }
+    fn act_now<T>(
         &mut self,
         action: &str,
         group: Option<Group>,
