@@ -12,6 +12,8 @@ using Ridge.Profiles.Live;
 using Ridge.Profiles.Tool;
 using Ridge.Shell.Policy;
 using Ridge.Windows;
+// Ridge.Shell.Policy has a type of the same name, for the rules about unloading.
+using ProfileKind = Ridge.Profiles.ProfileKind;
 
 internal static class LiveProfiles
 {
