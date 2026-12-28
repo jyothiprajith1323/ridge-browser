@@ -56,7 +56,12 @@ public static class Theme
         app.Resources.MergedDictionaries.Add(contrast);
     }
 
-    public static void Density(Application app, bool compact) => app.Resources["Row"] = compact ? 28d : 36d;
+    /// <summary>Written only when it changes: each write makes WPF look up every style again.</summary>
+    public static void Density(Application app, bool compact)
+    {
+        var wanted = compact ? 28d : 36d;
+        if (app.Resources["Row"] is not double now || now != wanted) app.Resources["Row"] = wanted;
+    }
 }
 
 /// <summary>Short fades. With motion off the change is immediate, and nothing ever runs while idle.</summary>

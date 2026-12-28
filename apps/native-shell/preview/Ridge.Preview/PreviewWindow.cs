@@ -88,7 +88,7 @@ internal sealed class PreviewWindow : Window
         Content = frame = new PreviewFrame(shell);
         // A maximised window without a system frame reaches past the screen by the frame's width.
         StateChanged += (_, _) => frame.Margin = new(WindowState == WindowState.Maximized ? 8 : 0);
-        frame.Chrome.SettingsScreen.ChoosePicture = Choose;
+        frame.Chrome.ChoosePicture = Choose;
 
         var later = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         later.Tick += (_, _) => { later.Stop(); save(); };

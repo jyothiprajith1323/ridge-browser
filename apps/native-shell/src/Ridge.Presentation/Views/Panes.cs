@@ -22,6 +22,7 @@ internal sealed class Panes : Panel
     private readonly PaneState first, second;
     private readonly PaneDivider divider;
     private ShellModel? shell;
+    private (bool Two, bool Split, double Share) placed;
 
     public PaneLayout Layout { get; private set; } = PaneLayout.One(0, 0);
 
@@ -61,6 +62,10 @@ internal sealed class Panes : Panel
         secondHead.Watch(shell, other);
         divider.Visibility = shell.Split ? Visibility.Visible : Visibility.Collapsed;
         divider.Share = shell.Share;
+        // Every report of the engine comes here, and most of them move nothing.
+        var now = (other is not null, shell.Split, shell.Share);
+        if (now == placed) return;
+        placed = now;
         InvalidateMeasure();
         InvalidateArrange();
     }
@@ -275,7 +280,8 @@ internal sealed class PaneState : Border
     private void Draw()
     {
         Visibility = tab is not null && shell!.ShowsStateOf(tab) ? Visibility.Visible : Visibility.Collapsed;
-        if (tab is null || tab.IsHome) return;
+        // Hidden: it is drawn again when it is shown.
+        if (Visibility != Visibility.Visible || tab is null || tab.IsHome) return;
         var (picture, head, words, again) = tab switch
         {
             { Suspended: true } => ("asleep", "This tab is asleep", "It is using little memory. Waking it shows the page again, and some pages may have to load again.", "Wake tab"),

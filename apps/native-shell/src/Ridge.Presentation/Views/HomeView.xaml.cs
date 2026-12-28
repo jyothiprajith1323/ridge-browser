@@ -44,8 +44,9 @@ public partial class HomeView : UserControl
         void Keys() => AskKeys.Text = model.Settings.Keys.Shown("view.palette");
         model.Settings.Keys.Changed += Keys;
         Keys();
-        model.Session.Changed += Fill;
-        model.Session.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Session.Current)) Fill(); };
+        // While it is hidden nothing is filled in: that is done when it is shown.
+        model.Session.Changed += () => { if (IsVisible) Fill(); };
+        model.Session.PropertyChanged += (_, e) => { if (IsVisible && e.PropertyName == nameof(Session.Current)) Fill(); };
         model.PropertyChanged += OnShell;
         model.Settings.Changed += _ => Shape();
         Fill();
