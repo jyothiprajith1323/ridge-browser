@@ -43,10 +43,39 @@ public sealed partial class ShellModel
         return null;
     }
 
-    /// <summary>Run one change and say how it went. What did not work is said as a refusal, never as done.</summary>
-    public async Task Do(Task<string?> change, string done)
+    private readonly HashSet<string> waiting = [];
+    /// <summary>After this long the window says that it is waiting. Most changes are done before.</summary>
+    public TimeSpan Patience { get; set; } = TimeSpan.FromMilliseconds(700);
+    /// <summary>This change was asked for and has no answer yet.</summary>
+    public bool Waiting(string change) => waiting.Contains(change);
+    /// <summary>A change is taking long, or has its answer.</summary>
+    public event Action? WaitingChanged;
+
+    /// <summary>
+    /// Ask for one change and say how it went. Time alone is never a failure: a busy disk can take most of a minute.
+    /// The same change is not asked for twice, and others can be asked for meanwhile.
+    /// </summary>
+    public async Task Do(string change, Func<Task<string?>> run, string done)
     {
-        var why = await change;
+        if (!waiting.Add(change)) { Say("Ridge is still working on that."); return; }
+        string? why;
+        try
+        {
+            var asked = run();
+            if (!asked.IsCompleted && await Task.WhenAny(asked, Task.Delay(Patience)) != asked)
+            {
+                Say("Still working. On a busy disk this can take up to a minute.");
+                WaitingChanged?.Invoke();
+            }
+            why = await asked;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Without an answer it may have been done or not, so neither is said.
+            why = "The answer was lost, so it is not known whether this was done. Check the list in settings before you try again.";
+        }
+        waiting.Remove(change);
         Say(why ?? done, alert: why is not null);
+        WaitingChanged?.Invoke();
     }
 }

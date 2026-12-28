@@ -74,18 +74,22 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
         return button;
     }
 
-    /// <summary>One change. The button waits for the answer, so a second press cannot ask twice.</summary>
+    /// <summary>
+    /// One change. While it waits the button says so, keeps its name and stays enabled: a disabled one would lose the
+    /// keyboard. A second press asks for nothing. The answer can come much later, so it never moves the focus here.
+    /// </summary>
     private Button Change(string word, string name, Func<Task<string?>> run, string done, string style = "Secondary")
     {
         var button = Tool(word, name, style);
-        button.Click += async (_, _) =>
-        {
-            button.IsEnabled = false;
-            await shell.Do(run(), done);
-            button.IsEnabled = true;
-            redraw([name]);
-        };
+        if (shell.Waiting(name)) Wait(button, "Waiting…");
+        button.Click += async (_, _) => await shell.Do(name, run, done);
         return button;
+    }
+
+    private static void Wait(Button button, string word)
+    {
+        button.Content = word;
+        AutomationProperties.SetItemStatus(button, "Waiting for an answer");
     }
 
     /// <summary>What the window may not do itself: it hands over the command, and says so.</summary>
@@ -178,10 +182,11 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
         foreach (var row in Folded("activity", $"Last {Math.Min(HistoryShown, all.History.Count)} actions", () => all.History.Take(HistoryShown).Select(Happened))) yield return row;
     }
 
-    private static Border Stop(IAssistants all)
+    private Border Stop(IAssistants all)
     {
         var stop = Tool(all.Off ? "Stopped" : "Stop now", "Stop assistants that use Ridge", "Danger");
         Act.SetId(stop, "assistant.stop");
+        if (shell.Waiting("assistant.stop")) Wait(stop, "Stopping…");
         return Line(Words("Emergency stop", "Stops assistants that use Ridge on Windows. They stay off until you switch them on in a terminal."), stop);
     }
 
@@ -240,8 +245,11 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
     {
         var field = new TextBox { Width = 84, Height = 30, MinHeight = 30, MaxLength = 7, Margin = new(8, 2, 0, 2) };
         field.SetResourceReference(FrameworkElement.StyleProperty, "Field");
-        AutomationProperties.SetName(field, $"New daily limit for {limit.Id}, below {limit.Most}");
-        var lower = Tool("Lower", $"Lower the {limit.Id} limit of {full}");
+        AutomationProperties.SetName(field, $"New daily {limit.Id} limit of {full}");
+        AutomationProperties.SetHelpText(field, $"A whole number below {limit.Most}");
+        var id = $"Lower the {limit.Id} limit of {full}";
+        var lower = Tool("Lower", id);
+        if (shell.Waiting(id)) Wait(lower, "Waiting…");
         async Task Run()
         {
             if (!int.TryParse(field.Text, System.Globalization.NumberStyles.None, null, out var most) || most >= limit.Most)
@@ -250,9 +258,9 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
                 field.Focus();
                 return;
             }
-            lower.IsEnabled = false;
-            await shell.Do(shell.Assistants.Lower(name, profile, limit.Id, most), $"The {limit.Id} limit of {full} is {most} a day now.");
-            redraw([$"Lower the {limit.Id} limit of {full}"]);
+            // A page with a number being typed is not drawn again, so the number goes once it is asked for.
+            if (!shell.Waiting(id)) field.Clear();
+            await shell.Do(id, () => shell.Assistants.Lower(name, profile, limit.Id, most), $"The {limit.Id} limit of {full} is {most} a day now.");
         }
         lower.Click += async (_, _) => await Run();
         field.PreviewKeyDown += async (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; await Run(); } };

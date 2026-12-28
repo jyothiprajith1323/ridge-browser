@@ -148,6 +148,14 @@ internal static class Renderer
         };
         yield return new("assistants-permissions", 1366, 1600, 1, s => s.ShowSettings("ai"), Unfold("claude-code in personal/permissions", "claude-code in personal/limits"));
         yield return new("assistants-tools", 1366, 2000, 1, s => s.ShowSettings("ai"), Unfold("claude-code in personal/tools", "activity"));
+        yield return new("assistants-waiting", 1366, 768, 1, s =>
+        {
+            s.Patience = TimeSpan.Zero;
+            var never = new TaskCompletionSource<string?>().Task;
+            _ = s.Do("Make claude-code in personal read-only", () => never, "");
+            _ = s.Do("assistant.stop", () => never, "");
+            s.ShowSettings("ai");
+        });
         yield return new("assistants-small", 640, 480, 1, s => s.ShowSettings("ai"));
         yield return new("profile-name", 1366, 768, 1, s => { s.ShowSettings("profiles"); s.NameProfile(s.Profiles.All[0]); });
         yield return new("quick-look", 1366, 768, 1, Look("https://papers.example/quiet"));

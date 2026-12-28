@@ -150,7 +150,7 @@ public sealed partial class ShellModel : Observable
             ["view.settings"] = () => ShowSettings(Section),
             ["view.profiles"] = () => ShowSettings("profiles"),
             ["view.assistants"] = () => ShowSettings("ai"),
-            ["assistant.stop"] = () => _ = Do(Assistants.Stop(), "Assistants that use Ridge on Windows are stopped. They stay off until you switch them on in a terminal."),
+            ["assistant.stop"] = () => _ = Do("assistant.stop", Assistants.Stop, "Assistants that use Ridge on Windows are stopped. They stay off until you switch them on in a terminal."),
             ["view.shortcuts"] = () => ShowSettings("shortcuts"),
             ["view.bookmarks"] = () => Show(Surface.Bookmarks),
             ["view.reading"] = () => Show(Surface.Reading),

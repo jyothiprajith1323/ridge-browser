@@ -55,7 +55,7 @@ internal static class Cases
         "nothing is offered that is not connected",
         "profile names are checked",
         "a profile form waits for its answer",
-        "what failed is not said as done",
+        "what failed is not said as done", "a slow change waits and is not said as failed", "a lost answer is neither done nor refused",
         "a tab says its group and its pair",
         "closing the others is announced",
         "a group name that cannot be used is explained",
@@ -914,13 +914,42 @@ internal static class Cases
             Same(Overlay.ProfileName, shell.Overlay);
         });
 
-        yield return ("what failed is not said as done", () =>
+        yield return ("what failed is not said as done", "a slow change waits and is not said as failed", "a lost answer is neither done nor refused", () =>
         {
             var (shell, _) = Shell();
-            shell.Do(Task.FromResult<string?>("No."), "Done.").Wait();
+            shell.Do("a", () => Task.FromResult<string?>("No."), "Done.").Wait();
             True(shell.Status == "No." && shell.Alert);
-            shell.Do(Task.FromResult<string?>(null), "Done.").Wait();
+            shell.Do("a", () => Task.FromResult<string?>(null), "Done.").Wait();
             True(shell.Status == "Done." && !shell.Alert);
+        });
+
+        yield return ("a slow change waits and is not said as failed", () =>
+        {
+            var (shell, _) = Shell();
+            shell.Patience = TimeSpan.Zero;
+            var (asked, drawn) = (0, 0);
+            shell.WaitingChanged += () => drawn++;
+            var answer = new TaskCompletionSource<string?>();
+            Task<string?> Run() { asked++; return answer.Task; }
+            var first = shell.Do("a", Run, "Done.");
+            True(shell.Waiting("a") && !shell.Waiting("b") && !shell.Alert && drawn == 1 && shell.Status.StartsWith("Still working"), shell.Status);
+            shell.Do("a", Run, "Done.").Wait();
+            True(asked == 1 && shell.Waiting("a") && !shell.Alert, "a second press asks for nothing");
+            shell.Do("b", () => Task.FromResult<string?>(null), "Other.").Wait();
+            True(shell.Status == "Other." && shell.Waiting("a"), "another change does not wait for it");
+            answer.SetResult(null);
+            first.Wait();
+            True(!shell.Waiting("a") && shell.Status == "Done." && !shell.Alert && drawn == 3);
+        });
+
+        yield return ("a lost answer is neither done nor refused", () =>
+        {
+            var (shell, _) = Shell();
+            foreach (var run in new Func<Task<string?>>[] { () => throw new IOException("x"), () => Task.FromException<string?>(new IOException("x")), () => Task.FromCanceled<string?>(new(true)) })
+            {
+                shell.Do("a", run, "Done.").Wait();
+                True(shell.Alert && shell.Status.Contains("not known") && !shell.Waiting("a"), shell.Status);
+            }
         });
     }
 

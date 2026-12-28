@@ -40,6 +40,7 @@ public partial class SettingsView : UserControl
             // Something else changed it: the page is drawn again where it was, and the focus stays on the same button.
             shell.Profiles.Changed += () => Later("profiles");
             shell.Assistants.Changed += () => Later("ai");
+            shell.WaitingChanged += () => { Later("profiles"); Later("ai"); };
             Fill();
         };
         IsVisibleChanged += (_, _) => Watch();
@@ -413,9 +414,9 @@ public partial class SettingsView : UserControl
         FocusFirst();
     }
 
-    private static Button? Find(DependencyObject from, string name)
+    private static Control? Find(DependencyObject from, string name)
     {
-        if (from is Button { IsEnabled: true } button && AutomationProperties.GetName(button) == name) return button;
+        if (from is Button { IsEnabled: true } or TextBox && AutomationProperties.GetName(from) == name) return (Control)from;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
             if (Find(VisualTreeHelper.GetChild(from, i), name) is { } inside) return inside;
         return null;

@@ -2,6 +2,8 @@ namespace Ridge.Experience;
 
 // What the chrome shows about profiles and assistants. The work is done behind these two interfaces; this side
 // knows no file, no process and no credential. A call returns null when it was done, otherwise one sentence.
+// A call can take most of a minute and still succeed. It is not ended early, and it does not hold up the interface
+// thread. When its answer is lost it throws: then the window says that the outcome is not known.
 
 /// <param name="Id">Opaque. Never a path.</param>
 /// <param name="Temporary">Its browser data goes when Ridge closes.</param>
