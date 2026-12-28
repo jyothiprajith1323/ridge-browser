@@ -914,7 +914,7 @@ internal static class Cases
             Same(Overlay.ProfileName, shell.Overlay);
         });
 
-        yield return ("what failed is not said as done", "a slow change waits and is not said as failed", "a lost answer is neither done nor refused", () =>
+        yield return ("what failed is not said as done", () =>
         {
             var (shell, _) = Shell();
             shell.Do("a", () => Task.FromResult<string?>("No."), "Done.").Wait();
