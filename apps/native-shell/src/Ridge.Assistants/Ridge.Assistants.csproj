@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Between the assistants page and the person's own `ridge assistant` program. No WPF: tested on Linux too. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ridge.Experience/Ridge.Experience.csproj" />
+  </ItemGroup>
+</Project>

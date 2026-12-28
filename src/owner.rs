@@ -497,9 +497,10 @@ pub fn main(args: &[String]) -> i32 {
         return 1;
     };
     let work = || run(&place, args);
-    let result = match args.first() {
-        Some(first) if ONE_ANSWER.contains(first) => one_call(work),
-        _ => work(),
+    let result = if one_answer(args) {
+        one_call(work)
+    } else {
+        work()
     };
     let Err(error) = result else { return 0 };
     if let Some(refusal) = error.downcast_ref::<Refusal>() {
@@ -526,6 +527,17 @@ const ONE_ANSWER: [&str; 13] = [
     "still",
     "finish",
 ];
+/// Taking something away asks nobody, so the window can wait for it like a program. Giving it back asks
+/// a person, who may take longer than the limit.
+fn one_answer(args: &[&str]) -> bool {
+    match args {
+        ["off" | "disconnect" | "deny", ..]
+        | ["read-only", _, _, "on"]
+        | ["tool", _, _, _, "off"] => true,
+        [first, ..] => ONE_ANSWER.contains(first),
+        [] => false,
+    }
+}
 fn run(place: &Path, args: &[&str]) -> Result<(), Box<dyn std::error::Error>> {
     match args {
         ["enroll", name, profile] => check_client(name, profile)

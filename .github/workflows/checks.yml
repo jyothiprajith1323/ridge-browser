@@ -150,7 +150,7 @@ jobs:
           global-json-file: apps/native-shell/global.json
       - name: Locked restore and build
         run: |
-          $projects = "tests/Ridge.Shell.Tests", "tests/Ridge.Profiles.Tests", "src/Ridge.Profiles.Tool", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live", "bench/Ridge.Shell.Bench", "tests/Ridge.Experience.Tests", "preview/Ridge.Preview", "live-profiles/Ridge.Profiles.Live"
+          $projects = "tests/Ridge.Shell.Tests", "tests/Ridge.Profiles.Tests", "src/Ridge.Profiles.Tool", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live", "bench/Ridge.Shell.Bench", "tests/Ridge.Experience.Tests", "preview/Ridge.Preview", "live-profiles/Ridge.Profiles.Live", "tests/Ridge.Assistants.Tests", "tests/Ridge.ProfilePage.Tests"
           foreach ($project in $projects) {
             dotnet restore $project --locked-mode
             if ($LASTEXITCODE -ne 0) { throw "restore $project" }
@@ -163,6 +163,16 @@ jobs:
         run: dotnet tests/Ridge.Profiles.Tests/bin/Release/net10.0/Ridge.Profiles.Tests.dll
       - name: Browser chrome model, every expected case
         run: dotnet tests/Ridge.Experience.Tests/bin/Release/net10.0/Ridge.Experience.Tests.dll
+      - name: Profile page against the profile service, every expected case
+        run: dotnet tests/Ridge.ProfilePage.Tests/bin/Release/net10.0/Ridge.ProfilePage.Tests.dll
+      # With the real program, so that a change on either side of the assistants page shows here.
+      - name: Assistants page against Ridge's own program, every expected case
+        run: |
+          rustup default stable
+          cargo build --locked --bin ridge --manifest-path ../../Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw "build ridge" }
+          $env:RIDGE_BINARY = Join-Path (Resolve-Path ../../target/debug) ($IsWindows ? "ridge.exe" : "ridge")
+          dotnet tests/Ridge.Assistants.Tests/bin/Release/net10.0/Ridge.Assistants.Tests.dll
       # The real controls, drawn without showing a window. Pages, sound and sleep in the pictures are made up.
       - name: Draw every scene of the browser chrome and check it
         if: runner.os == 'Windows'

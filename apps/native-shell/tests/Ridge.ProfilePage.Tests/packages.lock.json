@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "ridge.experience": {
+        "type": "Project"
+      },
+      "ridge.profilepage": {
+        "type": "Project",
+        "dependencies": {
+          "Ridge.Experience": "[0.11.0, )",
+          "Ridge.Profiles": "[0.11.0, )"
+        }
+      },
+      "ridge.profiles": {
+        "type": "Project"
+      }
+    }
+  }
+}

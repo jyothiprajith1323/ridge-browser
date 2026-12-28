@@ -265,6 +265,8 @@ test("the owner sees both programs and can end them", { skip: !real }, async (t)
   const who = ["--ridge", real!, "--workspace", space, "--as", "claude-code", "--profile", "personal"];
   const children = [spawn(process.execPath, [program, "--enable-experimental", "--pages", join(base, "site"), ...who]),
     spawn(process.execPath, [join(import.meta.dirname, "../connect/ridge_connect_mcp.ts"), ...who])];
+  // Also when a check below fails: what is left running would keep the whole test run waiting.
+  t.after(() => { for (const child of children) child.kill("SIGKILL"); });
   const ended = children.map((c) => new Promise<number | null>((done) => c.on("exit", done)));
   const kinds = () => JSON.parse(owner("page")).assistants[0].sessions.map((s: any) => s.kind).sort();
   for (let i = 0; i < 200 && kinds().length < 2; i++) await new Promise((r) => setTimeout(r, 50));

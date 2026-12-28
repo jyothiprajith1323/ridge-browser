@@ -459,7 +459,7 @@ for (const name of ["claude", "codex"] as const) {
     const { base, call, server, config } = setup(t, process.env.RIDGE_BINARY);
     const file = name === "claude" ? config : join(base, "codex", "config.toml");
     // The same program with a byte added at the end counts as another build and still runs.
-    const build = (n: number) => { const path = join(base, `build${n}`); writeFileSync(path, Buffer.concat([readFileSync(server), Buffer.alloc(n)])); chmodSync(path, 0o700); return path; };
+    const build = (n: number) => { const path = join(base, `build${n}${process.platform === "win32" ? ".exe" : ""}`); writeFileSync(path, Buffer.concat([readFileSync(server), Buffer.alloc(n)])); chmodSync(path, 0o700); return path; };
     call(["install", name, "--binary", server]);
     const update = call(["install", name, "--binary", build(1)]);
     assert.match(update.stdout, /^Registered\./, update.stderr);
