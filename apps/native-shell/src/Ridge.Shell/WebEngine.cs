@@ -99,9 +99,7 @@ internal sealed class WebEngine : IEngine
     // IEngine
 
     public bool Simulated => false;
-    /// <summary>Split view is offered only to the live checks until it has passed them.</summary>
-    public Ability Abilities => Ability.Navigate | Ability.History | Ability.Reload | Ability.Mute | Ability.Suspend | Ability.Zoom
-        | (setup.SplitForTests ? Ability.Split : Ability.None);
+    public Ability Abilities => Ability.Navigate | Ability.History | Ability.Reload | Ability.Mute | Ability.Suspend | Ability.Zoom | Ability.Split;
     /// <summary>The only one there is: a folder made for this run and removed on close.</summary>
     public Experience.ProfileContext Profile { get; } = new("temporary", "Temporary", true);
     public event Action<Guid, EngineReport>? Reported;

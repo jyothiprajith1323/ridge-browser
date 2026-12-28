@@ -14,23 +14,25 @@ Draft, 28 December 2026, 04:45. To be finished after the repeat of the second li
 
 - The new chrome drives the real engine. [Run 17](live-results/2026-12-28-run17/README.md) (`4206869`): 67 event checks passed, 0 failed, 0 not run. The 48 checks of the old window are among them.
 - That run as a whole ended with exit 1. One failure was a fault in the script, now fixed. The other was one close of five that took more than 20 seconds.
+- [Run 19](live-results/2026-12-28-run19/README.md) (`fcd57a0`): 102 event checks passed, 3 failed, 11 could not run. One failure is a real fault (Ctrl+T held in a page opens several tabs). The other two are probably the checks themselves. All five closes took at most 1.3 s.
 - The assistant workspace (#15) was reviewed twice by a separate AI reviewer that had not written it, not by a person. Its three blocking findings were fixed. The merged code passed all nine GitHub checks (`f38b55c`). One fault found later is still in it: under load one program can be told "unavailable" ([technical debt](TECHNICAL_DEBT.md), item 34).
 
 ## Missing for 0.11
 
 | Item | State |
 |---|---|
-| A full live run with exit 0 on the integrated window | Not yet. [Run 18](live-results/2026-12-28-run18/README.md) was not usable |
+| A full live run with exit 0 on the integrated window | Not yet: run 19 ended with exit 1. [Run 18](live-results/2026-12-28-run18/README.md) was not usable |
 | The slow close | Cause unknown. Closing is recorded and limited to 15 s |
-| File chooser, printing, clipboard, tall popups, keys in a page, split view | Checks written, not run |
-| Printing and file choosers | No rule in Ridge covers them. What happens has to be seen first |
+| Keys in a page, split view | Passed in run 19, except held Ctrl+T |
+| File chooser, clipboard, tall popups of a page | Could not run in run 19. Checks corrected, to be repeated |
+| Printing and file choosers | No rule in Ridge covers them. A page can ask to print; no print window appeared in run 19 |
 | Display scaling | Not testable in Windows Sandbox. Needs another disposable desktop |
 | A person listening to Narrator | Not done. Automated inspection does not replace it |
 | SmartScreen really blocking something | Not tested. Needs a network |
-| Idle processor use | Earlier figures were not valid; measure again |
+| Idle processor use | Measured again in run 19: Ridge 0 %, Edge 0.47 % of one core, medians of five |
 
 ## Performance
 
 - Edge draws its first page sooner than Ridge at 1, 2, 5, 10 and 20 tabs ([run 16](live-results/2026-12-27-run16/README.md), old window).
-- With one page and both settled, Ridge used 121 MiB of private memory and Edge 128 MiB (run 17). No claim is made that Ridge beats Edge.
+- With one page and both settled, medians of five: private memory 121 MiB for Ridge and 129 for Edge, working set 362 and 331 MiB, page drawn after 4.0 and 2.7 s (run 19). No claim is made that Ridge beats Edge.
 - [Rust or WPF](rust-or-wpf.md): keep WPF.

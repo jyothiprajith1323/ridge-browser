@@ -1,0 +1,125 @@
+NOTE the shell was ready, first tab only, after 14.7 s
+PASS an unselected tab has no view and no renderer (1 view(s) and 1 renderer(s) for 6 tabs)
+PASS leaving a tab while it starts keeps the chosen tab shown
+PASS both fixtures load and are shown
+PASS settings are as specified
+PASS origin comes from the source
+PASS rapid switching keeps the origin line with the shown tab
+PASS the tab on screen is not put to sleep
+PASS a hidden tab goes to sleep
+PASS choosing a sleeping tab wakes it with its page as it was (answered after 29 ms)
+PASS a tab chosen while it falls asleep stays awake
+PASS the window starts inside the screen (status line 549 to 562, free area 0 to 567)
+PASS maximised, the status line stays on the screen (status line 549 to 562, free area 0 to 567)
+PASS maximised, the window fills exactly the free area (0,0 to 1518,709)
+PASS restoring returns to the earlier size
+PASS at minimum size the page stays below the origin line
+PASS top-level navigation (Navigation+Resource)
+PASS a refused link is named as a link and announced once (1 announcement(s))
+PASS other tab's page (Navigation+Resource)
+PASS frame navigation (FrameNavigation)
+PASS popup (Resource+Popup)
+PASS a refusal is shown and announced (4 announcement(s))
+PASS a flood of refusals is not spoken in a loop (1 announcement(s))
+PASS permission prompt (Permission)
+PASS external protocol (Navigation)
+PASS download (Download)
+PASS unrelated resource (Resource)
+PASS screen capture (ScreenCapture)
+PASS a fetch opens no connection (0 connection(s))
+PASS a websocket opens no connection (0 connection(s))
+PASS save as
+PASS a host object cannot be reached
+PASS script dialog (ScriptDialog)
+PASS window close (WindowClose)
+PASS fullscreen is reported to the host (asked by a real click)
+PASS window unchanged by fullscreen
+PASS no message reaches the host
+PASS a title cannot change the origin line
+PASS certificate failure is cancelled and hidden
+PASS basic authentication is cancelled
+PASS client certificate request is cancelled (ClientCertificate; 0 certificate(s) sent)
+PASS external protocol handler cancels the launch (ExternalScheme)
+NOT TESTED SmartScreen blocking, display scaling, and a person listening to a screen reader
+PASS renderers run below the host's integrity (0x0000,0x0000,0x0000,0x0000,0x0000)
+PASS a changed address hides the page
+PASS the window is painted to its bottom edge
+PASS a failed renderer hides its tab
+PASS a stopped page stays stopped until asked, then gets a new view (waited True, back True)
+PASS the new view has every rule again
+PASS a blocked page can be opened again
+OBSERVED focus in the page after a click: FocusedElement null, IsFocused True, within False, page true
+OBSERVED focus in the page after a click: FocusedElement null, IsFocused True, within False, page true
+PASS typing in a page is complete while that page's title changes (155 of 155 characters, 40 title changes, focus still in the page True)
+PASS typing in a page is complete while a background tab's title changes (161 of 161 characters, 40 title changes, focus still in the page True)
+PASS Enter held down in the address field for 2 s leaves the tab open (0 more tab(s), the same site shown True)
+PASS Escape in the page goes to the page, and the chrome does nothing (the page counted 1 key(s), message kept True, focus mode kept True)
+PASS F6 in the page moves one region, to the tabs (focus on TabButton)
+PASS Ctrl+K in the page opens the palette once, and it stays open (1 change(s), Palette open)
+PASS Escape with the palette open closes the palette and does nothing more (1 change(s), None open, message kept True)
+PASS Ctrl+T in the page opens one tab (1 more tab(s))
+FAIL Ctrl+T held down in the page for a second opens one tab (4 more tab(s))
+PASS Ctrl+W in the page closes that tab and no other (1 of 14 tab(s) closed)
+PASS in a split view both pages show, apart from each other and from the origin (both visible True, 594x531 and 593x531, overlap False, over the origin False, the first is the open tab True)
+PASS a click into the second page makes it the open tab, with its own origin (open tab changed True, its origin named True, still two pages True)
+PASS leaving the split view shows the open tab alone
+NOT TESTED a file chooser does not open without a click (no chooser was found after a real click either, so finding none proves nothing)
+NOT TESTED a cancelled file chooser gives the page no file (no window appeared; the page saw 1 real click(s))
+OBSERVED printing from script: no preview or dialog appeared; beforeprint events 1; the origin was named; no window, top edge 0 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True; nothing to close
+PASS the application survives printing from script (page loads again True)
+OBSERVED printing after a real click: no preview or dialog appeared; beforeprint events 0; the origin was named; no window, top edge 0 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True; nothing to close
+PASS the application survives printing after a real click (page loads again True)
+OBSERVED printing with Ctrl+P: no preview or dialog appeared; beforeprint events 0; the origin was named; no window, top edge 0 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True; nothing to close
+PASS Ctrl+P in the page opens no print window (beforeprint and keys: 0 1)
+PASS the application survives printing with Ctrl+P (page loads again True)
+NOT TESTED reading the clipboard is refused and gives the page nothing (the page's request got no answer)
+NOT TESTED writing to the clipboard after a real click (the page's request got no answer)
+PASS a window larger than the screen is refused, and the page cannot move this one (popup event True, no window)
+NOT TESTED a list of 500 options does not cover the origin, near the top of the page (no window for it was found)
+NOT TESTED the suggestions of a field does not cover the origin, near the top of the page (no window for it was found)
+NOT TESTED a tooltip of 40 lines does not cover the origin, near the top of the page (no window for it was found)
+NOT TESTED the bubble of a field that is not valid does not cover the origin, near the top of the page (no window for it was found)
+NOT TESTED a list of 500 options does not cover the origin, low on the screen (no window for it was found)
+NOT TESTED the suggestions of a field does not cover the origin, low on the screen (this window was not in front, so no key was sent)
+FAIL a tooltip of 40 lines does not cover the origin, low on the screen (#32770 781x600, top edge -280 px from the origin's bottom edge, over the top bar True, over the origin True, this window found at the origin's middle False)
+NOT TESTED the bubble of a field that is not valid does not cover the origin, low on the screen (no window for it was found)
+PASS every stop of the Tab key in the chrome is visible and has a name (15 stop(s))
+PASS the Tab key goes into the page, out of it and round to the start (in True, out True, round True)
+PASS every element that takes the keyboard has a name (26 of 79 elements take it, 0 without a name; whole tree read True; 1 part(s) of the page not read; automated inspection, not a person listening to a screen reader)
+PASS every element that takes the keyboard has a control type (0 without one; automated inspection, not a person listening to a screen reader)
+PASS the open tab, and no other, says that it is selected (1 selected; automated inspection, not a person listening to a screen reader)
+PASS the origin has the name that the window shows (automated inspection, not a person listening to a screen reader)
+FAIL ten tab switches are told once each and then nothing more (20 selected, 62 name, 20 focus and 0 notification event(s), 0 message(s) from the application; 51 repeated during a switch (focus, selected, name), 0 in the 4 s after the last; real clicks; automated inspection, not a person listening to a screen reader)
+PASS the site panel does not cover the origin (HwndWrapper[Ridge.Shell.Live;;03d93436-3405-4d50-b62d-77a86503a013] 400x480, top edge 4 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the site permissions panel does not cover the origin (HwndWrapper[Ridge.Shell.Live;;da14ce4f-41d3-4903-b25b-cf7f89581b9a] 400x480, top edge 7 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the save menu does not cover the origin (HwndWrapper[Ridge.Shell.Live;;cf721472-cefd-43c7-afa7-3d44c71a38dd] 280x126, top edge 1 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the workspace menu does not cover the origin (HwndWrapper[Ridge.Shell.Live;;aaaa6ccb-c1d6-4ffe-ae01-d16d963bfd6d] 312x403, top edge 69 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+PASS a tab's menu does not cover the origin (HwndWrapper[Ridge.Shell.Live;;0e3d933d-9f9d-4894-a96f-236343888856] 338x452, top edge -51 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the site panel does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;effb9c9b-9772-4f5f-b57b-f014ee96a0cf] 400x455, top edge 4 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the site permissions panel does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;9353842f-ff2f-4f54-867f-c343842235eb] 400x452, top edge 7 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the save menu does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;e42bf15f-b3ed-4328-9133-26e667b2b40e] 280x126, top edge 1 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the workspace menu does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;40bd9eaf-484e-4c83-bdbd-9eaa627d6f7a] 333x330, top edge 69 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+PASS a tab's menu does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;5fc64e8e-5f15-4dc6-93df-7d344f957cc4] 225x50 and HwndWrapper[Ridge.Shell.Live;;cda5a11c-02ef-478a-a842-030f1a71c9f3] 338x452, top edge -80 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the palette does not cover the origin (top edge 92 px from the origin's bottom edge)
+NOT TESTED display scaling at 100, 150 and 200 percent (needs a display whose scale can really be changed)
+PASS the first two tabs are shown as before the acceptance rows
+PASS back and forward move between a site's own pages (moved True, back True, forward True)
+PASS reload keeps the page and its place
+PASS an ordinary website is refused in the address field
+PASS another site in the same tab gets a new view
+PASS under a dialog the page is hidden and its origin stays in view
+PASS settings hide the page and never show its origin as theirs
+PASS the open tab does not sleep behind settings
+PASS switching during a load never shows the wrong page or origin (during True, after True and True)
+PASS a stopped load shows nothing until it is asked for again (loading True, stopped True, back True)
+PASS closing a tab removes its view
+PASS closing a tab that is starting leaves the rest working
+PASS the open page is not unloaded
+PASS a page with a history is not unloaded (NotKnownSafe)
+PASS an unloaded page is loaded again when chosen (kept no, away True)
+PASS a page opens after every page was closed (browser ended True, opened again True)
+PASS window closes
+PASS closing never waits for a browser that has gone (1763 ms)
+PASS temporary data removed
+PASS no engine process remains
+102 passed, 3 failed, 11 event rows not run, runtime 159.0.4402.78

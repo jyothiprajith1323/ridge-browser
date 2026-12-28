@@ -77,7 +77,7 @@ internal static partial class LiveProgram
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         // Only the harness passes its loopback servers' requests through; the application cannot.
-        var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile, LoopbackForTests: true, SplitForTests: true));
+        var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile, LoopbackForTests: true));
         var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink, asking);
         checks.Watch(); // before anything loads: a first navigation can be refused before Ready
         window.Ready += async () =>

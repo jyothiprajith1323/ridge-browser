@@ -56,7 +56,6 @@ internal sealed partial class Checks
         if (Isolated("a held Enter key")) await Row("a held Enter key", HeldEnter);
         if (Isolated("keys in the page")) await Row("keys in the page", KeysInThePage);
         await Row("split view", SplitView);
-        if (Isolated("file chooser")) await Row("file chooser", FileChooser);
         if (Isolated("printing")) await Row("printing", Printing);
         if (Isolated("clipboard")) await Row("clipboard", ReadingAndWriting);
         await Row("an oversized window", Oversized);
@@ -65,6 +64,8 @@ internal sealed partial class Checks
         await Row("accessibility tree", Tree);
         await Row("accessibility events", Events);
         await Row("overlays and the origin", OverOrigin);
+        // Last: Windows can take a minute or more to make its first chooser, and may block the window meanwhile.
+        if (Isolated("file chooser")) await Row("file chooser", FileChooser);
         // Not implemented, on purpose. WM_DPICHANGED can be sent to the window, but the display's own scale
         // stays, and the engine takes the page's scale from the display. Chrome and page could then disagree
         // in a way that no person would see, or agree where a real change would not.
@@ -193,6 +194,7 @@ internal sealed partial class Checks
         if (!SetCursorPos(x, y)) return "the pointer could not be moved";
         await Task.Delay(300);
         if (!GetCursorPos(out var at) || at.X != x || at.Y != y) return "the pointer did not stay where it was put";
+        if (!IsWindowEnabled(Main)) return "a dialog blocks this window, so nothing was clicked";
         return IsOurs(at) ? null : "the point was not in this window, so nothing was clicked";
     }
 
@@ -402,7 +404,10 @@ internal sealed partial class Checks
 
         const string cancelled = "a cancelled file chooser gives the page no file";
         if (await ClickIn("ridge-row") is { } why) { Scripted(false); NotTested(cancelled, why); return; }
-        var shown = await Appeared(before, 6000);
+        var asking = Stopwatch.StartNew();
+        var blocked = await Until(() => !IsWindowEnabled(Main), 3000);
+        var shown = await Appeared(before, 120_000);
+        Observe($"the file chooser: {(shown.Count > 0 ? "found" : "not found")} after {asking.Elapsed.TotalSeconds:F0} s, the window blocked for the pointer before that {blocked}");
         Scripted(shown.Count > 0);
         if (shown.Count == 0)
         {
@@ -720,12 +725,21 @@ internal sealed partial class Checks
 
         const string held = "Ctrl+T held down in the page for a second opens one tab";
         tabs = Shell.Session.Current.Tabs.Count;
+        // Whether the engine's keys are marked as repeats, and whether the release of a key reaches the window.
+        var (marked, plain, released) = (0, 0, 0);
+        void Pressed(object sender, KeyEventArgs e) { if (e.Key == Key.T) { if (e.IsRepeat) marked++; else plain++; } }
+        void Released(object sender, KeyEventArgs e) { if (e.Key == Key.T) released++; }
+        window.AddHandler(Keyboard.PreviewKeyDownEvent, (KeyEventHandler)Pressed, handledEventsToo: true);
+        window.AddHandler(Keyboard.PreviewKeyUpEvent, (KeyEventHandler)Released, handledEventsToo: true);
         if ((await FocusPage() ?? await Hold((byte)'T', 1000, Control)) is { } stopped) NotTested(held, stopped);
         else
         {
             await Task.Delay(500);
             Record(held, Shell.Session.Current.Tabs.Count == tabs + 1, $"{Shell.Session.Current.Tabs.Count - tabs} more tab(s)");
         }
+        window.RemoveHandler(Keyboard.PreviewKeyDownEvent, (KeyEventHandler)Pressed);
+        window.RemoveHandler(Keyboard.PreviewKeyUpEvent, (KeyEventHandler)Released);
+        Observe($"T while held: {plain} not marked as a repeat, {marked} marked, {released} release(s) seen by the window");
 
         // Three spare tabs and the middle one closed: a second effect would close another spare, not a tab the later rows need.
         const string close = "Ctrl+W in the page closes that tab and no other";
@@ -1002,6 +1016,12 @@ internal sealed partial class Checks
         var heard = new ConcurrentQueue<Heard>();
         var clock = Stopwatch.StartNew();
         var spoken = 0;
+        // How often a tab really became the open one, to compare with what the listener heard.
+        var turned = 0;
+        void Turned(object? sender, EventArgs e) { if (sender is TabButton { IsCurrent: true }) turned++; }
+        var current = System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TabButton.IsCurrentProperty, typeof(TabButton));
+        var buttons = window.First.Select(tab => Find<TabButton>(window.Chrome, b => ReferenceEquals(b.DataContext, tab))).OfType<TabButton>().ToList();
+        foreach (var button in buttons) current.AddValueChanged(button, Turned);
         void Announced(string text) => spoken++;
 
         void Hear(string kind, object sender, string what)
@@ -1035,6 +1055,7 @@ internal sealed partial class Checks
             await Task.Delay(1500);
             heard.Clear();
             spoken = 0;
+            turned = 0;
             List<long> starts = [];
             for (var i = 1; i <= 10; i++)
             {
@@ -1055,20 +1076,26 @@ internal sealed partial class Checks
 
             var all = heard.ToList();
             var late = all.Count(h => h.At >= end);
-            // The same element telling the same thing twice during one switch.
-            var again = all.Where(h => h.At < end).GroupBy(h => (Switch: starts.FindLastIndex(s => s <= h.At), h.Kind, h.Who, h.What))
-                .Where(g => g.Count() > 1).ToList();
             int Of(string kind) => all.Count(h => h.Kind == kind);
             var selections = Of("selected");
-            var counts = $"{selections} selected, {Of("name")} name, {Of("focus")} focus and {(notifications ? $"{Of("notification")}" : "uncounted")} notification event(s), "
+            // A listener in this process can hear every event more than once. The one place that tells a selection does so
+            // once for each change, so the changes show how many copies arrive. The same number must hold for all events.
+            var copies = turned > 0 && selections % turned == 0 ? Math.Max(1, selections / turned) : 1;
+            // The same element telling the same thing again during one switch, copies aside.
+            var again = all.Where(h => h.At < end).GroupBy(h => (Switch: starts.FindLastIndex(s => s <= h.At), h.Kind, h.Who, h.What))
+                .Where(g => g.Count() != copies).ToList();
+            var counts = $"{turned} real change(s) of the open tab, each event heard {copies} time(s); {selections} selected, {Of("name")} name, {Of("focus")} focus and {(notifications ? $"{Of("notification")}" : "uncounted")} notification event(s), "
                 + $"{spoken} message(s) from the application; {again.Count} repeated during a switch{(again.Count > 0 ? $" ({string.Join(", ", again.Select(g => g.Key.Kind).Distinct())})" : "")}, "
                 + $"{late} in the 4 s after the last; {(isolated ? "real clicks" : "no real clicks")}; {Automated}";
-            if (selections < 10) NotTested(name, $"fewer than one selection event for each switch arrived: {counts}");
-            else Record(name, selections == 10 && again.Count == 0 && late == 0, counts);
+            if (buttons.Count < 2 || turned == 0 || selections == 0) NotTested(name, $"fewer than one selection event for each switch arrived: {counts}");
+            else Record(name, turned == 10 && selections == 10 * copies && again.Count == 0 && late == 0, counts);
+            var first = all.Where(h => h.At >= starts[0] && h.At < starts[1]).GroupBy(h => (h.Kind, h.Who, h.What)).Select(g => $"{g.Key.Kind} {g.Key.What} x{g.Count()}");
+            Observe($"the events of the first switch: {string.Join("; ", first)}");
         }
         finally
         {
             Shell.Announced -= Announced;
+            foreach (var button in buttons) current.RemoveValueChanged(button, Turned);
             await Apart(() => { Uia.Automation.RemoveAllEventHandlers(); return true; }, 30);
         }
     }
@@ -1159,6 +1186,10 @@ internal sealed partial class Checks
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool IsWindowVisible(IntPtr window);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool IsWindowEnabled(IntPtr window);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

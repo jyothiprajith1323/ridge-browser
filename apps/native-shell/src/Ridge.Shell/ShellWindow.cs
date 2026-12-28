@@ -14,8 +14,7 @@ namespace Ridge.Shell;
 /// <remarks><paramref name="LoopbackForTests"/> lets the live harness's 127.0.0.1 servers answer their own
 /// tabs. The application never sets it, so every request it makes is answered by the host.</remarks>
 internal sealed record ShellSetup(
-    Policy.Session Session, string Runtime, IReadOnlyList<FixtureTab> Tabs, string FixtureRoot, bool LoopbackForTests = false,
-    bool SplitForTests = false);
+    Policy.Session Session, string Runtime, IReadOnlyList<FixtureTab> Tabs, string FixtureRoot, bool LoopbackForTests = false);
 
 /// <summary>
 /// Ridge's window: the chrome, the engine behind it, and an orderly start and end. It decides nothing about
