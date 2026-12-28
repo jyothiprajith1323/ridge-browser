@@ -16,6 +16,7 @@ internal static class LifecycleCases
         "a source that moves away is hidden", "a stopped load stays hidden", "only a hidden idle loaded tab is suspended",
         "a resumed tab passes every rule again", "a discarded tab passes every rule again",
         "a failed tab is not discarded", "refusals carry a fixed kind", "events see the final state",
+        "a popup over the origin moves down to the page",
     ];
 
     private const string Elsewhere = "https://example.org/";
@@ -508,6 +509,18 @@ internal static class LifecycleCases
             }
             True(seen.SequenceEqual(kinds.Select(kind => (id, kind))), "once each, from the current view only");
             Same(id, set.Visible);
+        });
+
+        yield return ("a popup over the origin moves down to the page", () =>
+        {
+            var bar = new Box(100, 50, 1380, 146);
+            Same<int?>(146, PopupPlace.Moved(new(400, 10, 568, 780), bar)); // a tooltip as high as the screen
+            Same<int?>(146, PopupPlace.Moved(new(0, 145, 101, 300), bar)); // one pixel over it
+            Same<int?>(null, PopupPlace.Moved(new(400, 146, 568, 780), bar)); // right below it
+            Same<int?>(null, PopupPlace.Moved(new(1380, 10, 1500, 780), bar)); // beside the window
+            Same<int?>(null, PopupPlace.Moved(new(400, 0, 568, 50), bar)); // above the window
+            Same<int?>(null, PopupPlace.Moved(new(400, 60, 400, 60), bar)); // nothing to see
+            Same<int?>(null, PopupPlace.Moved(new(400, 10, 568, 780), default)); // no bar shown
         });
 
         yield return ("events see the final state", () =>

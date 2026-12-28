@@ -17,6 +17,7 @@ public static class SettingsSchema
 {
     public static readonly IReadOnlyList<SettingsSection> Sections =
     [
+        new("welcome", "Welcome", "check", "A few choices to start with. Each one can be changed later.", "Ridge"),
         new("appearance", "Appearance", "appearance", "How Ridge looks.", "Ridge"),
         new("accessibility", "Accessibility", "accessibility", "Size, motion and contrast.", "Ridge"),
         new("startup", "Startup", "power", "What opens first.", "Ridge"),

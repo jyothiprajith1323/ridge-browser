@@ -105,15 +105,15 @@
       </DockPanel>
     </c:DialogFrame>
 
-    <c:DialogFrame x:Name="Question" AutomationProperties.Name="Delete workspace" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="440" Margin="24" VerticalAlignment="Center" r:Motion.Enters="True">
+    <c:DialogFrame x:Name="Question" Style="{StaticResource Flyout}" Background="{DynamicResource Surface}" MaxWidth="440" Margin="24" VerticalAlignment="Center" r:Motion.Enters="True">
       <ScrollViewer>
       <StackPanel Margin="24">
         <TextBlock x:Name="QuestionTitle" Style="{StaticResource Title}" TextWrapping="Wrap"/>
         <TextBlock x:Name="QuestionText" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource Muted}"/>
         <!-- One above the other when the window is too narrow for both. -->
         <WrapPanel HorizontalAlignment="Right" Margin="0,16,0,0">
-          <Button x:Name="Keep" Style="{StaticResource Secondary}" Margin="0,8,8,0" Content="Keep workspace" Click="OnCancel"/>
-          <Button Style="{StaticResource Danger}" Margin="0,8,0,0" Content="Delete workspace" Click="OnDelete"/>
+          <Button x:Name="Keep" Style="{StaticResource Secondary}" Margin="0,8,8,0" Click="OnCancel"/>
+          <Button x:Name="Agree" Style="{StaticResource Danger}" Margin="0,8,0,0" Click="OnAgree"/>
         </WrapPanel>
       </StackPanel>
       </ScrollViewer>

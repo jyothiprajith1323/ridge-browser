@@ -40,6 +40,7 @@ public partial class SettingsView : UserControl
             // Something else changed it: the page is drawn again where it was, and the focus stays on the same button.
             shell.Profiles.Changed += () => Later("profiles");
             shell.Assistants.Changed += () => Later("ai");
+            shell.WaitingChanged += () => { Later("profiles"); Later("ai"); };
             Fill();
         };
         IsVisibleChanged += (_, _) => Watch();
@@ -134,9 +135,14 @@ public partial class SettingsView : UserControl
         }
         Heading.Text = section.Title;
         var listed = shell.SettingList.Where(s => s.Section == section.Id).ToList();
-        var choices = listed.Any(s => s.Kind is SettingKind.Toggle or SettingKind.Choice or SettingKind.Shortcuts);
+        var choices = section.Id == "welcome" || listed.Any(s => s.Kind is SettingKind.Toggle or SettingKind.Choice or SettingKind.Shortcuts);
         Summary.Text = section.Summary + (choices && !shell.Saves ? " Changes last until Ridge closes." : "");
         foreach (var setting in listed) Rows.Children.Add(Row(setting));
+        if (section.Id == "welcome")
+        {
+            foreach (var key in new[] { "tabs.layout", "accessibility.scale", "accessibility.motion" }) Rows.Children.Add(Row(shell.SettingList.First(s => s.Key == key)));
+            foreach (var part in people!.Welcome()) Rows.Children.Add(part);
+        }
         if (section.Id == "workspaces") Rows.Children.Add(Workspaces());
         if (section.Id == "profiles") foreach (var part in people!.Profiles()) Rows.Children.Add(part);
         if (section.Id == "ai") foreach (var part in people!.Assistants()) Rows.Children.Add(part);
@@ -413,9 +419,9 @@ public partial class SettingsView : UserControl
         FocusFirst();
     }
 
-    private static Button? Find(DependencyObject from, string name)
+    private static Control? Find(DependencyObject from, string name)
     {
-        if (from is Button { IsEnabled: true } button && AutomationProperties.GetName(button) == name) return button;
+        if (from is Button { IsEnabled: true } or TextBox && AutomationProperties.GetName(from) == name) return (Control)from;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
             if (Find(VisualTreeHelper.GetChild(from, i), name) is { } inside) return inside;
         return null;

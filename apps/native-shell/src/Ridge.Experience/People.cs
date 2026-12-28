@@ -2,6 +2,8 @@ namespace Ridge.Experience;
 
 // What the chrome shows about profiles and assistants. The work is done behind these two interfaces; this side
 // knows no file, no process and no credential. A call returns null when it was done, otherwise one sentence.
+// A call can take most of a minute and still succeed. It is not ended early, and it does not hold up the interface
+// thread. When its answer is lost it throws: then the window says that the outcome is not known.
 
 /// <param name="Id">Opaque. Never a path.</param>
 /// <param name="Temporary">Its browser data goes when Ridge closes.</param>
@@ -28,9 +30,13 @@ public interface IProfiles
 
     Task<string?> Create(string name);
     Task<string?> Rename(string id, string name);
-    /// <summary>Opens the other profile before it closes this one. When it fails, this one stays.</summary>
+    /// <summary>
+    /// Called after the person agreed. The host closes every view of this profile and then builds a new engine and a new
+    /// <see cref="ShellModel"/> for the other one, so no tab goes along. When it fails this profile stays: with
+    /// <see cref="Session.Again"/> when its views were closed already.
+    /// </summary>
     Task<string?> Switch(string id);
-    /// <summary>A temporary session next to the kept ones.</summary>
+    /// <summary>The same with a new temporary session.</summary>
     Task<string?> Guest();
 }
 

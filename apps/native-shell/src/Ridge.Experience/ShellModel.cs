@@ -4,7 +4,7 @@ namespace Ridge.Experience;
 
 public enum Surface { Page, Settings, Bookmarks, Reading, History, Downloads, Closed }
 /// <summary>What is open on top of the page. The web view is hidden while there is one.</summary>
-public enum Overlay { None, Palette, TabSearch, Beside, WorkspaceEditor, DeleteWorkspace, ProfileName }
+public enum Overlay { None, Palette, TabSearch, Beside, WorkspaceEditor, DeleteWorkspace, ProfileName, SwitchProfile }
 
 /// <summary>Everything the chrome shows, and every command. The WPF side only draws this and calls <see cref="Run"/>.</summary>
 public sealed partial class ShellModel : Observable
@@ -68,7 +68,7 @@ public sealed partial class ShellModel : Observable
     /// A form or a question is open. Until it is answered nothing else changes, or the answer could be given to
     /// something other than what was asked.
     /// </summary>
-    public bool Asking => overlay is Overlay.WorkspaceEditor or Overlay.DeleteWorkspace or Overlay.ProfileName;
+    public bool Asking => overlay is Overlay.WorkspaceEditor or Overlay.DeleteWorkspace or Overlay.ProfileName or Overlay.SwitchProfile;
 
     public Tab Tab => Session.Active;
     public bool ShowsHome => surface == Surface.Page && Tab.IsHome;
@@ -148,9 +148,10 @@ public sealed partial class ShellModel : Observable
             ["view.sidebar"] = () => Collapsed = !Collapsed,
             ["view.focus"] = () => { Focus = !Focus; Page(); Say(Focus ? $"Focus mode on. {(Settings.Keys["view.focus"].Length > 0 ? Settings.Keys.Shown("view.focus") : "Escape")} ends it." : "Focus mode off."); },
             ["view.settings"] = () => ShowSettings(Section),
+            ["view.welcome"] = () => ShowSettings("welcome"),
             ["view.profiles"] = () => ShowSettings("profiles"),
             ["view.assistants"] = () => ShowSettings("ai"),
-            ["assistant.stop"] = () => _ = Do(Assistants.Stop(), "Assistants that use Ridge on Windows are stopped. They stay off until you switch them on in a terminal."),
+            ["assistant.stop"] = () => _ = Do("assistant.stop", Assistants.Stop, "Assistants that use Ridge on Windows are stopped. They stay off until you switch them on in a terminal."),
             ["view.shortcuts"] = () => ShowSettings("shortcuts"),
             ["view.bookmarks"] = () => Show(Surface.Bookmarks),
             ["view.reading"] = () => Show(Surface.Reading),
@@ -161,6 +162,11 @@ public sealed partial class ShellModel : Observable
             ["split.other"] = () => Session.Select(Other!),
             ["split.swap"] = Swap,
             ["split.end"] = () => { Unpair(); Announced?.Invoke($"Only {Tab.Title} is shown."); },
+            ["dev.bar"] = () => { WidthBar = !WidthBar; if (!WidthBar) PageWidth = 0; },
+            ["dev.phone"] = () => Widen(390),
+            ["dev.tablet"] = () => Widen(820),
+            ["dev.laptop"] = () => Widen(1280),
+            ["dev.full"] = () => Widen(0),
             ["peek.keep"] = KeepPeek,
             ["peek.end"] = DropPeek,
             ["save.bookmark"] = () => Keep(Session.Bookmarks, "Bookmarked", "Already bookmarked."),
@@ -184,7 +190,7 @@ public sealed partial class ShellModel : Observable
     private static readonly HashSet<string> OnTab =
     [
         "tab.duplicate", "tab.pin", "tab.mute", "tab.sleep", "tab.up", "tab.down", "tab.others", "tab.group", "tab.ungroup",
-        "go.back", "go.forward", "go.reload", "go.stop", "page.larger", "page.smaller", "page.normal", "split.open", "split.other", "split.swap", "split.end", "peek.keep", "peek.end", "save.bookmark", "save.reading", "save.shortcut",
+        "go.back", "go.forward", "go.reload", "go.stop", "page.larger", "page.smaller", "page.normal", "split.open", "split.other", "split.swap", "split.end", "peek.keep", "peek.end", "dev.bar", "dev.phone", "dev.tablet", "dev.laptop", "dev.full", "save.bookmark", "save.reading", "save.shortcut",
     ];
 
     public bool Handles(string id) => handlers.ContainsKey(id);
@@ -205,7 +211,8 @@ public sealed partial class ShellModel : Observable
             "go.forward" when !Tab.CanGoForward => "Nothing to go forward to",
             "go.stop" when !Tab.Loading => "Nothing is loading",
             "page.larger" or "page.smaller" or "page.normal" or "go.reload" or "tab.mute" or "tab.sleep" or "tab.duplicate" or "save.bookmark" or "save.reading" or "save.shortcut"
-                when Tab.IsHome => "Open a page first",
+                or "dev.bar" or "dev.phone" or "dev.tablet" or "dev.laptop" or "dev.full" when Tab.IsHome => "Open a page first",
+            "dev.bar" or "dev.phone" or "dev.tablet" or "dev.laptop" or "dev.full" when Second is not null => "Show only one page first",
             "tab.sleep" when Tab.Suspended => "Already asleep",
             "tab.ungroup" when !Tab.Grouped => "This tab is not in a group",
             "workspace.up" when Session.Workspaces.IndexOf(Session.Current) == 0 => "Already first",
@@ -483,7 +490,7 @@ public sealed partial class ShellModel : Observable
     private void Shown()
     {
         if (held > 0) return;
-        Raise(nameof(ShowsHome)); Raise(nameof(ShowsPage)); Raise(nameof(ShowsState));
+        Raise(nameof(ShowsHome)); Raise(nameof(ShowsPage)); Raise(nameof(ShowsState)); Raise(nameof(ShowsWidthBar));
         Guid? Ready(Tab? tab) => tab is not null && ShowsPageOf(tab) ? tab.Id : null;
         var wanted = (Ready(First), Ready(Second));
         if (wanted == visible) return;
@@ -498,6 +505,8 @@ public sealed partial class ShellModel : Observable
     /// <summary>Escape: the overlay first, then settings or a list. False when there was nothing to leave.</summary>
     public bool Leave()
     {
+        // The old pages are closing already, so there is nothing to go back to.
+        if (Switching) return true;
         if (Overlay != Overlay.None) { Overlay = Overlay.None; return true; }
         if (Surface != Surface.Page) { Surface = Surface.Page; return true; }
         if (peek is not null) { AsOne(DropPeek); return true; }

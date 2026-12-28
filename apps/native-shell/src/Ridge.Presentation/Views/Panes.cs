@@ -22,7 +22,7 @@ internal sealed class Panes : Panel
     private readonly PaneState first, second;
     private readonly PaneDivider divider;
     private ShellModel? shell;
-    private (bool Two, bool Split, double Share) placed;
+    private (bool Two, bool Split, double Share, int Width) placed;
 
     public PaneLayout Layout { get; private set; } = PaneLayout.One(0, 0);
 
@@ -63,14 +63,14 @@ internal sealed class Panes : Panel
         divider.Visibility = shell.Split ? Visibility.Visible : Visibility.Collapsed;
         divider.Share = shell.Share;
         // Every report of the engine comes here, and most of them move nothing.
-        var now = (other is not null, shell.Split, shell.Share);
+        var now = (other is not null, shell.Split, shell.Share, shell.PageWidth);
         if (now == placed) return;
         placed = now;
         InvalidateMeasure();
         InvalidateArrange();
     }
 
-    public PaneLayout For(Size size) => shell?.Second is null ? PaneLayout.One(size.Width, size.Height)
+    public PaneLayout For(Size size) => shell?.Second is null ? PaneLayout.One(size.Width, size.Height, shell?.PageWidth ?? 0)
         : PaneLayout.Two(size.Width, size.Height, shell.Share, Scale, heads: shell.Split);
 
     /// <summary>Focus what Ridge draws for this page. False when its page is shown, or it is not on screen.</summary>

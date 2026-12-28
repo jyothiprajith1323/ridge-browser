@@ -30,6 +30,7 @@ internal sealed class ShellWindow : Window
     {
         CaptionHeight = 48, ResizeBorderThickness = new(6), GlassFrameThickness = new(0), CornerRadius = new(0), UseAeroCaptionButtons = false,
     };
+    private readonly PopupGuard popups;
     private bool closing;
     private bool closed;
 
@@ -77,6 +78,8 @@ internal sealed class ShellWindow : Window
         Pages.Said += (text, alert) => Shell.Say(text, alert);
         Pages.Denied += (tab, kind) => { if (first.FindIndex(t => t.Id == tab) is >= 0 and var index) Refused?.Invoke(index, kind); };
         Pages.Ready += () => Ready?.Invoke();
+        popups = new PopupGuard(AbovePages);
+        Pages.Running += popups.Watch;
         // Before the chrome opens the tab, so that the engine knows which one the person is in.
         Shell.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ShellModel.Tab)) Pages.Opened(Shell.Tab.Id); };
 
@@ -112,6 +115,7 @@ internal sealed class ShellWindow : Window
             {
                 Hide();
                 close.Mark("hidden");
+                popups.Dispose();
                 await Pages.Shutdown(close.Mark);
                 close.Mark("browser");
                 LeftBehind = setup.Session.Close();
@@ -125,6 +129,16 @@ internal sealed class ShellWindow : Window
                 _ = Dispatcher.BeginInvoke(Close);
             }
         };
+    }
+
+    /// <summary>The part of the window above the pages that are shown, in screen pixels. The origin is in it.</summary>
+    private Policy.Box? AbovePages()
+    {
+        if (closing || !IsVisible || WindowState == WindowState.Minimized || !Chrome.IsLoaded) return null;
+        var pages = Pages.Views.Where(view => view.IsVisible).Select(view => view.PointToScreen(new(0, 0)).Y).ToList();
+        var bottom = pages.Count > 0 ? pages.Min() : Chrome.Stage.PointToScreen(new(0, 0)).Y;
+        var (start, end) = (PointToScreen(new(0, 0)), PointToScreen(new(ActualWidth, 0)));
+        return new Policy.Box((int)start.X, (int)start.Y, (int)end.X, (int)Math.Ceiling(bottom));
     }
 
     /// <summary>
@@ -147,6 +161,8 @@ internal sealed class ShellWindow : Window
     internal event Action? Ready;
     internal IReadOnlyList<Tab> First => first;
     internal CoreWebView2Environment? Engine => Pages.Environment;
+    /// <summary>Whether the engine's popups are kept off the origin.</summary>
+    internal bool PopupsWatched => popups.Listening;
     /// <summary>The lowest line of the window.</summary>
     internal FrameworkElement Foot => strip;
     internal WebView2? View(int tab) => Pages.View(first[tab].Id);

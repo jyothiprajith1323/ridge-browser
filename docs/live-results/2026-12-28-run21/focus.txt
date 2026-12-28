@@ -1,0 +1,2 @@
+selecting Beta by accessibility: TabItem 'Beta, beta.ridge.invalid, loading' > TabItem 'Beta fixture, beta.ridge.invalid'
+clicking Alpha with the mouse: TabItem 'Alpha fixture, alpha.ridge.invalid'

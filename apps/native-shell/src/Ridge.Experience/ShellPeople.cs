@@ -43,10 +43,85 @@ public sealed partial class ShellModel
         return null;
     }
 
-    /// <summary>Run one change and say how it went. What did not work is said as a refusal, never as done.</summary>
-    public async Task Do(Task<string?> change, string done)
+    private ProfileRow? target;
+    private bool switching;
+    /// <summary>The profile in the question, or null for a guest session.</summary>
+    public ProfileRow? Target { get => target; private set => Set(ref target, value); }
+    /// <summary>The answer was yes, and the pages of this profile are closing. Nothing else can be done until it ends.</summary>
+    public bool Switching { get => switching; private set => Set(ref switching, value); }
+
+    /// <summary>
+    /// Ask before another profile, or a guest session for null, takes the place of this one. Tabs never move along:
+    /// their addresses belong to this profile, and there they would open with the other one's sign-ins.
+    /// </summary>
+    public void AskSwitch(ProfileRow? to)
     {
-        var why = await change;
+        if (Asking || !Profiles.Abilities.HasFlag(to is null ? ProfileAbility.Guest : ProfileAbility.Switch)) return;
+        if (to is not null && (to.Damaged || to.Id == Profiles.CurrentId)) return;
+        Target = to;
+        Overlay = Overlay.SwitchProfile;
+    }
+
+    /// <summary>What closes, and whether it comes back.</summary>
+    public string SwitchCost
+    {
+        get
+        {
+            var here = Profiles.All.FirstOrDefault(p => p.Id == Profiles.CurrentId);
+            var tabs = Session.Workspaces.Sum(w => w.Tabs.Count(t => !t.IsHome));
+            var closes = tabs switch { 0 => "No page is open.", 1 => "1 open tab closes.", _ => $"{tabs} open tabs close." };
+            return closes + (here?.Temporary ?? Engine.Profile.Temporary ? " This session is temporary, so its tabs, notes, saved pages and sign-ins are removed."
+                : Saves ? $" The tabs and notes of {here!.Name} come back when you open it again."
+                : " This version does not keep them. Its workspaces, notes and saved pages are lost too.");
+        }
+    }
+
+    public async Task ConfirmSwitch()
+    {
+        if (Overlay != Overlay.SwitchProfile || Switching) return;
+        var to = Target;
+        Switching = true;
+        string? why;
+        try { why = await (to is null ? Profiles.Guest() : Profiles.Switch(to.Id)); }
+        catch (Exception error) when (error is not OutOfMemoryException) { why = "The answer was lost. Look at Profiles in settings to see which one is open."; }
+        Switching = false;
+        if (Overlay == Overlay.SwitchProfile) Overlay = Overlay.None;
+        Say(why ?? (to is null ? "A guest session is open. It leaves nothing behind." : $"{to.Name} is open."), alert: why is not null);
+    }
+
+    private readonly HashSet<string> waiting = [];
+    /// <summary>After this long the window says that it is waiting. Most changes are done before.</summary>
+    public TimeSpan Patience { get; set; } = TimeSpan.FromMilliseconds(700);
+    /// <summary>This change was asked for and has no answer yet.</summary>
+    public bool Waiting(string change) => waiting.Contains(change);
+    /// <summary>A change is taking long, or has its answer.</summary>
+    public event Action? WaitingChanged;
+
+    /// <summary>
+    /// Ask for one change and say how it went. Time alone is never a failure: a busy disk can take most of a minute.
+    /// The same change is not asked for twice, and others can be asked for meanwhile.
+    /// </summary>
+    public async Task Do(string change, Func<Task<string?>> run, string done)
+    {
+        if (!waiting.Add(change)) { Say("Ridge is still working on that."); return; }
+        string? why;
+        try
+        {
+            var asked = run();
+            if (!asked.IsCompleted && await Task.WhenAny(asked, Task.Delay(Patience)) != asked)
+            {
+                Say("Still working. On a busy disk this can take up to a minute.");
+                WaitingChanged?.Invoke();
+            }
+            why = await asked;
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            // Without an answer it may have been done or not, so neither is said.
+            why = "The answer was lost, so it is not known whether this was done. Check the list in settings before you try again.";
+        }
+        waiting.Remove(change);
         Say(why ?? done, alert: why is not null);
+        WaitingChanged?.Invoke();
     }
 }
