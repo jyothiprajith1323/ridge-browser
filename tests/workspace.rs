@@ -21,6 +21,23 @@ impl Place {
     fn folder(&self) -> String {
         self.0.join("w").to_str().unwrap().to_owned()
     }
+    /// Allows requests through the library, and has the assistant ask for one.
+    fn request(&self) {
+        use ridge_policy::assistant::{Group, Workspace};
+        let mut space = Workspace::open(self.folder().as_ref()).unwrap();
+        let (name, profile) = ("claude-code", "personal");
+        space.allow(name, profile, Group::Requests, true).unwrap();
+        let mut c = self.start();
+        let text = json!({"text":"Hello all","kind":"post","title":"News"});
+        let id = c.good("draft.create", text)["id"].clone();
+        let asked = json!({"draft":id,"revision":1,"destination":"practice"});
+        let made = c.good("request.create", asked.clone());
+        assert_eq!(made["state"], "waiting");
+        assert_eq!(c.code("request.create", asked), "already_requested");
+        assert_eq!(c.good("request.list", json!({}))[0]["id"], made["id"]);
+        assert!(!c.tools().iter().any(|t| t.contains("approve")));
+        c.end();
+    }
     /// Without a terminal, as any program would run it.
     fn owner(&self, args: &[&str]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_ridge"))
@@ -220,19 +237,28 @@ fn the_owner_can_stop_an_open_session() {
 fn widening_needs_a_terminal() {
     let place = Place::new("widen");
     let me = ["claude-code", "personal"];
+    place.request();
+    // Not approved, so there is nothing to send.
+    assert_eq!(place.owner(&["send", "1"]).status.code(), Some(3));
     for args in [
-        &["on"][..],
+        &["review", "1"][..],
+        &["allow", me[0], me[1], "requests"],
+        &["on"],
         &["on", me[0]],
         &["allow", me[0], me[1], "pages"],
         &["limit", me[0], me[1], "calls", "1001"],
         &["task", "add", me[0], me[1], "daily", "09:00", "T", "Do it"],
         &["delete", "all"],
+        &["site", "add", me[1], "docs.example"],
+        &["tree", "add", me[1], "folder-1"],
+        &["read-only", me[0], me[1], "off"],
+        &["tool", me[0], me[1], "draft.create", "on"],
     ] {
         let out = place.owner(args);
         assert_eq!(out.status.code(), Some(1), "{args:?}");
         assert!(String::from_utf8_lossy(&out.stderr).contains("Nothing was changed"));
     }
-    place.says(&["limit", me[0], me[1], "calls", "3"]);
+    place.says(&["limit", me[0], me[1], "calls", "300"]);
     assert_eq!(place.owner(&["off", "claude"]).status.code(), Some(3));
     assert_eq!(place.owner(&["nonsense"]).status.code(), Some(2));
     // The page tools ask in the same way as a person, and get one fixed word.
@@ -242,6 +268,11 @@ fn widening_needs_a_terminal() {
         (Some(3), &b"not_allowed"[..])
     );
     assert_eq!(place.says(&["pages", me[0], me[1]]).trim(), "no");
+    assert_eq!(
+        place.says(&["allowed", me[0], me[1], "requests"]).trim(),
+        "yes"
+    );
+    assert_eq!(place.says(&["choices", me[0], me[1], "site"]), "");
 }
 
 #[test]

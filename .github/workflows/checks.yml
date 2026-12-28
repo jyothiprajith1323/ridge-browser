@@ -51,10 +51,13 @@ jobs:
       - run: node --check apps/dashboard/app.js
       - run: node --test apps/companion/tests/background.test.js apps/companion/tests/core.test.js apps/companion/tests/links.test.js apps/companion/tests/manifest.test.js apps/companion/tests/portable.test.js
       - run: node scripts/check_tokens.mjs
+      # The owner's side with pretend services, for the end-to-end test of the sending program.
+      - run: cargo build --release --locked --offline --example pretend_ridge
       # Headless runner, experimental adapter and client registration: no browser, client or model.
-      - run: node --test integrations/headless/headless.test.ts integrations/headless/site.test.ts integrations/experimental/ridge_browser_mcp.test.ts integrations/register/register.test.ts
+      - run: node --test integrations/headless/headless.test.ts integrations/headless/site.test.ts integrations/experimental/ridge_browser_mcp.test.ts integrations/register/register.test.ts "integrations/connect/*.test.ts"
         env:
           RIDGE_BINARY: ${{ github.workspace }}/target/release/ridge${{ runner.os == 'Windows' && '.exe' || '' }}
+          RIDGE_PRETEND: ${{ github.workspace }}/target/release/examples/pretend_ridge${{ runner.os == 'Windows' && '.exe' || '' }}
   # The desktop windows are optional and built separately. These tests are headless: they need no
   # display, and their input is simulated.
   desk:
@@ -147,7 +150,7 @@ jobs:
           global-json-file: apps/native-shell/global.json
       - name: Locked restore and build
         run: |
-          $projects = "tests/Ridge.Shell.Tests", "tests/Ridge.Profiles.Tests", "src/Ridge.Profiles.Tool", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live", "bench/Ridge.Shell.Bench", "tests/Ridge.Experience.Tests", "preview/Ridge.Preview"
+          $projects = "tests/Ridge.Shell.Tests", "tests/Ridge.Profiles.Tests", "src/Ridge.Profiles.Tool", "src/Ridge.Preflight", "src/Ridge.Shell", "live/Ridge.Shell.Live", "bench/Ridge.Shell.Bench", "tests/Ridge.Experience.Tests", "preview/Ridge.Preview", "live-profiles/Ridge.Profiles.Live"
           foreach ($project in $projects) {
             dotnet restore $project --locked-mode
             if ($LASTEXITCODE -ne 0) { throw "restore $project" }
@@ -176,11 +179,20 @@ jobs:
           name: ridge-scenes
           path: ${{ runner.temp }}/ridge-scenes
           retention-days: 7
-      - name: The live script parses
+      - name: The live scripts parse
         run: |
-          $errors = $null
-          [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path scripts/live-check.ps1), [ref]$null, [ref]$errors) | Out-Null
-          if ($errors) { $errors; throw "live-check.ps1 does not parse" }
+          foreach ($script in "scripts/live-check.ps1", "live-profiles/sandbox/sandbox-run-profiles.ps1") {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors; throw "$script does not parse" }
+          }
+      - name: The profile check refuses to run outside its Sandbox
+        if: runner.os == 'Windows'
+        run: |
+          $out = & live-profiles/Ridge.Profiles.Live/bin/Release/net10.0-windows/Ridge.Profiles.Live.exe | Out-String
+          $out
+          if ($LASTEXITCODE -ne 2 -or $out -notmatch "BLOCKED") { throw "expected BLOCKED (2), got $LASTEXITCODE" }
+          $global:LASTEXITCODE = 0
   # Hosted Windows runners are elevated, so the only live behaviour they can show is refusal. A pass
   # here is NOT acceptance of the prototype.
   native-refusal:

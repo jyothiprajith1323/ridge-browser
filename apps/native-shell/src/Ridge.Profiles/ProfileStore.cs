@@ -146,18 +146,14 @@ public sealed partial class ProfileStore
     }
 
     /// <summary>
-    /// Opens the target first, then closes the current profile. If the target cannot be opened, or
-    /// the current one's views cannot be closed, the current profile stays open and usable.
+    /// The numbers of a profile's account checklist, and no label. It takes no lock and writes nothing,
+    /// so it also works for a profile that is open: the file is only ever replaced whole.
     /// </summary>
-    /// <param name="closeViews">Must return only when the current profile's engine has stopped.</param>
-    public OpenProfile Switch(OpenProfile current, ProfileId id, Action closeViews)
+    public Progress Progress(ProfileId id)
     {
-        if (current.Id == id) return current;
-        var next = Open(id);
-        try { closeViews(); }
-        catch { next.Dispose(); throw; }
-        current.Dispose();
-        return next;
+        var folder = Path.Combine(Existing(id), Shell);
+        if (Directory.Exists(folder) && Files.IsLink(folder)) throw new ProfileException(Problem.Redirected);
+        return MigrationPlan.ProgressIn(folder);
     }
 
     /// <summary>

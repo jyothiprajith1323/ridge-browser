@@ -18,9 +18,38 @@ Developer previews only; nothing here is a release. Each version's details are i
 ### Groundwork for 0.12, not used by the window
 
 - A profile library: separate browser data per profile, guest and agent sessions that leave nothing, recovery from interrupted changes, settings-only backup.
+- One profile service for the window ([profile API](docs/profile-api.md)), and a check with a real WebView2 in Windows Sandbox. Built, not run.
 - A resumable account checklist, simulated only. Real accounts are off by a constant. Google does not allow sign-in in WebView2.
 - MCP: the same four tools, now with instructions, clearer descriptions and read-only hints.
 - Registration of the MCP server with Claude Code and Codex, with removal; a headless runner for packaged pages; an experimental browser adapter, off by default.
+
+### Assistants page, newer protocol and upgrade
+
+- `ridge assistant page` gives the window everything about each assistant. New for the owner: read-only, single tools off, disconnect and emergency stop.
+- All three servers also speak MCP 2026-07-28.
+- `upgrade.ts` moves the registered entries to a new build and back.
+- An approved text, picture or event runs through to a pretend service in one test. Events can be created and changed, and Drive folders can include what is below.
+- Not used by the window yet.
+
+### Calendar and files
+
+- Read the calendar, and text files in Drive folders the owner picks, against a pretend Google. Each has its own permission, off at first, and a daily limit.
+
+### LinkedIn and Instagram
+
+- An approved text can be published once, against a pretend LinkedIn and Instagram. The owner picks the account and picture during review. Constants refuse both real services, and `send` does not start the publishing program.
+
+### Mail
+
+- Search and read mail, and put a draft into Drafts, against a pretend Gmail. Nothing sends, and a constant refuses every real account.
+
+### Reading listed websites
+
+- A separate program reads pages of websites the owner has listed, as text. Built against a pretend server: a constant refuses every real website, and setup does not install it.
+
+### Requests and approval
+
+- An assistant can ask the owner to let one draft go. The owner reads it in a terminal and types a code; it holds for one use and ten minutes. The only destination, `practice`, goes nowhere. Workspaces of the first version are upgraded when opened.
 
 ### Assistant workspace
 

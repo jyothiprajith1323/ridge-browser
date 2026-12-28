@@ -76,12 +76,26 @@ public sealed class MigrationPlan
 
     public IReadOnlyList<AccountStep> Steps => steps;
 
-    public Progress Progress => new(
+    public Progress Progress => Count(steps);
+
+    private static Progress Count(List<AccountStep> steps) => new(
         steps.Count,
         steps.Count(s => s.State == StepState.SignedIn),
         steps.Count(s => s.State == StepState.Skipped),
         steps.Count(s => s.State == StepState.Failed),
         steps.Count(s => s.State is not (StepState.SignedIn or StepState.Skipped)));
+
+    internal static Progress ProgressIn(string shellState)
+    {
+        var file = Path.Combine(shellState, FileName);
+        return Count(File.Exists(file) ? Read(file) : []);
+    }
+
+    private static List<AccountStep> Read(string file)
+    {
+        var stored = Files.Read<Stored>(file, Limit);
+        return stored.Version == 1 && Valid(stored.Accounts) ? stored.Accounts : throw new ProfileException(Problem.BadFile);
+    }
 
     /// <summary>
     /// Loads the plan of an open profile, whose lock makes this the only writer. A sign-in that was
@@ -92,9 +106,7 @@ public sealed class MigrationPlan
         var file = Path.Combine(profile.ShellState, FileName);
         File.Delete(file + ".new");
         if (!File.Exists(file)) return new MigrationPlan(profile, file, []);
-        var stored = Files.Read<Stored>(file, Limit);
-        if (stored.Version != 1 || !Valid(stored.Accounts)) throw new ProfileException(Problem.BadFile);
-        var plan = new MigrationPlan(profile, file, stored.Accounts);
+        var plan = new MigrationPlan(profile, file, Read(file));
         if (plan.steps.Any(s => s.State == StepState.SigningIn))
             plan.Save(plan.steps.Select(s => s.State == StepState.SigningIn ? s with { State = StepState.Interrupted } : s));
         return plan;

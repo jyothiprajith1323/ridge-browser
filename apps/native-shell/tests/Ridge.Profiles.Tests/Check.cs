@@ -22,6 +22,10 @@ internal static class Check
         throw new InvalidOperationException($"was not refused with {problem}");
     }
 
+    public static void Refused(Problem problem, Func<Task> body) => Refused(problem, () => body().GetAwaiter().GetResult());
+
+    public static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
+
     public static void Scratch(Action<string> body)
     {
         var folder = Directory.CreateTempSubdirectory("ridge-profiles-test-").FullName;

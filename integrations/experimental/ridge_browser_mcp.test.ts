@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -82,7 +82,7 @@ test("addresses, extra arguments and unknown tools are refused", async () => {
 test("order and form are checked", async () => {
   const c = client({ runner: quick });
   c.input.write("junk\n[]\nnull\n{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}\n");
-  c.send({ id: 2, method: "server/discover" }, { id: 1.5, method: "ping" }, { id: 3, method: "ping" });
+  c.send({ id: 2, method: "tools/list" }, { id: 1.5, method: "ping" }, { id: 3, method: "ping" });
   await tick();
   const r = c.replies();
   assert.deepEqual(r.slice(0, 4).map((x) => x.error.code), [-32700, -32600, -32600, -32600]);
@@ -176,7 +176,7 @@ const pageCall = (id: number | string, name = "page.check") => ({ id, method: "t
 function owner(allowed = () => true) {
   const seen: string[] = [];
   const word = async (tool: string) => { seen.push(tool); await tick(); return allowed() ? "ok" : "switched_off"; };
-  return { seen, gate: { open: async () => allowed(), permit: word, result: async (outcome: string) => { seen.push(outcome); return true; } } };
+  return { seen, gate: { offered: async () => (allowed() ? ["page.list", "page.check", "page.screenshot"] : []), permit: word, result: async (outcome: string) => { seen.push(outcome); return true; } } };
 }
 
 test("the owner's stop reaches the calls that wait", async (t) => {
@@ -210,7 +210,7 @@ test("a slow answer from Ridge holds up neither a ping nor a cancellation nor th
   t.after(() => rmSync(folder, { recursive: true }));
   const s = slow();
   const never = (signal: AbortSignal) => new Promise<string>((done) => signal.addEventListener("abort", () => done("unavailable")));
-  const gate = { open: async () => true, permit: (_: string, signal: AbortSignal) => never(signal), result: async () => true };
+  const gate = { offered: async () => [], permit: (_: string, signal: AbortSignal) => never(signal), result: async () => true };
   const c = await ready({ runner: s.runner, pages: { site: new Site(realpathSync(folder)), gate } });
   c.send(pageCall(1), pageCall(2, "page.list"), { id: 3, method: "ping" });
   await tick();
@@ -231,11 +231,61 @@ test("it understands the real program", { skip: !process.env.RIDGE_BINARY }, asy
   assert.equal(spawnSync(ridge, ["assistant", "--workspace", space, "enroll", "claude-code", "personal"]).status, 0);
   const gate = ridgeGate(ridge, space, "claude-code", "personal");
   const { signal } = new AbortController();
-  assert.equal(await gate.open(signal), false);
+  assert.deepEqual((await gate.offered(signal)).filter((n) => n.startsWith("page.")), []);
   assert.equal(await gate.permit("check", signal), "not_allowed");
   assert.equal(await gate.permit("nonsense", signal), "invalid");
   assert.equal(await gate.result("ok"), true);
   assert.equal(await gate.result("nonsense"), false);
   const gone = ridgeGate(ridge, join(base, "none"), "claude-code", "personal");
   assert.equal(await gone.permit("check", signal), "unavailable");
+});
+
+test("the newer version of the protocol needs no start", async () => {
+  const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+  const c = client({ runner: quick });
+  const newer = (id: number, method: string, params: object = {}, more: object = {}) => ({ id, method, params: { ...params, _meta: { ...meta, ...more } } });
+  c.send(newer(1, "server/discover"), newer(2, "tools/list"), newer(3, "tools/call", { name: "fixture.title", arguments: { fixture: "dashboard" } }),
+    newer(4, "tools/list", {}, { "io.modelcontextprotocol/protocolVersion": "2030-01-01" }), { id: 5, method: "server/discover" }, newer(6, "initialize"), { id: 7, method: "tools/list" });
+  await tick();
+  assert.deepEqual(c.of(1).result.supportedVersions, ["2026-07-28"]);
+  assert.deepEqual([c.of(2).result.ttlMs, c.of(2).result.cacheScope, c.of(2).result.tools.length], [0, "private", 1]);
+  assert.equal(c.of(3).result.resultType, "complete");
+  assert.equal(c.of(3).result._meta["io.modelcontextprotocol/serverInfo"].name, "ridge-browser-experimental");
+  assert.deepEqual([4, 5, 6, 7].map((id) => c.of(id).error.code), [-32022, -32602, -32601, -32002]);
+});
+
+const real = process.env.RIDGE_BINARY;
+test("the owner sees both programs and can end them", { skip: !real }, async (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "ridge-attend-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const space = join(base, "w");
+  mkdirSync(join(base, "site"));
+  const owner = (...args: string[]) => spawnSync(real!, ["assistant", "--workspace", space, ...args], { encoding: "utf8" }).stdout;
+  owner("enroll", "claude-code", "personal");
+  const who = ["--ridge", real!, "--workspace", space, "--as", "claude-code", "--profile", "personal"];
+  const children = [spawn(process.execPath, [program, "--enable-experimental", "--pages", join(base, "site"), ...who]),
+    spawn(process.execPath, [join(import.meta.dirname, "../connect/ridge_connect_mcp.ts"), ...who])];
+  const ended = children.map((c) => new Promise<number | null>((done) => c.on("exit", done)));
+  const kinds = () => JSON.parse(owner("page")).assistants[0].sessions.map((s: any) => s.kind).sort();
+  for (let i = 0; i < 200 && kinds().length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(kinds(), ["connect", "pages"]);
+  owner("stop");
+  assert.deepEqual(await Promise.all(ended), [0, 0]);
+  assert.deepEqual(kinds(), []);
+});
+
+test("both programs answer a client that closes its side at once", { skip: !real }, (t) => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), "ridge-short-")));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const space = join(base, "w");
+  mkdirSync(join(base, "site"));
+  assert.equal(spawnSync(real!, ["assistant", "--workspace", space, "enroll", "claude-code", "personal"]).status, 0);
+  const who = ["--ridge", real!, "--workspace", space, "--as", "claude-code", "--profile", "personal"];
+  const input = [{ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } }, { method: "notifications/initialized" }, { id: 2, method: "tools/list" }]
+    .map((m) => JSON.stringify({ jsonrpc: "2.0", ...m }) + "\n").join("");
+  for (const args of [[program, "--enable-experimental", "--pages", join(base, "site"), ...who], [join(import.meta.dirname, "../connect/ridge_connect_mcp.ts"), ...who]]) {
+    const out = spawnSync(process.execPath, args, { encoding: "utf8", input, timeout: 60_000 });
+    assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(JSON.parse(out.stdout.trim().split("\n")[1]).result.tools, [], "nothing is allowed yet, and that is an answer");
+  }
 });

@@ -68,3 +68,7 @@ The terminal is the weakest point: anything that can type into it, including ter
 1. The reviewer runs as a separate OS principal, with the credential store and database outside the agent user's write access.
 2. The operation is shown by something the agent user cannot alter, ideally a second device.
 3. Then add a user-verifying authenticator that signs the binding digest, with a tested denial for every failure above.
+
+## Note, 2026-12-27
+
+The owner asked for approval of assistant drafts. The [plan](mcp-large-plan.md) adds a typed code in the terminal for the destination `practice`, which writes nowhere. This record is unchanged: it is no protection against a program of the same user, there is no graphical approval, and nothing real may be sent until the approving side runs as a separate principal or on a second device.

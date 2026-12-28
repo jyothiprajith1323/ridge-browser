@@ -15,17 +15,18 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Site } from "../headless/site.ts";
 import {
-  AS, enroll, home, install, NAME, PAGES, pageScript, place, profileOf, PROFILES, put, status, Stop, uninstall, verify, workspace, type Client,
+  AS, enroll, home, install, NAME, PAGES, pageScript, place, profileOf, PROFILES, put, registered, status, Stop, uninstall, verify, workspace, type Client,
 } from "../register/register.ts";
+import { apply, follow } from "./upgrade.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const windows = process.platform === "win32";
 const PROGRAM = windows ? "ridge.exe" : "ridge";
 /** What the page tools need, relative to the checkout. */
-const PAGE_FILES = ["integrations/package.json", "integrations/headless/headless.ts", "integrations/headless/site.ts", "integrations/experimental/ridge_browser_mcp.ts"];
-const PACK_FILES = [...PAGE_FILES, "integrations/register/register.ts", "integrations/setup/setup.ts"];
+const PAGE_FILES = ["integrations/package.json", "integrations/mcp.ts", "integrations/headless/headless.ts", "integrations/headless/site.ts", "integrations/experimental/ridge_browser_mcp.ts"];
+const PACK_FILES = [...PAGE_FILES, "integrations/register/register.ts", "integrations/setup/setup.ts", "integrations/setup/upgrade.ts"];
 
-function found(): Client[] {
+export function found(): Client[] {
   return (["claude", "codex"] as const).filter((name) =>
     spawnSync(windows ? `${name}.exe` : name, ["--version"], { encoding: "utf8", timeout: 60_000, cwd: homedir() }).status === 0);
 }
@@ -42,7 +43,7 @@ function program(given: string): string {
 }
 
 /** One place that does not change with each build, for the owner's own commands. */
-function ownerCopy(ridge: string): string {
+export function ownerCopy(ridge: string): string {
   const target = join(home(), "bin", PROGRAM);
   const same = existsSync(target) && readFileSync(target).equals(readFileSync(ridge));
   if (!same) {
@@ -55,12 +56,13 @@ function ownerCopy(ridge: string): string {
   return target;
 }
 
-/** Copies the page tools under a name made from their content, so a running session keeps its own. */
-function pageTools(): string {
+/** Copies the page tools under a name made from their content, so a running session keeps its own. `dry` only says where. */
+export function pageTools(dry = false): string {
   const hash = createHash("sha256");
   for (const file of PAGE_FILES) hash.update(readFileSync(join(ROOT, file)));
   const script = pageScript(hash.digest("hex").slice(0, 16));
   const folder = resolve(dirname(script), "../..");
+  if (dry) return script;
   for (const file of PAGE_FILES) {
     const target = join(folder, file);
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
@@ -127,25 +129,40 @@ async function main(args: string[]): Promise<number> {
   }
   const source = program(binary);
   if (!isAbsolute(source) || !existsSync(source)) throw new Stop("The program was not found.");
+  // What is registered already moves together first, because the entries share one workspace.
+  if (clients.some((name) => { try { return [NAME, PAGES].some((server) => registered(name, server as typeof NAME)); } catch { return false; } })) {
+    for (const line of await apply(source, "")) console.log(line);
+  }
   const mine = ownerCopy(place(source, false));
   const chosen = new Map<Client, string>();
   for (const name of clients) {
     // An update keeps the profile that is registered. Only `--profile` changes it.
     let use = profile;
-    try { use ||= profileOf(name) || "personal"; } catch { use = "personal"; } // the next step says why it fails
+    if (!use) {
+      const before = failures;
+      await step(name, () => { use = profileOf(name) || "personal"; return "Its registration was read."; });
+      if (failures > before) continue; // a guess could move it to another profile
+    }
     chosen.set(name, use);
-    await step(name, () => install(name, source, false, use));
+    // One step with the change, so that a rollback knows what is there now.
+    const followed = (server: typeof NAME | typeof PAGES, change: () => string) => () => {
+      const before = registered(name, server);
+      const said = change();
+      follow(name, server, before, place(source, true));
+      return said;
+    };
+    await step(name, followed(NAME, () => install(name, source, false, use)));
     await step(`${name}, connection`, () => verify(name));
     if (!folder) continue;
-    await step(`${name}, page checks`, () => put(name, PAGES, () => {
-      const ridge = place(source, false);
-      const script = pageTools();
-      return { command: process.execPath, args: [script, "--enable-experimental", "--pages", folder, "--ridge", ridge, ...enroll(ridge, name, use)] };
-    }));
+    await step(`${name}, page checks`, followed(PAGES, () => put(name, PAGES, (only) => {
+      const ridge = place(source, only);
+      const who = only ? ["--workspace", workspace(), "--as", AS[name], "--profile", use] : enroll(ridge, name, use);
+      return { command: process.execPath, args: [pageTools(only), "--enable-experimental", "--pages", folder, "--ridge", ridge, ...who] };
+    })));
   }
   const say = windows ? `& "${mine}"` : `"${mine}"`;
   console.log(`\nStart a new session to see the tools.\nYour own command:  ${say} assistant status`);
-  if (folder) for (const name of clients) console.log(`To allow page checks:  ${say} assistant allow ${AS[name]} ${chosen.get(name)} pages`);
+  if (folder) for (const name of chosen.keys()) console.log(`To allow page checks:  ${say} assistant allow ${AS[name]} ${chosen.get(name)} pages`);
   return failures ? 1 : 0;
 }
 

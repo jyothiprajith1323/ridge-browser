@@ -4,7 +4,7 @@ namespace Ridge.Profiles;
 public enum Problem
 {
     Redirected, NotOurs, RealBrowserData, Overlapping, Busy, InUse, Unknown, BadName, NameTaken, TooMany,
-    NotConfirmed, Damaged, Linked, BadFile, FileExists, NotAllowed, NotAccepted,
+    NotConfirmed, Damaged, Linked, BadFile, FileExists, NotAllowed, NotAccepted, Changing, EngineRunning, Disk,
 }
 
 public sealed class ProfileException(Problem problem) : Exception(Text(problem))
@@ -30,6 +30,9 @@ public sealed class ProfileException(Problem problem) : Exception(Text(problem))
         Problem.FileExists => "The file already exists.",
         Problem.NotAllowed => "That step does not follow from the current state.",
         Problem.NotAccepted => "Ridge has not passed its security acceptance, so no real account can be used.",
+        Problem.Changing => "Ridge is still opening, closing or changing a profile. Wait a moment.",
+        Problem.EngineRunning => "The browser engine has not stopped, so nothing was closed or deleted. Try again.",
+        Problem.Disk => "Ridge could not read or write its files. Check the free space and try again.",
         _ => "The request was refused.",
     };
 }

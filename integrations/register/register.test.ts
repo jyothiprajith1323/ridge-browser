@@ -14,18 +14,32 @@ const posix = { skip: process.platform === "win32" }; // the stand-ins are scrip
 const real = { skip: process.env.RIDGE_REAL_CLIENTS !== "1" };
 
 const SERVER = `#!${process.execPath}
-if (process.argv[2] === "assistant") process.exit(process.env.FAKE_NO_SPACE ? 1 : 0);
-const space = process.argv.includes("--workspace");
+const FORM = 2, fs = require("node:fs"), at = process.argv.indexOf("--workspace");
+const space = at !== -1, file = space && process.argv[at + 1] + "/assistant.db";
+// The workspace is only its version number, where SQLite has it.
+const form = () => (file && fs.existsSync(file) ? fs.readFileSync(file).readUInt32BE(60) : 0);
+const write = (n) => { fs.mkdirSync(process.argv[at + 1], { recursive: true }); const b = Buffer.alloc(64); b.writeUInt32BE(n, 60); fs.writeFileSync(file, b); };
+if (process.argv[2] === "assistant") {
+  const [command, value] = process.argv.slice(at + 2);
+  if (process.env.FAKE_NO_SPACE) process.exit(1);
+  if (command === "enroll") { if (form() > FORM) process.exit(1); write(FORM); if (process.env.FAKE_KILL) process.kill(process.ppid, "SIGKILL"); }
+  if (command === "status" && form() < FORM) { console.log("older"); process.exit(3); }
+  if (command === "step-back") { if (process.env.FAKE_BUSY) { console.log("connected"); process.exit(3); } write(Number(value)); console.log("ok"); }
+  process.exit(0);
+}
+if (space && form() !== FORM) process.exit(1);
 const tools = space ? ["help.list", "help.read", ...process.env.FAKE_EXTRA ? ["shell.run"] : []] : (process.env.FAKE_TOOLS ?? "draft.cancel,draft.create,draft.list,guide.read").split(",");
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
+  if (m.method === "server/discover") return console.log(JSON.stringify(process.env.FAKE_OLD ? { id: 1, error: {} } : { id: 1, result: { supportedVersions: ["2026-07-28"] } }));
   if (m.id === 1) console.log(JSON.stringify({ id: 1, result: { serverInfo: { name: space ? "ridge-workspace" : "ridge-fixture" } } }));
   if (m.id === 2) console.log(JSON.stringify({ id: 2, result: { tools: tools.map((name) => ({ name })) } }));
 });
 `;
 const CLAUDE = `#!${process.execPath}
 const fs = require("node:fs"), file = process.env.CLAUDE_CONFIG_DIR + "/.claude.json";
-const [, action, name, json] = process.argv.slice(2);
+const [first, action, name, json] = process.argv.slice(2);
+if (first === "--version") process.exit(0);
 // Breaks from the first add on, as if the client had been removed or hung half way through.
 if (process.env.FAKE_BREAK && action === "add-json" && !fs.existsSync(process.env.FAKE_BREAK)) { fs.writeFileSync(process.env.FAKE_BREAK, ""); process.exit(1); }
 const c = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {};
@@ -37,6 +51,22 @@ if (action === "add-json") {
 } else if (action === "remove") { if (!c.mcpServers[name]) process.exit(1); delete c.mcpServers[name]; }
 else if (action === "get") { console.log("Status: Connected"); process.exit(0); }
 fs.writeFileSync(file, JSON.stringify(c));
+`;
+
+// A config.toml in the form that Codex writes, its three commands and its app server.
+const CODEX = `#!${process.execPath}
+const fs = require("node:fs"), file = process.env.CODEX_HOME + "/config.toml";
+const a = process.argv.slice(2);
+if (a[0] === "--version") process.exit(0);
+if (process.env.CODEX_BROKEN) process.exit(1);
+const read = () => { const all = {}; let n; for (const l of (fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "").split("\\n")) { const h = /^\\[mcp_servers\\.(.+)\\]/.exec(l); if (h) all[n = h[1]] = {}; else if (l.includes("=")) all[n][l.split(" = ")[0]] = JSON.parse(l.split(" = ").slice(1).join(" = ")); } return all; };
+const save = (all) => fs.writeFileSync(file, Object.entries(all).map(([n, e]) => "[mcp_servers." + n + "]\\ncommand = " + JSON.stringify(e.command) + "\\nargs = " + JSON.stringify(e.args) + "\\n").join("\\n"));
+if (a[0] === "mcp") { const all = read(); if (process.env.CODEX_FAIL && a[1] === "add") process.exit(1);
+  if (a[1] === "list") console.log(JSON.stringify(Object.entries(all).map(([name, e]) => ({ name, transport: { type: "stdio", ...e } }))));
+  if (a[1] === "add") { all[a[2]] = { command: a[4], args: a.slice(5) }; save(all); }
+  if (a[1] === "remove") { delete all[a[2]]; save(all); }
+  process.exit(0); }
+require("node:readline").createInterface({ input: process.stdin }).on("line", (l) => { const m = JSON.parse(l); if (m.id === 1) console.log(JSON.stringify({ id: 1, result: {} })); if (m.id === 2) console.log(JSON.stringify({ id: 2, result: { data: [{ name: m.params.serverName, tools: { a: { name: "help.list" }, b: { name: "help.read" } } }] } })); });
 `;
 
 function setup(t: { after: (f: () => void) => void }, binary?: string) {
@@ -169,6 +199,10 @@ test("setup registers what it finds, repeats without a change, and removes only 
   assert.equal(run("--binary", server, "--profile", "company").status, 0);
   assert.equal(run("--binary", server).status, 0);
   assert.equal(profile(), "company", "running it again does not move it");
+  const good = readFileSync(config, "utf8");
+  writeFileSync(config, "{ broken");
+  assert.match(run("--binary", server).stdout, /claude: FAILED\. Claude Code's configuration cannot be read/);
+  writeFileSync(config, good);
   mkdirSync(join(base, "site"));
   if (process.platform === "linux") {
     const pages = run("--binary", server, "--pages", join(base, "site"));
@@ -187,6 +221,176 @@ test("setup registers what it finds, repeats without a change, and removes only 
   const out = spawnSync(process.execPath, [join(packed, "integrations/setup/setup.ts")], { encoding: "utf8", env: {
     PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home2"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex") } });
   assert.equal(out.status, 0, out.stdout + out.stderr);
+});
+
+const upgradeProgram = join(import.meta.dirname, "../setup/upgrade.ts");
+test("an upgrade keeps what an entry is, can be repeated, and can be taken back", posix, (t) => {
+  const { base, call, server, config } = setup(t);
+  const run = (args: string[], env = {}) => spawnSync(process.execPath, [upgradeProgram, ...args], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), ...env } });
+  const read = () => JSON.parse(readFileSync(config, "utf8"));
+  writeFileSync(config, seed);
+  assert.match(run(["--binary", server]).stderr, /nothing to upgrade/);
+  call(["install", "claude", "--binary", server]);
+  const old = read();
+  const newer = join(base, "newer");
+  writeFileSync(newer, SERVER + "// a newer build\n", { mode: 0o700 });
+
+  assert.match(run(["--check", "--binary", newer]).stdout, /claude, ridge: keeps nothing\. It would get the new build\./);
+  assert.match(run(["--binary", newer], { FAKE_OLD: "1" }).stderr, /does not answer in version/);
+  assert.match(run(["--rollback"]).stderr, /no upgrade to take back/);
+  assert.deepEqual(read(), old);
+
+  // The client breaks half way: the old entry is back.
+  const broken = run(["--binary", newer], { FAKE_BREAK: join(base, "broken") });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /Everything was taken back/);
+  assert.deepEqual(read(), old);
+
+  const done = run(["--binary", newer]);
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /upgraded, and claude connected to it \(keeps nothing\)/);
+  const now = read();
+  assert.notEqual(now.mcpServers.ridge.command, old.mcpServers.ridge.command);
+  assert.deepEqual(now.mcpServers.ridge.args, ["mcp"], "drafts are not kept without being asked");
+  assert.match(run(["--binary", newer]).stdout, /Already at this build/);
+  assert.deepEqual(read(), now);
+
+  assert.match(run(["--rollback"]).stdout, /earlier build is registered again/);
+  assert.deepEqual(read(), old);
+  assert.equal(run(["--rollback"]).status, 1);
+
+  // Keeping drafts is a choice of its own, and goes back too.
+  assert.equal(run(["--binary", newer, "--keep-drafts", "company"]).status, 0);
+  assert.equal(read().mcpServers.ridge.args.at(-1), "company");
+  assert.deepEqual(read().mcpServers.other, old.mcpServers.other);
+  // An entry that someone changed since is not overwritten.
+  for (const [at, value] of [[6, "research"], [4, "somebody"]] as const) {
+    const changed = read();
+    changed.mcpServers.ridge.args[at] = value;
+    writeFileSync(config, JSON.stringify(changed));
+    assert.match(run(["--rollback"]).stderr, /changed after the upgrade/);
+    assert.deepEqual(read(), changed);
+  }
+  // A program that was altered is no way back, so nothing starts.
+  writeFileSync(config, JSON.stringify(old));
+  writeFileSync(old.mcpServers.ridge.command, SERVER + "// altered\n");
+  assert.match(run(["--binary", newer]).stderr, /missing or was changed/);
+  assert.deepEqual(read(), old);
+  assert.equal(run(["--binary", newer, "--keep-drafts", "other"]).status, 2);
+});
+
+test("an upgrade of the shared workspace is never left half done", posix, (t) => {
+  const { base, call, server, config } = setup(t);
+  const run = (args: string[], env = {}, script = upgradeProgram) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), ...env } });
+  const entry = () => JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge;
+  const form = () => readFileSync(join(base, "home", "assistant", "assistant.db")).readUInt32BE(60);
+  const works = () => assert.match(call(["verify", "claude"]).stdout, /connected/);
+  writeFileSync(config, seed);
+  call(["install", "claude", "--binary", server, "--profile", "company"]);
+  const old = entry();
+  assert.equal(form(), 2);
+  const newer = join(base, "newer");
+  writeFileSync(newer, SERVER.replace("FORM = 2", "FORM = 3"), { mode: 0o700 });
+
+  // A setting added by hand stops every way in before anything is touched.
+  const add = (more: object) => { const c = JSON.parse(readFileSync(config, "utf8")); c.mcpServers.ridge = { ...c.mcpServers.ridge, ...more }; writeFileSync(config, JSON.stringify(c)); };
+  add({ alwaysLoad: true });
+  for (const out of [run(["--binary", newer]), run(["--binary", newer], {}, setupProgram), call(["install", "claude", "--binary", newer])]) {
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /added by hand/);
+    assert.equal(form(), 2);
+  }
+  add({ alwaysLoad: undefined });
+  assert.deepEqual(entry(), old);
+  // The single step would leave another entry behind, so it refuses too.
+  assert.match(call(["install", "claude", "--binary", newer]).stderr, /Use upgrade\.ts/);
+  works();
+
+  // Cut short after the workspace has moved, then done again, then taken back.
+  assert.equal(run(["--binary", newer], { FAKE_KILL: "1" }).signal, "SIGKILL");
+  assert.equal(form(), 3);
+  const again = run(["--binary", newer]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(form(), 3);
+  works();
+  // Refused as a whole while an assistant is connected, or after a change by hand.
+  const upgraded = entry();
+  assert.match(run(["--rollback"], { FAKE_BUSY: "1" }).stderr, /still connected/);
+  add({ alwaysLoad: true });
+  assert.match(run(["--rollback"]).stderr, /added by hand/);
+  add({ alwaysLoad: undefined });
+  assert.deepEqual([entry(), form()], [upgraded, 3]);
+  assert.equal(run(["--rollback"]).status, 0);
+  assert.deepEqual([entry(), form()], [old, 2]);
+  works();
+  assert.match(run(["--rollback"]).stderr, /no upgrade to take back/);
+
+  // Setup takes the same way.
+  const setUp = run(["--binary", newer], {}, setupProgram);
+  assert.equal(setUp.status, 0, setUp.stdout + setUp.stderr);
+  assert.deepEqual([form(), entry().args.at(-1)], [3, "company"]);
+  assert.equal(run(["--rollback"]).status, 0);
+  works();
+});
+
+test("a rollback knows what the owner and setup did since the upgrade", posix, (t) => {
+  const { base, call, server, config } = setup(t);
+  const later = () => { writeFileSync(join(base, "bin", "codex"), CODEX, { mode: 0o700 }); };
+  const run = (args: string[], env = {}, script = upgradeProgram) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: {
+    PATH: join(base, "bin"), HOME: base, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex"), ...env } });
+  const register = (args: string[], env = {}) => run(args, env, program);
+  const good = (out: { status: number | null; stdout: string; stderr: string }) => { assert.equal(out.status, 0, out.stdout + out.stderr); return out.stdout; };
+  const claude = () => JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge;
+  const toml = join(base, "codex", "config.toml");
+  const codex = () => (existsSync(toml) ? readFileSync(toml, "utf8") : "");
+  const form = () => readFileSync(join(base, "home", "assistant", "assistant.db")).readUInt32BE(60);
+  const newer = join(base, "newer");
+  writeFileSync(newer, SERVER.replace("FORM = 2", "FORM = 3"), { mode: 0o700 });
+  writeFileSync(config, seed);
+  call(["install", "claude", "--binary", server, "--profile", "company"]);
+  const old = claude();
+
+  // Setup upgrades one, adds the other and changes the profile. All of it goes back.
+  later();
+  good(run(["--binary", newer, "--profile", "personal"], {}, setupProgram));
+  assert.equal(claude().args.at(-1), "personal");
+  assert.match(codex(), /mcp_servers\.ridge\]/);
+  assert.match(good(run(["--rollback"])), /codex, ridge: removed/);
+  assert.deepEqual([claude(), codex().includes("ridge"), form()], [old, false, 2]);
+
+  // One that the owner removed stays removed.
+  good(register(["install", "codex", "--binary", server, "--profile", "company"]));
+  const before = codex();
+  good(run(["--binary", newer]));
+  good(register(["uninstall", "codex"]));
+  good(run(["--rollback"]));
+  assert.deepEqual([claude(), codex().includes("ridge"), form()], [old, false, 2]);
+
+  // One that was added by itself is named, and nothing moves.
+  good(run(["--binary", newer]));
+  good(register(["install", "codex", "--binary", newer, "--profile", "company"]));
+  assert.match(run(["--rollback"]).stderr, /of codex was added after the upgrade/);
+  assert.equal(form(), 3);
+  good(register(["uninstall", "codex"]));
+  good(run(["--rollback"]));
+
+  // A client that cannot be read counts as one that needs the earlier form.
+  good(register(["install", "codex", "--binary", server, "--profile", "company"]));
+  assert.equal(codex(), before);
+  assert.match(register(["install", "claude", "--binary", newer], { CODEX_BROKEN: "1" }).stderr, /Use upgrade\.ts/);
+  assert.equal(form(), 2);
+
+  // A rollback that a client stopped half way is finished by the next run.
+  good(run(["--binary", newer]));
+  assert.equal(run(["--rollback"], { CODEX_FAIL: "1" }).status, 1);
+  assert.equal(form(), 2);
+  good(run(["--binary", newer]));
+  assert.equal(form(), 3);
+  for (const name of ["claude", "codex"]) assert.match(good(register(["verify", name])), /connected/);
+  good(run(["--rollback"]));
+  assert.deepEqual([claude(), codex(), form()], [old, before, 2]);
 });
 
 test("key order is not a change, and a value or list order is", () => {
@@ -295,3 +499,38 @@ for (const name of ["claude", "codex"] as const) {
     } else assert.equal(readFileSync(toml, "utf8").trim(), before.trim());
   });
 }
+
+// With the installed clients, an earlier Ridge in RIDGE_OLD_BINARY and this one in RIDGE_BINARY.
+test("the installed clients go from the earlier Ridge to this one and back, with their drafts", { skip: real.skip || !process.env.RIDGE_OLD_BINARY }, (t) => {
+  const [older, newer] = [process.env.RIDGE_OLD_BINARY!, process.env.RIDGE_BINARY!];
+  const { base, call, config } = setup(t, newer);
+  const run = (...args: string[]) => {
+    const out = spawnSync(process.execPath, [upgradeProgram, ...args], { encoding: "utf8", env: { ...process.env, RIDGE_HOME: join(base, "home"), CLAUDE_CONFIG_DIR: join(base, "claude"), CODEX_HOME: join(base, "codex") } });
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    out.stdout.trim().split("\n").forEach((line) => t.diagnostic(line));
+    return out.stdout;
+  };
+  const toml = join(base, "codex", "config.toml");
+  writeFileSync(config, seed);
+  writeFileSync(toml, '# mine\nmodel = "x"\n\n[mcp_servers.other]\ncommand = "other"\n');
+  for (const name of ["claude", "codex"]) assert.match(call(["install", name, "--binary", older, "--profile", "company"]).stdout, /^Registered/);
+  const space = join(base, "home", "assistant");
+  const talk = (program: string, name: string, args: object) => {
+    const say = (o: object) => JSON.stringify({ jsonrpc: "2.0", ...o }) + "\n";
+    const out = spawnSync(program, ["mcp", "--workspace", space, "--as", "claude-code", "--profile", "company"], { encoding: "utf8", input:
+      say({ id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "1" } } })
+      + say({ method: "notifications/initialized" }) + say({ id: 2, method: "tools/call", params: { name, arguments: args } }) });
+    return out.stdout.trim().split("\n").at(-1)!;
+  };
+  assert.match(talk(older, "draft.create", { text: "kept across" }), /"isError":false/);
+  const before = [JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge.command, readFileSync(toml, "utf8")];
+  assert.match(run("--binary", newer), /claude connected[\s\S]*codex connected/);
+  assert.match(talk(newer, "draft.read", { id: 1 }), /kept across/);
+  assert.match(run("--binary", newer), /Already at this build/);
+  assert.match(run("--rollback"), /earlier build is registered again/);
+  assert.match(talk(older, "draft.read", { id: 1 }), /kept across/);
+  assert.equal(JSON.parse(readFileSync(config, "utf8")).mcpServers.ridge.command, before[0]);
+  assert.equal(readFileSync(toml, "utf8").trim(), before[1].trim());
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")).mcpServers.other, JSON.parse(seed).mcpServers.other);
+  for (const name of ["claude", "codex"]) assert.match(call(["verify", name]).stdout, /connected|answers/);
+});
