@@ -5,7 +5,7 @@ Written 28 December 2026. Session 3 covers profiles, moving your accounts, and c
 ## 1. In short
 
 - The separate parts now work together in one new draft pull request, **#23**, on top of #14 to #20.
-- **Nothing is merged or released.** The Ridge window does not use any of this yet. Session 1 decides when it goes in.
+- Session 1 has joined #23 into the shared branch `campaign/integration`. **It is not in `main`, and nothing is released.** The Ridge window does not use any of this yet.
 - **Email, calendar, files, LinkedIn and Instagram still work only with pretend services.** Real websites and accounts are switched off in the code.
 - **Your own Claude and Codex are unchanged.** They still use the old Ridge with four tools, until you say yes to saved drafts.
 - Three independent reviews looked at #23. They found serious faults in the upgrade and undo steps. Those are fixed, and each has a test.
@@ -56,7 +56,7 @@ The window can only take rights away from an AI. Giving rights needs a typed ans
 - Undoing an upgrade put back an old copy. That could have brought back deleted drafts and removed new ones, and undone an "off". It now keeps today's state.
 - An upgrade that stopped halfway could leave Claude and the drafts file in different versions. The next run now takes the half-finished one back first.
 - Only looking at the assistants page could upgrade the file. It no longer changes anything.
-- With several AI programs writing at once, Ridge on Windows could sometimes answer that saving is unavailable. Nothing was lost. The programs now wait in a line, for up to 30 seconds. With a very busy disk: 100 of 100 runs passed. The same without the line: 93 of 100. My first two fixes did not solve it.
+- With several AI programs writing at once, Ridge on Windows could sometimes answer that saving is unavailable. Nothing was lost. The programs now wait in a line, for up to 30 seconds. With a very busy disk, 100 of 100 runs passed, against 93 of 100 with the same waiting time but no line. The original version passed 98 of 100; that gap is too small to prove an improvement. An extremely slow disk can still refuse a save. My first two fixes did not solve it.
 - A leftover file from a crash could have kept you out of Ridge. You now get a guest session instead.
 
 ### Not tested
