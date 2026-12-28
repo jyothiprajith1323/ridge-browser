@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -37,6 +38,51 @@ public partial class BrowserShell : UserControl
     public PageStage Stage => Pages;
     public Views.HomeView HomeScreen => HomePart;
     public Views.SettingsView SettingsScreen => SettingsPart;
+    /// <summary>Asks the host for a picture for the home screen. Null when the host has no way to choose one.</summary>
+    public Func<bool>? ChoosePicture { get; set { field = value; if (settings is not null) settings.ChoosePicture = value; } }
+
+    // Built when they are first shown: a window that starts with a page needs none of them.
+    private Views.HomeView? home;
+    private Views.SettingsView? settings;
+    private Views.LibraryView? library;
+    private Views.Overlays? over;
+    private Views.HomeView HomePart => Late(ref home, nameof(ShellModel.ShowsHome), "Shown");
+    private Views.SettingsView SettingsPart => Late(ref settings, nameof(ShellModel.Surface), "Is", "Settings");
+    private Views.LibraryView LibraryPart => Late(ref library, nameof(ShellModel.Surface), "Is", "Bookmarks|Reading|History|Downloads|Closed");
+    private Views.Overlays Over => Late(ref over);
+    /// <summary>From back to front, which is also the order of Tab. The stage and the panes come before them.</summary>
+    private static readonly Type[] Order = [typeof(Views.HomeView), typeof(Views.SettingsView), typeof(Views.LibraryView), typeof(Views.Overlays)];
+    /// <summary>The interface size that is drawn now.</summary>
+    private double? drawn;
+
+    private T Late<T>(ref T? part, string shows = "", string converter = "", string? among = null) where T : FrameworkElement, new()
+    {
+        if (part is not null) return part;
+        var made = part = new T();
+        if (made is Views.SettingsView view) view.ChoosePicture = ChoosePicture;
+        made.LayoutTransform = Menus.Larger;
+        if (made is not Views.Overlays) made.IsEnabled = !Shell.Asking;
+        // Given here and not only inherited, so that it is complete before it is on screen.
+        Act.SetShell(made, Shell);
+        made.DataContext = Shell;
+        if (shows.Length > 0)
+        {
+            Motion.SetEnters(made, true);
+            made.SetBinding(VisibilityProperty, new Binding(shows) { Converter = (IValueConverter)FindResource(converter), ConverterParameter = among });
+        }
+        var rank = Array.IndexOf(Order, typeof(T));
+        Cell.Children.Insert(Cell.Children.Cast<UIElement>().Count(c => Array.IndexOf(Order, c.GetType()) < rank), made);
+        return made;
+    }
+
+    /// <summary>Build what the model shows now, if it was never shown before.</summary>
+    private void Build()
+    {
+        if (Shell.ShowsHome) _ = HomePart;
+        else if (Shell.Surface == Surface.Settings) _ = SettingsPart;
+        else if (Shell.Surface != Surface.Page) _ = LibraryPart;
+        if (Shell.Overlay != Overlay.None) _ = Over;
+    }
 
     public BrowserShell(ShellModel shell)
     {
@@ -86,6 +132,7 @@ public partial class BrowserShell : UserControl
             window.Deactivated += OnAway;
         };
         OnSetting("");
+        Build();
         Arrange();
         Watch();
         Refresh();
@@ -99,12 +146,16 @@ public partial class BrowserShell : UserControl
         if (Application.Current is { } app) Theme.Density(app, Shell.Settings["appearance.density"] == "compact");
         // The page is a separate native window with its own zoom, so only the chrome is scaled.
         var scale = Scale;
-        var larger = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
-        Menus.Larger = larger;
-        // Tooltips have their own window too. Their style asks for this.
-        if (Application.Current is { } all) all.Resources["Larger"] = larger;
-        foreach (var part in new FrameworkElement[] { Side, Bar, HomePart, SettingsPart, LibraryPart, Over, StatusLine }) part.LayoutTransform = larger;
-        PanesPart.Scale = scale;
+        if (scale != drawn)
+        {
+            drawn = scale;
+            var larger = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);
+            Menus.Larger = larger;
+            // Tooltips have their own window too. Their style asks for this. Writing it makes WPF look up every style again.
+            if (Application.Current is { } all) all.Resources["Larger"] = larger;
+            foreach (var part in new FrameworkElement?[] { Side, Bar, home, settings, library, over, StatusLine }) if (part is not null) part.LayoutTransform = larger;
+            PanesPart.Scale = scale;
+        }
         Room();
         if (ActualWidth > 0) Shell.Narrow = ActualWidth / scale < Wide;
     }
@@ -130,6 +181,7 @@ public partial class BrowserShell : UserControl
     {
         if (e.PropertyName is nameof(ShellModel.Tab) or nameof(ShellModel.Surface) or nameof(ShellModel.ShowsPage) or nameof(ShellModel.ShowsState) or nameof(ShellModel.ShowsHome)
             or nameof(ShellModel.Focus) or nameof(ShellModel.Across) or nameof(ShellModel.Rail)) Settle();
+        if (e.PropertyName is nameof(ShellModel.Tab) or nameof(ShellModel.Surface) or nameof(ShellModel.ShowsHome)) Build();
         switch (e.PropertyName)
         {
             case nameof(ShellModel.Tab): Watch(); break;
@@ -189,19 +241,19 @@ public partial class BrowserShell : UserControl
     /// <summary>An overlay takes the focus and gives it back to where it was.</summary>
     private void OnOverlay()
     {
-        if (Shell.Overlay != Overlay.None && !Over.IsKeyboardFocusWithin && before is null)
+        if (Shell.Overlay != Overlay.None && over?.IsKeyboardFocusWithin != true && before is null)
             (before, place) = (Keyboard.FocusedElement, (Shell.Tab, Shell.Surface));
         // A form or a question: what is behind it stays visible and does nothing. The window buttons keep working.
-        foreach (var part in new UIElement[] { HomePart, PanesPart, SettingsPart, LibraryPart, StatusLine }) part.IsEnabled = !Shell.Asking;
+        foreach (var part in new UIElement?[] { home, PanesPart, settings, library, StatusLine }) if (part is not null) part.IsEnabled = !Shell.Asking;
         Bar.Usable = Side.Usable = !Shell.Asking;
         if (Shell.Overlay != Overlay.None) { Over.FocusFirst(); return; }
-        SettingsPart.Again();
+        settings?.Again();
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
         {
             if (Shell.Overlay != Overlay.None) return;
             var back = before;
             before = null;
-            if (!Lost && Keyboard.FocusedElement is Visual now && !Over.IsAncestorOf(now)) return;
+            if (!Lost && Keyboard.FocusedElement is Visual now && over?.IsAncestorOf(now) != true) return;
             // Cancelled: back to where it was. Used to go somewhere: to what is there.
             if (place != (Shell.Tab, Shell.Surface)) FocusContent();
             else if (back is UIElement { IsVisible: true, IsEnabled: true } there) there.Focus();
@@ -256,7 +308,7 @@ public partial class BrowserShell : UserControl
     private void OnKeys(object sender, KeyEventArgs e)
     {
         // The next press is the new key for a command.
-        if (SettingsPart.Recording) return;
+        if (settings?.Recording == true) return;
         var (key, held) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
         // A key that is held down would close or open one tab after another. Only moving along goes on.
         if (e.IsRepeat && (key == Key.F6 || (Keys.Find(Shell.Settings.Keys, key, held) is { } again && !Repeats.Contains(again)))) { e.Handled = true; return; }
@@ -298,7 +350,7 @@ public partial class BrowserShell : UserControl
         if (key == Key.Escape && held == ModifierKeys.None)
         {
             // The address field and a group's name use Escape first, for their own text.
-            if (Keyboard.FocusedElement is TextBox box && !Over.IsAncestorOf(box) && Side.IsAncestorOf(box)) return false;
+            if (Keyboard.FocusedElement is TextBox box && over?.IsAncestorOf(box) != true && Side.IsAncestorOf(box)) return false;
             if (Bar.ClosePanel()) return true;
             var (surface, peek) = (Shell.Surface, Shell.Peek);
             if (Shell.Overlay == Overlay.None && Bar.Editing) { if (!Bar.Restore()) FocusContent(); return true; }

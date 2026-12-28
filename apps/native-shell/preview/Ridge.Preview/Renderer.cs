@@ -195,6 +195,7 @@ internal static class Renderer
         Draw(folder, new("contrast-settings", 1366, 768, 1, s => s.ShowSettings("appearance")));
         Theme.Contrast(app, false);
         Tooltips();
+        Late();
         Panels(folder);
         Sheet(folder);
         File.WriteAllLines(Path.Combine(folder, "checks.txt"), [$"{count + 5} pictures", $"{Problems.Count} problems", .. Problems]);
@@ -222,6 +223,37 @@ internal static class Renderer
         {
             Problems.Add($"{scene.Name}: {error}");
         }
+    }
+
+    /// <summary>
+    /// A window that starts with a page builds no other screen. Each one comes when it is first shown and then has
+    /// its fixed place, whatever was opened first.
+    /// </summary>
+    private static void Late()
+    {
+        var session = Sample.Session();
+        session.Select(session.Current.Tabs.First(t => !t.IsHome));
+        var shell = new ShellModel(session, new SyntheticEngine(instant: true), new SettingValues());
+        var frame = new PreviewFrame(shell) { Width = 1366, Height = 768 };
+        using var source = Host(frame, 1);
+        void Expect(string wanted)
+        {
+            Pump();
+            var built = string.Join(" ", frame.Chrome.Cell.Children.Cast<UIElement>().Select(c => c.GetType().Name));
+            if (built != wanted) Problems.Add($"late screens: {built}, not {wanted}");
+        }
+        Expect("PageStage Panes");
+        shell.Run("view.palette");
+        Expect("PageStage Panes Overlays");
+        if (!All<Overlays>(frame).Any(o => o.IsVisible && o.Hits.Items.Count > 0)) Problems.Add("late screens: the first palette is empty");
+        shell.Leave();
+        shell.Run("view.closed");
+        Expect("PageStage Panes LibraryView Overlays");
+        shell.Run("view.settings");
+        Expect("PageStage Panes SettingsView LibraryView Overlays");
+        shell.Page();
+        shell.Run("tab.new");
+        Expect("PageStage Panes HomeView SettingsView LibraryView Overlays");
     }
 
     /// <summary>A tooltip has its own window, so the size of the interface has to reach it separately.</summary>
