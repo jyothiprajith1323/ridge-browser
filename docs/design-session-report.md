@@ -19,14 +19,14 @@ The new layout is the real Ridge window now. It drives the real page engine, wit
 
 | Part | Drawn and checked | Seen with a real page |
 |---|---|---|
-| Vertical tabs, toolbar, origin, refusals | Yes | Yes |
+| Vertical tabs, toolbar, origin, refusals | Yes | Yes. A tall tooltip near the top of a page could not be tested in run 22 |
 | Command palette, settings and history from a page, and the focus back | Yes | Yes, run 21 |
 | Typing in a page while titles change; Escape, F6, Ctrl+W | Yes | Yes, run 19 |
 | Split view | Yes | Yes, runs 19 and 21 |
-| A command key held in a page | By tests | Failed in run 21: one tab too many. The fix is in `342035a` and waits for run 22 |
+| A command key held in a page | By tests | Yes, run 22, at `342035a`. `7bd7168` changes that code again and has not been in a live run |
 | Quick Look | Yes | Not reported in the run summaries |
 | Horizontal tabs | Yes | No |
-| Welcome page, page widths, question before a profile switch | Yes | No. Newer than run 21 |
+| Welcome page, page widths, question before a profile switch | Yes | No. No live check covers them yet |
 | Profiles page | With sample data | No. No profile is connected to the window |
 | Assistants page | With sample data | No. Its connector is being written |
 | 125, 150 and 200 % | Yes, as drawings | No. Windows Sandbox cannot change its scale |
@@ -34,7 +34,7 @@ The new layout is the real Ridge window now. It drives the real page engine, wit
 | Dragging tabs, two monitors, 200 tabs | No | No |
 | A screen reader heard by a person | No | No. Announcements were counted by a program only |
 
-Results of the live runs are Session 1's, in `docs/live-results` on `campaign/integration`. Run 21: 113 checks passed, 3 failed, 1 could not run. One failure belongs to the design, the held key. The other two are one engine fault: a page's tall tooltip can cover the origin.
+Results of the live runs are Session 1's, in `docs/live-results` on `campaign/integration`. Run 22 (`7f92e19`): 117 checks passed, 0 failed, 1 could not run. Run 21 before it had 3 failures: the held key, and a page's tall tooltip over the origin, in two places.
 
 ## What is new since 27 December
 
@@ -65,11 +65,11 @@ Tabs, workspaces, notes and saved pages belong to a profile. None of them goes a
 
 ## Checks
 
-At `bab0370`, on GitHub:
+At `7bd7168`, on GitHub:
 
 | Check | Result |
 |---|---|
-| Rules behind the layout | 124 of 124 on Linux and on Windows |
+| Rules behind the layout | 126 of 126 on Linux and on Windows |
 | Pictures drawn on Windows | 124, with no failed check |
 
 Two reviewers who had not worked on it, both AI helpers, read the horizontal tabs and the keyboard and focus. Their major findings are fixed. A third one read the newest parts and their pictures: 12 findings, one of them high (a lost answer could end the program). All are answered in code, with tests where a test can show it. None of the three used the window.
@@ -82,7 +82,7 @@ Ordinary websites, `localhost`, developer tools, downloads, site permissions, a 
 
 | Task | Who | Waits for |
 |---|---|---|
-| Held key, two quick presses and the tooltip in run 22 | Session 1, then Session 2 for faults | The run |
+| The held key again, and first live checks of the welcome page and page widths | Session 1, then Session 2 for faults | The next live run |
 | Opening speed. In run 21 a page was drawn after 3.8 s, in Edge after 2.4 s | Sessions 1 and 2 | The next measurement |
 | Keyboard and drag tests of the newest parts in the real window | Session 2 | A free Sandbox |
 | Connect profiles and assistants | Session 3 | A clean live run, then Session 1's review |

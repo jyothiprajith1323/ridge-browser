@@ -17,11 +17,11 @@ All content is made up and every address uses a reserved name.
 
 ## Results
 
-Last run on 2026-12-28, on GitHub's Windows machine, at `bab0370`:
+Last run on 2026-12-28, on GitHub's Windows machine, at `7bd7168`:
 
 | Check | Result |
 |---|---|
-| Rules behind the layout | 124 of 124 cases pass |
+| Rules behind the layout | 126 of 126 cases pass |
 | Pictures drawn | 124 |
 | Checks failed | 0 |
 | Colour tokens | 17 tokens, 43 contrast pairs, 14 surfaces pass |
