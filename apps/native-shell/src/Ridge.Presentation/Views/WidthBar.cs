@@ -27,7 +27,6 @@ internal sealed class WidthBar : Border
         label.SetResourceReference(StyleProperty, "Label");
         size.SetResourceReference(StyleProperty, "Small");
         size.SetResourceReference(TextBlock.FontFamilyProperty, "Mono");
-        size.ToolTip = "Width and height of the page at 100%";
         choice.SetResourceReference(StyleProperty, "Segments");
         AutomationProperties.SetName(choice, "Page width");
         choice.SelectionChanged += (_, _) =>
@@ -45,7 +44,7 @@ internal sealed class WidthBar : Border
         // The choices matter more than the words beside them.
         SizeChanged += (_, _) =>
         {
-            label.Visibility = ActualWidth >= 640 ? Visibility.Visible : Visibility.Collapsed;
+            label.Visibility = ActualWidth >= 680 ? Visibility.Visible : Visibility.Collapsed;
             size.Visibility = ActualWidth >= 520 ? Visibility.Visible : Visibility.Collapsed;
         };
     }
@@ -55,6 +54,7 @@ internal sealed class WidthBar : Border
     {
         Visibility = shell.ShowsWidthBar ? Visibility.Visible : Visibility.Collapsed;
         choice.SelectedIndex = Array.FindIndex(Choices, c => c.Width == shell.PageWidth);
-        size.Text = $"{page.Width:0} × {page.Height:0}{(page.Width < shell.PageWidth ? ", no room for more" : "")}";
+        size.Text = page.Width < shell.PageWidth ? $"{page.Width:0} of {shell.PageWidth}" : $"{page.Width:0} × {page.Height:0}";
+        size.ToolTip = page.Width < shell.PageWidth ? "The window has no room for a wider page" : "Width and height of the page at 100%";
     }
 }

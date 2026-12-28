@@ -21,7 +21,7 @@ The surfaces are the page, settings, bookmarks, reading list, history, downloads
 
 The web view is a separate native window and would cover anything WPF draws in the same place. The host may show it only when all of these are true: the page surface is selected, no overlay is open, the tab has an address, the tab is awake, and its state is Ready. The model names the tabs that may be shown, none, one or two, and the engine may still keep it hidden. Loading therefore hides it, including a reload that the engine reports as loading.
 
-The overlays are drawn in the content cell: the palette (Ctrl+K), tab search (Ctrl+Shift+A), the choice of a second page (Ctrl+Shift+B), the workspace editor (Ctrl+Shift+N, or Edit workspace), the name of a profile and the delete confirmation. One is open at a time. A command closes the palette or tab search first. While the workspace editor or the delete question is open, commands are refused and the sidebar and toolbar do not respond until it is finished or cancelled, so nothing typed is lost. The origin stays readable and the window buttons keep working. Small menus are separate popup windows and leave the page visible (layout).
+The overlays are drawn in the content cell: the palette (Ctrl+K), tab search (Ctrl+Shift+A), the choice of a second page (Ctrl+Shift+B), the workspace editor (Ctrl+Shift+N, or Edit workspace), the name of a profile, the question before a profile switch and the delete confirmation. One is open at a time. A command closes the palette or tab search first. While the workspace editor or the delete question is open, commands are refused and the sidebar and toolbar do not respond until it is finished or cancelled, so nothing typed is lost. The origin stays readable and the window buttons keep working. Small menus are separate popup windows and leave the page visible (layout).
 
 ## Two pages
 
@@ -30,6 +30,8 @@ The overlays are drawn in the content cell: the palette (Ctrl+K), tab search (Ct
 **Quick Look** opens a link with Shift+click beside its page. It is in no list and leaves no history. Escape closes it and its view. "Open as tab" keeps the same view, so nothing loads again. Only a request the engine reports as a real Shift+click opens it; every other window a page asks for stays refused.
 
 Both are unavailable, with the reason, until the page engine reports `Split` and `Peek`.
+
+**Page widths** lay one page out 390, 820 or 1280 units wide in the middle of its area, or at full width. The bar for it is under the page and is opened from Ctrl+K. Closing it gives the page all its room back. The page is told nothing and gets no rights: only its edges move. It is not available beside a second page.
 
 ## Vertical or horizontal tabs
 
@@ -86,6 +88,10 @@ A tab dropped beside another takes its place, pinned or not, and its group. A dr
 | Move into a new group, or out of one | Ctrl+K, or the tab menu |
 | Move to another workspace (menu, not drag) | The tab menu |
 | Reorder workspaces | Ctrl+K, the workspace menu, or Settings > Workspaces |
+
+## Profiles
+
+Another profile or a guest session takes the place of this one only after a question that says what closes. No tab, note or saved page goes along. While the old pages close, the question stays and no command runs. When it fails, this profile stays.
 
 ## Workspaces
 

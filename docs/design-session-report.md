@@ -1,176 +1,98 @@
-# Ridge design session: what is done and what is next
+# Ridge design: report and acceptance
 
-27 December 2026, 19:30 IST. This covers Session 2, the design session. Three sessions worked at the same time: Session 1 on the engine and safety, Session 3 on profiles, accounts and assistants. They appear only where they affect this work. "You" is the owner and "I" is the assistant that did the work.
+28 December 2026. This covers Session 2, the design session. Session 1 owns the engine, safety and the final integration. Session 3 owns profiles, accounts and assistants. It replaces the report of 27 December.
 
 ## Where things stand
 
-The new Ridge layout is designed, built and tested, but the real Ridge window does not use it yet. It runs in a separate design preview where the web pages are simulated.
+The new layout is the real Ridge window now. It drives the real page engine, with Ridge's own local pages. Ordinary websites and `localhost` stay switched off.
 
-- This work is in [draft pull request 21](https://github.com/jyothiprajith1323/ridge-browser/pull/21), at commit `9860e07`. All 9 online checks pass.
-- Session 1 has joined the engine, the profiles and this layout in [draft pull request 22](https://github.com/jyothiprajith1323/ridge-browser/pull/22). All 9 online checks pass there too.
-- Nothing is merged or released. Opening real websites is still switched off.
-- The next big step is connecting the layout to the page engine. Most of the remaining design work waits for that.
+- The design work is in [draft pull request 21](https://github.com/jyothiprajith1323/ridge-browser/pull/21). Session 1 joins it with the other work in [draft pull request 22](https://github.com/jyothiprajith1323/ridge-browser/pull/22).
+- Nothing is merged into `main` or released.
 
-## For a reviewer checking this work
-
-Everything below is on the branch `campaign/ridge-experience`, not on `main`.
-
-| Claim | Where to check it |
+| The real window, run 21 | A refused link, run 21 |
 |---|---|
-| The rules pass 90 of 90 tests | [`Cases.cs`](../apps/native-shell/tests/Ridge.Experience.Tests/Cases.cs), and the `native-build` checks on pull request 21 |
-| 89 screens were drawn with no failed checks | [`Renderer.cs`](../apps/native-shell/preview/Ridge.Preview/Renderer.cs) draws and checks them. This ran on the owner's Windows PC, not on GitHub; 22 of the pictures are in [`native-design`](screenshots/native-design) |
-| The rules have no network code | [`Ridge.Experience`](../apps/native-shell/src/Ridge.Experience) |
-| Without an engine every address is refused | `NoEngine` in [`Engine.cs`](../apps/native-shell/src/Ridge.Experience/Engine.cs) |
-| Colours meet the contrast limits | `node scripts/check_tokens.mjs`, with [`tokens.json`](../design/tokens.json) |
-| Behaviour matches the description | [Interaction model](interaction-model.md) against [`ShellModel.cs`](../apps/native-shell/src/Ridge.Experience/ShellModel.cs) and [`Ridge.Presentation`](../apps/native-shell/src/Ridge.Presentation) |
+| ![A local page in the real window](screenshots/native-design/live-page.png) | ![A refused link in the real window](screenshots/native-design/live-refused.png) |
 
-Where a second opinion helps most: the horizontal tabs in [`Sidebar.xaml.cs`](../apps/native-shell/src/Ridge.Presentation/Views/Sidebar.xaml.cs), changing shortcuts in [`KeyChoices.cs`](../apps/native-shell/src/Ridge.Experience/KeyChoices.cs), undo in `ShellModel.cs`, and reading the saved file in [`StateFile.cs`](../apps/native-shell/src/Ridge.Experience/StateFile.cs).
+## Design acceptance
 
-## Pending: tasks that can be assigned
+**The design is accepted for tests on a disposable Windows desktop. It is not accepted for daily use.**
 
-A1 comes first, because B1 to B3 depend on it.
+| Part | Drawn and checked | Seen with a real page |
+|---|---|---|
+| Vertical tabs, toolbar, origin, refusals | Yes | Yes |
+| Command palette, settings and history from a page, and the focus back | Yes | Yes, run 21 |
+| Typing in a page while titles change; Escape, F6, Ctrl+W | Yes | Yes, run 19 |
+| Split view | Yes | Yes, runs 19 and 21 |
+| A command key held in a page | By tests | Failed in run 21: one tab too many. The fix is in `342035a` and waits for run 22 |
+| Quick Look | Yes | Not reported in the run summaries |
+| Horizontal tabs | Yes | No |
+| Welcome page, page widths, question before a profile switch | Yes | No. Newer than run 21 |
+| Profiles page | With sample data | No. No profile is connected to the window |
+| Assistants page | With sample data | No. Its connector is being written |
+| 125, 150 and 200 % | Yes, as drawings | No. Windows Sandbox cannot change its scale |
+| Contrast theme, reduced motion | Colours swapped in the drawing | No |
+| Dragging tabs, two monitors, 200 tabs | No | No |
+| A screen reader heard by a person | No | No. Announcements were counted by a program only |
 
-### Can start now
+Results of the live runs are Session 1's, in `docs/live-results` on `campaign/integration`. Run 21: 113 checks passed, 3 failed, 1 could not run. One failure belongs to the design, the held key. The other two are one engine fault: a page's tall tooltip can cover the origin.
 
-| Code | Task | Result | Needs |
-|---|---|---|---|
-| A1 | Connect the layout to the page engine | The real Ridge window gets the new look, with Ridge's own local pages in it | Agreement with Session 1 on who writes it |
-| A2 | Keyboard and focus tests in Windows Sandbox | Proof that shortcuts, dragging and focus work in a real window | A free slot on the computer, shared with Session 1 |
-| A3 | Independent review of the horizontal tabs | A second opinion on the newest screens, which only their author has looked at | The owner's yes |
-| A4 | Update the sleeping-tabs texts | Settings still says automatic sleep is not built. The engine now sleeps tabs after 15 minutes | Best done with A1 |
+## What is new since 27 December
 
-### After the layout is connected
-
-| Code | Task | Result | Needs |
-|---|---|---|---|
-| B1 | Split view | Two pages side by side, each with its site name visible | A1 |
-| B2 | Quick look | Shift+click opens a link in a panel over the page | A1 |
-| B3 | Developer bar | Inspector, console, network and screen sizes on local pages | A1, and permission for Ridge to open `localhost` |
-
-### After real websites are allowed
-
-| Code | Task | Result | Needs |
-|---|---|---|---|
-| C1 | One panel for each site | Permissions, zoom, sound and stored data in one place | Safety acceptance and the owner's decision |
-| C2 | Ad and tracker blocking | Off, light or strong for each site | Safety acceptance and the owner's decision |
-| C3 | Working downloads and site permissions | Today Ridge refuses all of them | The same, plus engine work |
-
-### Decisions for the owner
-
-1. **Default tab layout.** Vertical is the default because the owner prefers it. New users could start with horizontal tabs instead.
-2. **Local developer pages.** May Ridge open `localhost`? B3 needs this.
-3. **The three "later" ideas.** Site search from the address bar, a small window from any app, and pinned tabs instead of workspace shortcuts. They stay parked.
-
-## Completed
-
-Everything here is written, tested as rules, and drawn as pictures on Windows.
-
-| Area | What is finished |
+| Area | What it does |
 |---|---|
-| Look | Ridge's own dark style, dot-matrix lettering, icons and logo. Red is used only for problems, warnings and the logo's dot |
-| Tabs | Vertical or horizontal. Groups, pinned tabs, dragging, mute, sleep, reopen closed tabs, search across all tabs |
-| Workspaces | Up to 20, each with tabs, shortcuts and a note. Create, edit, reorder, delete and undo |
-| Address bar | Shows the site as the engine reports it. Words are never sent to a search engine |
-| Save button | One button for bookmarks, reading list and workspace shortcuts |
-| Ctrl+K | Finds tabs, commands, saved pages, notes and settings. Works out sums |
-| Settings | 14 sections under four headings, with search. Anything missing is labelled "not built" |
-| Keyboard | Every command's shortcut can be changed, with a warning when two clash |
-| Old tabs | Can offer to close tabs unused for 7, 14 or 30 days. Off until turned on |
-| Home screen | Clock, workspaces, shortcuts, reading list and note. No trackers, news or ads |
-| Accessibility | Spoken names on every control, interface size up to 130 %, reduced motion, Windows contrast themes |
-| Small windows | Works down to 480 × 360, also with text at 130 % |
+| Real engine | Every control follows what the engine reports. What it cannot do is switched off and says why |
+| Split view | Two tabs side by side, each under a line with its own site |
+| Quick Look | Shift+click opens a link beside the page. It is not a tab until it is kept |
+| Welcome | Three working choices and what is different in Ridge. It opens by itself only in a host that saves, on the first start. Ctrl+K finds it as "Introduction to Ridge" |
+| Page widths | One page as wide as a phone (390), tablet (820) or laptop (1280). Only the edges of the page move |
+| Profiles | List, create, rename, guest session. A switch asks first and says what closes |
+| Assistants | Permissions, tools, limits, history and an emergency stop. The window can only take rights away; for giving, it copies the command |
+| Slow changes | The button says that it waits. Time alone is never shown as a failure |
+| Safety of names | A page's title cannot name another site. The site's name stays whole in the smallest window |
+| Start | Home, settings, lists and dialogs are built when they are first shown. The gain in time is not measured yet |
 
-### Test results
+| Welcome | Page as wide as a phone |
+|---|---|
+| ![Welcome](screenshots/native-design/welcome.png) | ![Phone width](screenshots/native-design/width-phone.png) |
+
+| Question before a switch | Split view |
+|---|---|
+| ![Profile switch](screenshots/native-design/profile-switch.png) | ![Split view](screenshots/native-design/split.png) |
+
+## Switching profiles
+
+Tabs, workspaces, notes and saved pages belong to a profile. None of them goes along to another one, because an address would open there with the other sign-ins. The window is built anew with a new engine each time. Settings and keys stay. The switch itself is not connected yet.
+
+## Checks
+
+At `bab0370`, on GitHub:
 
 | Check | Result |
 |---|---|
-| Rules behind the layout | 90 of 90 pass |
-| Screens drawn on Windows | 89, with no failed checks |
-| Colour contrast | 43 of 43 pairs pass |
-| Preview app on Windows | Started, responded and closed normally |
-| Online checks on pull request 21 | 9 of 9 pass |
+| Rules behind the layout | 124 of 124 on Linux and on Windows |
+| Pictures drawn on Windows | 124, with no failed check |
 
-The screens cover 1366 × 768, 1920 × 1080 and 2560 × 1440, and scaling at 100, 125, 150 and 200 %.
+Two reviewers who had not worked on it, both AI helpers, read the horizontal tabs and the keyboard and focus. Their major findings are fixed. The three newest parts were looked at only by their author.
 
-### Documents
+## Not supported
 
-- [Design system](design-system.md): colours, type, spacing and parts
-- [Interaction model](interaction-model.md): how everything behaves
-- [Keyboard shortcuts](keyboard-shortcuts.md)
-- [Visual acceptance](visual-acceptance.md): pictures, before and after, what the reviews found, and how to build and start the preview
-- [Recommendations](experience-recommendations.md): the research on other browsers and MCP servers
+Ordinary websites, `localhost`, developer tools, downloads, site permissions, a search engine, find in page, printing from Ridge, deleting a profile in the window, and tabs that survive a restart.
 
-## The 22 recommendations
+## What is left
 
-Eight of the 22 are built, plus the tab layout choice the owner added.
-
-| # | Feature | Owner's answer | State |
-|---|---|---|---|
-| 1 | Undo for a deleted workspace | Yes | Built |
-| 2 | Change keyboard shortcuts | Yes | Built |
-| 3 | Sums in Ctrl+K | Yes | Built |
-| 4 | Tidy old tabs | Yes | Built |
-| 5 | Split view | Yes | Waits for the engine (B1) |
-| 6 | Quick look | Yes | Waits for the engine (B2) |
-| 7 | Developer bar on local pages | Yes | Waits for the engine and `localhost` (B3) |
-| 8 | One panel for each site | Yes | Waits for real websites (C1) |
-| 9 | Ad and tracker blocking | Yes | Waits for real websites (C2) |
-| 10 | Search one site from the address bar | Later | Parked |
-| 11 | Small window from any app | Later | Parked |
-| 12 | Lock a workspace with Windows Hello | No | Left out |
-| 13 | Settings under four headings | Yes | Built |
-| 14 | One Save button | Yes | Built |
-| 15 | Hide the Downloads button until downloads work | Yes | Built |
-| 16 | Hide the Profile button until profiles can be switched | Yes | Built |
-| 17 | Pinned tabs instead of workspace shortcuts | Later | Parked |
-| 18 | Support the July 2026 MCP version | Yes | Session 3, not started |
-| 19 | Assistants page | Yes | Session 3, not started |
-| 20 | Read-only switch and choice of tools | Yes | Session 3, partly covered by its permissions |
-| 21 | Share one page with an assistant | Yes, after a security review | Session 3, not started |
-| 22 | Let an assistant click and type in signed-in pages | No | Left out |
-| New | Vertical or horizontal tabs | Yes | Built |
-
-## Not tested, and known limits
-
-Nobody has used the new layout by hand yet. The pictures show how it looks, not how it feels.
-
-**Not tested**
-
-- Clicking, dragging, typing and real keyboard focus in an open window
-- A screen reader, listened to by a person
-- A real web page under the toolbar
-- Two monitors with different scaling
-- Speed and memory with 200 tabs
-
-**Known limits**
-
-- Tooltips stay at normal size when the interface is enlarged.
-- Tabs, notes and bookmarks are saved unencrypted on the computer. Anything after `?` or `#` in an address is removed first.
-- Undo for a deleted workspace works until Ridge closes, not after.
-- Workspaces keep work apart, not data. Sites see the same sign-ins in all of them.
-- Settings marks these as not built: switching profiles, a download folder, automatic tab sleep, memory by tab, managing assistants, and updates.
-- Google sign-in is disabled in the engine Ridge uses. No design change fixes that.
-
-## What happened, in order
-
-1. The owner gave the design brief. The work got its own copy of the project, so the other sessions' work stayed untouched.
-2. Specialist helpers worked on the look, the interactions and the structure. The layout, the rules behind it and the preview app were built.
-3. An independent reviewer looked at every picture. 13 problems were fixed, such as long site names being cut at the wrong end.
-4. A second reviewer read the code for accessibility. The main problems were fixed. Their last verdict was still "concerns", because nobody has tried it with a real keyboard or screen reader.
-5. The owner asked for research on other browsers and MCP servers, and got the 22 recommendations.
-6. The owner accepted the picks and asked for horizontal and vertical tabs. The tabs, and the picks that could be done now, were built.
-7. The first build of these passed 90 of 90 tests. The pictures showed new faults: site names shortened to "…le", a cut-off "Keep workspace" button and uneven shortcut keys. All are fixed.
-8. A final code review found that minimise, maximise and close stopped working behind a dialog with horizontal tabs. That is fixed, and an automatic check now guards it.
-9. The work was pushed as pull request 21, and its online checks passed.
-10. Session 1 got the exact version and the steps to connect it, then joined all three parts in pull request 22.
-
-One problem along the way: the computer's temporary disk filled up. One of Session 1's builds failed because of it and had to be repeated. No design work was lost.
-
-## The other two sessions
-
-Neither has merged anything.
-
-| Session | Done | Still open |
+| Task | Who | Waits for |
 |---|---|---|
-| 1: engine and safety | Faster start and close, and tabs that sleep after 15 minutes. The latest Windows safety run passed 48 of 48 | Version 0.11 is not accepted yet. A screen reader check, a display-scale check and a few others are open. The layout is not connected |
-| 3: profiles, accounts and assistants | Draft pull requests [14](https://github.com/jyothiprajith1323/ridge-browser/pull/14) to [20](https://github.com/jyothiprajith1323/ridge-browser/pull/20), tested with pretend services only | The owner's decisions on approvals, sign-in storage and moving to the new assistant version |
+| Held key, two quick presses and the tooltip in run 22 | Session 1, then Session 2 for faults | The run |
+| Opening speed. In run 21 a page was drawn after 3.8 s, in Edge after 2.4 s | Sessions 1 and 2 | The next measurement |
+| Keyboard and drag tests of the newest parts in the real window | Session 2 | A free Sandbox |
+| A fresh reviewer on the newest screens | Session 2 | Nothing |
+| Connect profiles and assistants | Session 3 | A clean live run, then Session 1's review |
+| Listen to Narrator, and look at other display scales | The owner | A spare Windows desktop |
+
+## Decisions already made
+
+Vertical tabs are the default and horizontal tabs a choice. `localhost` needs its own security decision. The owner's answers to the 22 recommendations are in [the recommendations](experience-recommendations.md).
+
+## More
+
+[Design system](design-system.md) · [Interaction model](interaction-model.md) · [Keyboard shortcuts](keyboard-shortcuts.md) · [Visual acceptance](visual-acceptance.md)
