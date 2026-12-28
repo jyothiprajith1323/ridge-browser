@@ -34,7 +34,7 @@ public partial class TopBar : UserControl
         {
             var small = ActualWidth < 760;
             // The site matters more than the buttons: back, forward and reload go into the menu before it gets too narrow.
-            tiny = ActualWidth < 420;
+            tiny = ActualWidth < 480;
             Go.Visibility = tiny ? Visibility.Collapsed : Visibility.Visible;
             Tools.Visibility = small ? Visibility.Collapsed : Visibility.Visible;
             MoreButton.Visibility = small ? Visibility.Visible : Visibility.Collapsed;
