@@ -88,9 +88,12 @@ internal sealed class WebEngine : IEngine
     public event Action? Ready;
     /// <summary>Every refusal, for the live checks. Includes the ones that are not shown twice.</summary>
     public event Action<Guid, Denied>? Denied;
+    /// <summary>A page has started in this browser process.</summary>
+    public event Action<uint>? Running;
     public int ExitCode { get; private set; }
 
     public CoreWebView2Environment? Environment => environment;
+    public IEnumerable<WebView2> Views => pages.Values.Select(p => p.View).OfType<WebView2>();
     public WebView2? View(Guid tab) => pages.GetValueOrDefault(tab)?.View;
     public TabGate? Gate(Guid tab) => pages.GetValueOrDefault(tab)?.Gate;
     /// <summary>Ends when the tab's view has been asked to load, could not start, or has gone. Never fails.</summary>
@@ -282,6 +285,7 @@ internal sealed class WebEngine : IEngine
             browsers.Add(core.BrowserProcessId);
             if (closing || stopped || page.Gone) return; // the view is already disposed
             applying = true;
+            Running?.Invoke(core.BrowserProcessId);
             BrowserRules.KeepOpenOnPageClose(view);
             BrowserRules.Apply(core, page.Gate, setup.FixtureRoot, setup.LoopbackForTests,
                 kind => Deny(page, kind), kind => Denied?.Invoke(page.Id, kind), () => Report(page), kind => Fail(page, kind));

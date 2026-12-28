@@ -585,6 +585,7 @@ internal sealed partial class Checks
 
     private async Task TallPopups()
     {
+        Record("the engine's popups are watched, so that none stays over the origin", window.PopupsWatched);
         const string options = "Array.from({ length: 500 }, (_, i) => `<option>Row ${i}</option>`).join('')";
         // One at a time. Large text makes the list as tall as the engine allows.
         async Task All(bool low)
@@ -783,16 +784,13 @@ internal sealed partial class Checks
         {
             var between = Stopwatch.StartNew();
             var failed = await Chord(Control, (byte)'T');
-            await Until(() => Shell.Session.Current.Tabs.Count > tabs, 600);
-            window.Select(0);
-            await Until(() => OnlyShown(0), 600);
-            failed ??= await ClickIn("ridge-row");
-            var back = await Until(() => Keyboard.FocusedElement is null && window.View(0)!.IsFocused, 300);
+            // As a person does: the second press does not wait for the first tab, so it can reach the page or the chrome.
+            await Task.Delay(180);
             var gap = between.ElapsedMilliseconds;
             failed ??= await Chord(Control, (byte)'T');
             await Task.Delay(1000);
             if (failed is not null) NotTested(twice, failed);
-            else if (gap >= 1000 || !back) NotTested(twice, $"the second press came after {gap} ms, focus back in the page {back}");
+            else if (gap >= 1000) NotTested(twice, $"the second press came after {gap} ms");
             else Record(twice, Shell.Session.Current.Tabs.Count == tabs + 2, $"{Shell.Session.Current.Tabs.Count - tabs} more tab(s), {gap} ms between the presses");
         }
 
