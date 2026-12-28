@@ -150,7 +150,7 @@ public sealed class RidgeAssistants(IOwnerProgram ridge, Func<Task>? pause = nul
     public Task<string?> ToolOff(string name, string profile, string tool) =>
         Change(() => One(name, profile, a => a.Tools.Any(t => t.Id == tool && !t.On)), "tool", name, profile, tool, "off");
     public Task<string?> Lower(string name, string profile, string limit, int most) =>
-        Change(() => One(name, profile, a => a.Limits.Any(l => l.Id == limit && l.Most <= most)),
+        Change(() => One(name, profile, a => a.Limits.Any(l => l.Id == limit && l.Most == most)),
             "limit", name, profile, limit, most.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private IEnumerable<AssistantRow> Of(string name) => All.Where(a => a.Name == name);

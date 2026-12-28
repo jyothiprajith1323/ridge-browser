@@ -206,6 +206,14 @@ internal static class Cases
             Same(null, await stop);
             True(all.Off, "the look after the change counts");
         });
+        yield return ("a limit that was not changed is not called done", async () =>
+        {
+            // The program refuses to raise 1000 without a terminal. 1000 is below 2000, but that is not what was asked.
+            var ridge = new Pretend { Reply = said => Task.FromResult(said.StartsWith("limit") ? new Answer(1, "") : Usual(said)) };
+            var all = new RidgeAssistants(ridge);
+            True((await all.Lower("claude-code", "personal", "calls", 2000))!.Contains("othing was changed"), "refused");
+            Same(null, await all.Lower("claude-code", "personal", "calls", 1000));
+        });
         yield return ("the real program answers, narrows and stops", async () =>
         {
             // Built by the job that runs this. Without it the case would prove nothing, so it fails.
