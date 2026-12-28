@@ -167,7 +167,9 @@ public sealed class RidgeAssistants(IOwnerProgram ridge, Func<Task>? pause = nul
         if (answer is { Code: 3 })
         {
             // A refusal changes nothing. Its word is Ridge's own; anything unknown gets the general sentence.
-            await Look();
+            var fresh = await Look();
+            // An assistant that closed by itself a moment ago has no session left to end. That is what was asked for.
+            if (fresh && answer.Text == "not_found" && made()) return null;
             return answer.Text switch
             {
                 "unavailable" => "Ridge was busy, so nothing was changed. Try again.",

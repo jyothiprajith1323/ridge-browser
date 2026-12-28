@@ -9,6 +9,7 @@ string[] expected =
     "an earlier setup is named, and can still be stopped", "an answer that does not fit shows no list", "each change is one fixed command",
     "a refusal says that nothing was changed", "a lost answer is settled by reading again, or thrown", "it is read only while it is watched",
     "nothing is announced when nothing changed", "a slow look does not replace a newer one", "a limit that was not changed is not called done",
+    "an assistant that has just closed counts as disconnected",
     "the real program answers, narrows and stops",
 ];
 var failed = 0;

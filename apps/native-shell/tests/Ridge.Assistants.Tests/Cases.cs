@@ -206,6 +206,14 @@ internal static class Cases
             Same(null, await stop);
             True(all.Off, "the look after the change counts");
         });
+        yield return ("an assistant that has just closed counts as disconnected", async () =>
+        {
+            var ridge = new Pretend { Reply = said => Task.FromResult(said.StartsWith("disconnect") ? new Answer(3, "not_found") : Usual(said)) };
+            var all = new RidgeAssistants(ridge);
+            Same(null, await all.Disconnect("codex", "company"));
+            True((await all.Disconnect("claude-code", "personal")) is not null, "one that is still connected does not");
+            True((await all.Disconnect("nobody", "personal"))!.Contains("no longer in the list"), "nor one that is not there");
+        });
         yield return ("a limit that was not changed is not called done", async () =>
         {
             // The program refuses to raise 1000 without a terminal. 1000 is below 2000, but that is not what was asked.
