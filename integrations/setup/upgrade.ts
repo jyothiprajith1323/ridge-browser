@@ -95,8 +95,8 @@ function back(file: string, upgrade: Upgrade): string[] {
     if (answer !== "ok") record(file, upgrade);
     if (answer === "connected") throw new Stop("An assistant is still connected. End its session, or use \"ridge assistant stop\", and try again. Nothing was changed.");
     if (answer !== "ok") throw new Stop("The drafts could not be brought back to their earlier form. Nothing was changed.");
-    said.push("Your drafts and tasks were kept as they are now. If you had used read-only or switched single tools off, everything is switched off: see \"ridge assistant status\".",
-      "What the earlier Ridge does not know is gone: requests, also those with an unknown result, the websites and folders you listed, and newer permissions and limits.");
+    said.push("Your drafts and tasks were kept as they are now. If you had used read-only or switched single tools off, everything is switched off: see \"ridge assistant status\".");
+    if (upgrade.form === 1) said.push("What the earlier Ridge does not know is gone: requests, also those with an unknown result, the websites and folders you listed, and newer permissions and limits.");
   }
   for (const s of steps) {
     const { client, server, old } = s;
