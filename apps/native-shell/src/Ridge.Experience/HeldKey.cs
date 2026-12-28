@@ -1,31 +1,43 @@
 namespace Ridge.Experience;
 
 /// <summary>
-/// Tells a new press of a command key inside a page from the same key held down. The web view hands its keys on
-/// without saying that they repeat, so a held Ctrl+T would open one tab after another.
+/// Tells a new press of a command key from the same key held down. A web view hands its keys on without saying that
+/// they repeat, and a command can move the focus into a page or out of it while the key is down. So a held Ctrl+T
+/// would open one tab after another.
 /// </summary>
 public sealed class HeldKey
 {
     /// <summary>
-    /// The release can be lost when the focus moves away while the key is down, so a key that has been quiet for
-    /// longer than this is a new press. The longest first delay that Windows offers is one second.
+    /// Used only when the keyboard could not be asked: a key that has been quiet for longer than this is a new press.
+    /// The longest first delay that Windows offers is one second.
     /// </summary>
     public const long Quiet = 1200;
+    /// <summary>Presses can still be on their way out of the page when the key is up already.</summary>
+    public const long Late = 250;
 
     private (int Key, int With)? down;
     private long last;
+    private bool seen;
+
+    /// <summary>The key to ask the keyboard about, or null.</summary>
+    public int? Watched => down?.Key;
 
     /// <summary>Whether this is the key that already ran its command and has not been let go. Times are in milliseconds.</summary>
     public bool Again(int key, int with, long now)
     {
         if (down != (key, with)) return false;
-        if (now - last > Quiet) { down = null; return false; }
+        // However long the window was busy, a key that was seen down stays down until it is seen up.
+        if (!seen && now - last > Quiet) { down = null; return false; }
         last = now;
         return true;
     }
 
-    /// <summary>A command key was taken from a page.</summary>
-    public void Press(int key, int with, long now) => (down, last) = ((key, with), now);
+    /// <summary>A command key was taken.</summary>
+    /// <param name="isDown">The keyboard says it is down. False when it was let go already or cannot be asked.</param>
+    public void Press(int key, int with, long now, bool isDown = false) => (down, last, seen) = ((key, with), now, isDown);
+
+    /// <summary>What the keyboard says now. This is how a release is noticed that no window heard.</summary>
+    public void Look(bool isDown, long now) { if (seen && !isDown && now - last > Late) down = null; }
 
     public void Release(int key) { if (down?.Key == key) down = null; }
 

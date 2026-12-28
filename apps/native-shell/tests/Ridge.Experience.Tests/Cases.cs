@@ -61,7 +61,7 @@ internal static class Cases
         "closing the others is announced",
         "a group name that cannot be used is explained",
         "zoom waits for the engine",
-        "a key held in a page is one press",
+        "a key held in a page is one press", "a held key is one press wherever it is heard",
         "a title cannot name another site",
         "a page that is not there is named by its host",
 
@@ -1122,6 +1122,29 @@ internal static class Cases
             key.Press(t, control, 10000);
             key.Press(w, control, 10010);
             True(key.Again(w, control, 10020) && !key.Again(t, control, 10020), "only the last one");
+        });
+
+        yield return ("a held key is one press wherever it is heard", () =>
+        {
+            const int t = 63, control = 2;
+            var key = new HeldKey();
+            key.Press(t, control, 0, isDown: true);
+            // Making the tab kept the window busy for three seconds. The next unmarked press comes from outside the page.
+            key.Look(true, 3000);
+            True(key.Watched == t && key.Again(t, control, 3000), "still down, however long the window was busy");
+            True(key.Again(t, control, 9000), "nobody looked meanwhile");
+            // Up already, but presses from before are still arriving.
+            key.Look(false, 9100);
+            True(key.Again(t, control, 9200), "late, not new");
+            key.Look(false, 9201 + HeldKey.Late);
+            True(key.Watched is null && !key.Again(t, control, 9500), "no window heard the release, and the next press counts");
+            key.Press(t, control, 9500, isDown: true);
+            key.Release(t);
+            True(!key.Again(t, control, 9510), "a quick second press counts");
+            // It was up before the window came to it, so only the quiet time can tell.
+            key.Press(t, control, 20000);
+            key.Look(false, 20900);
+            True(key.Again(t, control, 20950) && !key.Again(t, control, 20951 + HeldKey.Quiet));
         });
 
         yield return ("zoom waits for the engine", () =>
