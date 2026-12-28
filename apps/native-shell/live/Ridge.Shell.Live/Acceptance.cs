@@ -741,6 +741,29 @@ internal sealed partial class Checks
         window.RemoveHandler(Keyboard.PreviewKeyUpEvent, (KeyEventHandler)Released);
         Observe($"T while held: {plain} not marked as a repeat, {marked} marked, {released} release(s) seen by the window");
 
+        // Two real presses close together: the guard against a held key must not swallow the second.
+        const string twice = "Ctrl+T pressed twice within a second in a page opens two tabs";
+        window.Select(0);
+        await Until(() => OnlyShown(0));
+        tabs = Shell.Session.Current.Tabs.Count;
+        if (await FocusPage() is { } unready) NotTested(twice, unready);
+        else
+        {
+            var between = Stopwatch.StartNew();
+            var failed = await Chord(Control, (byte)'T');
+            await Until(() => Shell.Session.Current.Tabs.Count > tabs, 600);
+            window.Select(0);
+            await Until(() => OnlyShown(0), 600);
+            failed ??= await ClickIn("ridge-row");
+            var back = await Until(() => Keyboard.FocusedElement is null && window.View(0)!.IsFocused, 300);
+            var gap = between.ElapsedMilliseconds;
+            failed ??= await Chord(Control, (byte)'T');
+            await Task.Delay(1000);
+            if (failed is not null) NotTested(twice, failed);
+            else if (gap >= 1000 || !back) NotTested(twice, $"the second press came after {gap} ms, focus back in the page {back}");
+            else Record(twice, Shell.Session.Current.Tabs.Count == tabs + 2, $"{Shell.Session.Current.Tabs.Count - tabs} more tab(s), {gap} ms between the presses");
+        }
+
         // Three spare tabs and the middle one closed: a second effect would close another spare, not a tab the later rows need.
         const string close = "Ctrl+W in the page closes that tab and no other";
         window.Select(0);
