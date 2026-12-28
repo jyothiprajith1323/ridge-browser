@@ -53,6 +53,16 @@ public sealed partial class ShellModel
         }
     }
 
+    private bool widthBar;
+    private int pageWidth;
+    /// <summary>The bar with page widths is wanted. It is on screen only with one page.</summary>
+    public bool WidthBar { get => widthBar; private set { if (Set(ref widthBar, value)) Raise(nameof(ShowsWidthBar)); } }
+    public bool ShowsWidthBar => widthBar && surface == Surface.Page && !Tab.IsHome && Second is null;
+    /// <summary>How wide a single page is laid out, or 0 for all the room. It moves the edges of the page and nothing else.</summary>
+    public int PageWidth { get => pageWidth; private set => Set(ref pageWidth, value); }
+
+    private void Widen(int width) => (WidthBar, PageWidth) = (true, width);
+
     /// <summary>Tabs that can be opened beside this one.</summary>
     public IReadOnlyList<Tab> Partners => [.. Session.Current.Tabs.Where(t => t != Tab && !t.IsHome)];
 

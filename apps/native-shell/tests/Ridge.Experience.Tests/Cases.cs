@@ -56,6 +56,7 @@ internal static class Cases
         "profile names are checked",
         "a profile form waits for its answer",
         "what failed is not said as done", "a slow change waits and is not said as failed", "a lost answer is neither done nor refused",
+        "a profile switch asks and waits", "a profile switch says what is lost", "the same tabs for a new engine", "one page can be narrower",
         "a tab says its group and its pair",
         "closing the others is announced",
         "a group name that cannot be used is explained",
@@ -832,8 +833,8 @@ internal static class Cases
         public TaskCompletionSource<string?> Answer { get; set; } = new();
         public Task<string?> Create(string name) { Asked.Add($"create {name}"); return Answer.Task; }
         public Task<string?> Rename(string id, string name) { Asked.Add($"rename {id} {name}"); return Answer.Task; }
-        public Task<string?> Switch(string id) => Answer.Task;
-        public Task<string?> Guest() => Answer.Task;
+        public Task<string?> Switch(string id) { Asked.Add($"switch {id}"); return Answer.Task; }
+        public Task<string?> Guest() { Asked.Add("guest"); return Answer.Task; }
     }
 
     private static IEnumerable<(string Name, Action Body)> People()
@@ -921,6 +922,80 @@ internal static class Cases
             True(shell.Status == "No." && shell.Alert);
             shell.Do("a", () => Task.FromResult<string?>(null), "Done.").Wait();
             True(shell.Status == "Done." && !shell.Alert);
+        });
+
+        yield return ("a profile switch asks and waits", () =>
+        {
+            var profiles = new FakeProfiles();
+            var shell = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = profiles };
+            shell.AskSwitch(profiles.All[1]);
+            Same(Overlay.None, shell.Overlay);
+            profiles.Abilities |= ProfileAbility.Switch | ProfileAbility.Guest;
+            shell.AskSwitch(profiles.All[0]);
+            shell.AskSwitch(new("3", "Old", false, Damaged: true));
+            Same(Overlay.None, shell.Overlay);
+            shell.AskSwitch(profiles.All[1]);
+            True(shell.Overlay == Overlay.SwitchProfile && shell.Asking && profiles.Asked.Count == 0, "only a question");
+            True(shell.Leave() && shell.Overlay == Overlay.None);
+            shell.ConfirmSwitch().Wait();
+            Same(0, profiles.Asked.Count);
+            shell.AskSwitch(profiles.All[1]);
+            var going = shell.ConfirmSwitch();
+            shell.ConfirmSwitch().Wait();
+            True(profiles.Asked.Single() == "switch 2" && shell.Switching, "one answer asks once");
+            True(shell.Leave() && shell.Overlay == Overlay.SwitchProfile && !shell.Run("tab.new"), "it cannot be left halfway");
+            profiles.Answer.SetResult("It is open in another window.");
+            going.Wait();
+            True(!shell.Switching && shell.Overlay == Overlay.None && shell.Alert && shell.Status == "It is open in another window.");
+            profiles.Answer = new();
+            shell.AskSwitch(null);
+            going = shell.ConfirmSwitch();
+            profiles.Answer.SetException(new IOException("x"));
+            going.Wait();
+            True(profiles.Asked[^1] == "guest" && !shell.Switching && shell.Alert && shell.Overlay == Overlay.None, shell.Status);
+        });
+
+        yield return ("a profile switch says what is lost", () =>
+        {
+            ShellModel With(bool saves, bool temporary) => new(new Session([Space("One", "a", "b")]), new FakeEngine(), new SettingValues(), saves)
+                { Profiles = new FakeProfiles { All = [new("1", "Home", temporary), new("2", "Work", false)] } };
+            True(With(false, false).SwitchCost.StartsWith("2 open tabs close.") && With(false, false).SwitchCost.Contains("lost"));
+            True(With(true, false).SwitchCost.Contains("Home come back") && !With(true, false).SwitchCost.Contains("lost"));
+            True(With(true, true).SwitchCost.Contains("removed") && !With(true, true).SwitchCost.Contains("come back"), "a temporary session is never kept");
+        });
+
+        yield return ("the same tabs for a new engine", () =>
+        {
+            var (shell, engine) = Shell(Space("One", "a", "b"), Space("Two", "c"));
+            shell.Wake();
+            engine.Ready(shell.Tab);
+            shell.Session.Group(shell.Session.Current.Tabs[1], "Later");
+            shell.Session.Current.Note = "Keep";
+            shell.Session.Add(shell.Session.Bookmarks, "A", "https://a.example/");
+            var next = shell.Session.Again();
+            string Told(Session s) => string.Join("|", s.Workspaces.Select(w => $"{w.Id} {w.Name} {w.Note} {string.Join(",", w.Tabs.Select(t => t.Address))} {w.Groups.Count} {w.Tabs.IndexOf(w.Active!)}"));
+            Same(Told(shell.Session), Told(next));
+            True(next.Current.Id == shell.Session.Current.Id && next.Bookmarks.Count == 1);
+            True(next.Workspaces.SelectMany(w => w.Tabs).All(t => t.State == PageState.NotStarted && t.Origin.Length == 0), "nothing the old engine said stays");
+        });
+
+        yield return ("one page can be narrower", () =>
+        {
+            Same(new Box(205, 0, 390, 600), PaneLayout.One(800, 600, 390).First);
+            Same(new Box(0, 0, 800, 600), PaneLayout.One(800, 600, 1280).First);
+            var (shell, engine, _, _, c) = Pair();
+            True(shell.WhyNot("dev.phone") == "Show only one page first" && shell.PageWidth == 0);
+            shell.Pick(c);
+            engine.Ready(c);
+            var calls = engine.Calls.Count;
+            True(shell.Run("dev.phone") && shell.PageWidth == 390 && shell.ShowsWidthBar);
+            Same(calls, engine.Calls.Count);
+            shell.Run("view.settings");
+            True(!shell.ShowsWidthBar && shell.WhyNot("dev.full") is not null);
+            shell.Page();
+            True(shell.ShowsWidthBar && shell.Run("dev.bar") && shell.PageWidth == 0 && !shell.ShowsWidthBar, "closing the bar gives the page its room back");
+            shell.NewTab();
+            Same("Open a page first", shell.WhyNot("dev.phone"));
         });
 
         yield return ("a slow change waits and is not said as failed", () =>

@@ -30,9 +30,13 @@ public interface IProfiles
 
     Task<string?> Create(string name);
     Task<string?> Rename(string id, string name);
-    /// <summary>Opens the other profile before it closes this one. When it fails, this one stays.</summary>
+    /// <summary>
+    /// Called after the person agreed. The host closes every view of this profile and then builds a new engine and a new
+    /// <see cref="ShellModel"/> for the other one, so no tab goes along. When it fails this profile stays: with
+    /// <see cref="Session.Again"/> when its views were closed already.
+    /// </summary>
     Task<string?> Switch(string id);
-    /// <summary>A temporary session next to the kept ones.</summary>
+    /// <summary>The same with a new temporary session.</summary>
     Task<string?> Guest();
 }
 

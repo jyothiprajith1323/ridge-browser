@@ -135,9 +135,14 @@ public partial class SettingsView : UserControl
         }
         Heading.Text = section.Title;
         var listed = shell.SettingList.Where(s => s.Section == section.Id).ToList();
-        var choices = listed.Any(s => s.Kind is SettingKind.Toggle or SettingKind.Choice or SettingKind.Shortcuts);
+        var choices = section.Id == "welcome" || listed.Any(s => s.Kind is SettingKind.Toggle or SettingKind.Choice or SettingKind.Shortcuts);
         Summary.Text = section.Summary + (choices && !shell.Saves ? " Changes last until Ridge closes." : "");
         foreach (var setting in listed) Rows.Children.Add(Row(setting));
+        if (section.Id == "welcome")
+        {
+            foreach (var key in new[] { "tabs.layout", "accessibility.scale", "accessibility.motion" }) Rows.Children.Add(Row(shell.SettingList.First(s => s.Key == key)));
+            foreach (var part in people!.Welcome()) Rows.Children.Add(part);
+        }
         if (section.Id == "workspaces") Rows.Children.Add(Workspaces());
         if (section.Id == "profiles") foreach (var part in people!.Profiles()) Rows.Children.Add(part);
         if (section.Id == "ai") foreach (var part in people!.Assistants()) Rows.Children.Add(part);

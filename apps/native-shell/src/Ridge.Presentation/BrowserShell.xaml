@@ -11,7 +11,7 @@
     <!-- Beside everything, or in a row above it. Arrange() decides. -->
     <v:Sidebar x:Name="Side" Grid.RowSpan="2"/>
     <Grid x:Name="Main" Grid.Column="1" Grid.RowSpan="2">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <v:TopBar x:Name="Bar"/>
       <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0">
         <Grid x:Name="Cell">

@@ -107,7 +107,29 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
         return button;
     }
 
+    // Welcome
+
+    /// <summary>What is different here from other browsers, in the words that are true for this host.</summary>
+    public IEnumerable<FrameworkElement> Welcome()
+    {
+        yield return Head("GOOD TO KNOW");
+        yield return Line(Words("Find anything", "Tabs in every workspace, saved pages, notes and every command."), Text(shell.Settings.Keys.Shown("view.palette"), "Label"));
+        yield return Line(Words("Workspaces", "Each has its own tabs, shortcuts and note. They separate work, not data: all of them share one profile."));
+        yield return Line(Words("Which site you are on", "The name above the page comes from Ridge, never from the page. Look at it before you type anything private."));
+        yield return Line(Words("What is kept", shell.Saves ? "Tabs, notes and saved pages, on this computer and unencrypted. History is not kept." : "Nothing. This version forgets everything when it closes, these choices too."));
+        var start = Tool("Start", "Start using Ridge", "Primary");
+        start.Click += (_, _) => shell.Page();
+        yield return new WrapPanel { Margin = new(-8, 16, 0, 0), Children = { start } };
+    }
+
     // Profiles
+
+    private Button Asks(string word, string name, ProfileRow? to)
+    {
+        var button = Tool(word, name);
+        button.Click += (_, _) => shell.AskSwitch(to);
+        return button;
+    }
 
     public IEnumerable<FrameworkElement> Profiles()
     {
@@ -134,7 +156,7 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
                     tools.Add(here);
                 }
                 else if (able.HasFlag(ProfileAbility.Switch) && !profile.Damaged)
-                    tools.Add(Change("Switch", $"Switch to {profile.Name}", () => shell.Profiles.Switch(profile.Id), $"{profile.Name} is open."));
+                    tools.Add(Asks("Switch", $"Switch to {profile.Name}", profile));
                 yield return Line(Words(profile.Name, about), [.. tools]);
             }
             var actions = new WrapPanel { Margin = new(-8, 12, 0, 0) };
@@ -145,7 +167,7 @@ internal sealed class PeoplePages(ShellModel shell, Action<string[]> redraw)
                 actions.Children.Add(create);
             }
             if (able.HasFlag(ProfileAbility.Guest))
-                actions.Children.Add(Change("Guest session", "Start a guest session", () => shell.Profiles.Guest(), "A guest session is open. It leaves nothing behind."));
+                actions.Children.Add(Asks("Guest session", "Start a guest session", null));
             yield return actions;
         }
         if (profiles.Move is { } move)

@@ -46,6 +46,7 @@ public partial class BrowserShell : UserControl
     private Views.SettingsView? settings;
     private Views.LibraryView? library;
     private Views.Overlays? over;
+    private Views.WidthBar? widths;
     private Views.HomeView HomePart => Late(ref home, nameof(ShellModel.ShowsHome), "Shown");
     private Views.SettingsView SettingsPart => Late(ref settings, nameof(ShellModel.Surface), "Is", "Settings");
     private Views.LibraryView LibraryPart => Late(ref library, nameof(ShellModel.Surface), "Is", "Bookmarks|Reading|History|Downloads|Closed");
@@ -84,6 +85,20 @@ public partial class BrowserShell : UserControl
         if (Shell.Overlay != Overlay.None) _ = Over;
     }
 
+    /// <summary>The page widths, under the page. Built when they are first wanted.</summary>
+    private void Widths()
+    {
+        if (widths is null)
+        {
+            if (!Shell.ShowsWidthBar) return;
+            widths = new(Shell) { LayoutTransform = Menus.Larger };
+            Act.SetShell(widths, Shell);
+            Grid.SetRow(widths, 4);
+            Main.Children.Add(widths);
+        }
+        widths.Show(PanesPart.For(new(Cell.ActualWidth, Cell.ActualHeight)).First);
+    }
+
     public BrowserShell(ShellModel shell)
     {
         Shell = shell;
@@ -117,7 +132,7 @@ public partial class BrowserShell : UserControl
         shell.Engine.Focused += tab => (inPage, aside) = (tab, false);
         SizeChanged += (_, _) => shell.Narrow = ActualWidth / Scale < Wide;
         PanesPart.Connect(shell);
-        Cell.SizeChanged += (_, _) => Room();
+        Cell.SizeChanged += (_, _) => { Room(); Widths(); };
         Loaded += (_, _) =>
         {
             if (Window.GetWindow(this) is not { } window) return;
@@ -153,7 +168,7 @@ public partial class BrowserShell : UserControl
             Menus.Larger = larger;
             // Tooltips have their own window too. Their style asks for this. Writing it makes WPF look up every style again.
             if (Application.Current is { } all) all.Resources["Larger"] = larger;
-            foreach (var part in new FrameworkElement?[] { Side, Bar, home, settings, library, over, StatusLine }) if (part is not null) part.LayoutTransform = larger;
+            foreach (var part in new FrameworkElement?[] { Side, Bar, home, settings, library, over, StatusLine, widths }) if (part is not null) part.LayoutTransform = larger;
             PanesPart.Scale = scale;
         }
         Room();
@@ -190,6 +205,8 @@ public partial class BrowserShell : UserControl
                 if (Shell.Peek is { } opened && opened != looked) Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusContent);
                 looked = Shell.Peek;
                 break;
+            case nameof(ShellModel.PageWidth): Place(); Widths(); break;
+            case nameof(ShellModel.ShowsWidthBar): Widths(); break;
             case nameof(ShellModel.ShowsPage) or nameof(ShellModel.ShowsState) or nameof(ShellModel.Surface): PanesPart.Refresh(); break;
             case nameof(ShellModel.Alert) or nameof(ShellModel.Status): Refresh(); break;
             case nameof(ShellModel.Overlay): OnOverlay(); break;
@@ -244,7 +261,7 @@ public partial class BrowserShell : UserControl
         if (Shell.Overlay != Overlay.None && over?.IsKeyboardFocusWithin != true && before is null)
             (before, place) = (Keyboard.FocusedElement, (Shell.Tab, Shell.Surface));
         // A form or a question: what is behind it stays visible and does nothing. The window buttons keep working.
-        foreach (var part in new UIElement?[] { home, PanesPart, settings, library, StatusLine }) if (part is not null) part.IsEnabled = !Shell.Asking;
+        foreach (var part in new UIElement?[] { home, PanesPart, settings, library, StatusLine, widths }) if (part is not null) part.IsEnabled = !Shell.Asking;
         Bar.Usable = Side.Usable = !Shell.Asking;
         if (Shell.Overlay != Overlay.None) { Over.FocusFirst(); return; }
         settings?.Again();

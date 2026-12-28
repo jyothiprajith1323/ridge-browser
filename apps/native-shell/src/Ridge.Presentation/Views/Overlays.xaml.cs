@@ -30,6 +30,7 @@ public partial class Overlays : UserControl
     private void OnShell(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ShellModel.Overlay)) Fill();
+        if (e.PropertyName == nameof(ShellModel.Switching) && shell!.Switching) Closing();
     }
 
     private void Fill()
@@ -40,7 +41,7 @@ public partial class Overlays : UserControl
         Finder.Visibility = If(open is Overlay.Palette or Overlay.TabSearch or Overlay.Beside);
         Editor.Visibility = If(open is Overlay.WorkspaceEditor or Overlay.ProfileName);
         foreach (var part in new UIElement[] { PictureName, Icons, ColourName, Colours }) part.Visibility = If(open == Overlay.WorkspaceEditor);
-        Question.Visibility = If(open == Overlay.DeleteWorkspace);
+        Question.Visibility = If(open is Overlay.DeleteWorkspace or Overlay.SwitchProfile);
         switch (open)
         {
             case Overlay.Palette or Overlay.TabSearch or Overlay.Beside:
@@ -84,11 +85,33 @@ public partial class Overlays : UserControl
                 if (doomed.Note.Length > 0) lost.Add("its note");
                 QuestionTitle.Text = $"Delete {doomed.Name}?";
                 QuestionText.Text = $"This removes {(lost.Count == 1 ? lost[0] : string.Join(", ", lost[..^1]) + " and " + lost[^1])}. You can undo it until Ridge closes. Bookmarks and the reading list stay.";
-                // The focus starts on the safe button, so the question is read with it.
-                AutomationProperties.SetHelpText(Keep, $"{QuestionTitle.Text} {QuestionText.Text}");
+                Ask("Delete workspace", "Keep workspace", "Delete workspace", "Danger");
+                break;
+            case Overlay.SwitchProfile:
+                QuestionTitle.Text = shell.Target is { } to ? $"Switch to {to.Name}?" : "Start a guest session?";
+                QuestionText.Text = shell.SwitchCost;
+                Ask("Switch profile", "Stay here", shell.Target is null ? "Start guest session" : "Switch profile", "Primary");
                 break;
         }
         FocusFirst();
+    }
+
+    private void Ask(string name, string keep, string agree, string style)
+    {
+        AutomationProperties.SetName(Question, name);
+        (Keep.Content, Agree.Content, Keep.IsEnabled) = (keep, agree, true);
+        Agree.SetResourceReference(StyleProperty, style);
+        AutomationProperties.SetItemStatus(Agree, "");
+        // The focus starts on the safe button, so the question is read with it.
+        AutomationProperties.SetHelpText(Keep, $"{QuestionTitle.Text} {QuestionText.Text}");
+    }
+
+    /// <summary>The answer was yes. The button stays enabled and keeps the focus, and pressing it again does nothing.</summary>
+    private void Closing()
+    {
+        Agree.Focus();
+        (Agree.Content, Keep.IsEnabled) = ("Closing the open pages…", false);
+        AutomationProperties.SetItemStatus(Agree, "Waiting until the open pages have closed");
     }
 
     internal void FocusFirst()
@@ -100,7 +123,7 @@ public partial class Overlays : UserControl
             case Overlay.Palette or Overlay.TabSearch or Overlay.Beside: Query.Focus(); break;
             case Overlay.WorkspaceEditor or Overlay.ProfileName: WorkspaceName.Focus(); WorkspaceName.SelectAll(); break;
             // The safe answer has focus, so Enter by habit keeps the workspace.
-            case Overlay.DeleteWorkspace: Keep.Focus(); break;
+            case Overlay.DeleteWorkspace or Overlay.SwitchProfile: Keep.Focus(); break;
         }
     }
 
@@ -207,7 +230,10 @@ public partial class Overlays : UserControl
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => shell!.Leave();
-    private void OnDelete(object sender, RoutedEventArgs e) => shell!.ConfirmDelete();
+    private async void OnAgree(object sender, RoutedEventArgs e)
+    {
+        if (shell!.Overlay == Overlay.SwitchProfile) await shell.ConfirmSwitch(); else shell.ConfirmDelete();
+    }
 
     /// <summary>A click outside closes the palette. A form or a question needs an answer.</summary>
     private void OnOutside(object sender, MouseButtonEventArgs e)

@@ -158,11 +158,18 @@ internal static class Renderer
         });
         yield return new("assistants-small", 640, 480, 1, s => s.ShowSettings("ai"));
         yield return new("profile-name", 1366, 768, 1, s => { s.ShowSettings("profiles"); s.NameProfile(s.Profiles.All[0]); });
+        yield return new("profile-switch", 1366, 768, 1, s => { s.ShowSettings("profiles"); s.AskSwitch(s.Profiles.All[1]); });
+        yield return new("profile-switch-small", 480, 360, 1, s => { s.ShowSettings("profiles"); s.AskSwitch(null); });
+        yield return new("welcome-small", 640, 480, 1, s => s.ShowSettings("welcome"));
+        yield return new("width-phone", 1366, 768, 1, s => { On("https://docs.example/guides")(s); s.Run("dev.phone"); });
+        yield return new("width-no-room", 1366, 768, 1.5, s => { On("https://docs.example/guides")(s); s.Run("dev.laptop"); });
+        yield return new("width-small", 480, 360, 1, s => { On("https://docs.example/guides")(s); s.Run("dev.tablet"); });
+        yield return new("width-stopped", 1366, 768, 1, s => { On("https://crash.example/")(s); s.Run("dev.phone"); });
         yield return new("quick-look", 1366, 768, 1, Look("https://papers.example/quiet"));
         yield return new("quick-look-narrow", 900, 600, 1, Look("https://papers.example/quiet"));
         yield return new("quick-look-loading", 1366, 768, 1, Look("https://slow.example/"));
         // What a host that saves nothing says, as the 0.11 prototype does.
-        foreach (var section in new[] { "startup", "tabs", "privacy", "profiles", "ai" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
+        foreach (var section in new[] { "welcome", "startup", "tabs", "privacy", "profiles", "ai" }) yield return new($"unsaved-{section}", 1366, 768, 1, s => s.ShowSettings(section), Saves: false);
         yield return new("settings-1920x1080", 1920, 1080, 1, s => s.ShowSettings("appearance"));
         yield return new("settings-150", 1366, 768, 1.5, s => s.ShowSettings("appearance"));
         yield return new("settings-200", 1366, 768, 2, s => s.ShowSettings("appearance"));
