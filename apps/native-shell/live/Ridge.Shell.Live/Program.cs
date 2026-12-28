@@ -2,7 +2,10 @@
 // local pages. Run only as a standard user on an isolated desktop: the same startup checks as the
 // application decide, and there is no way past them.
 //
-//   Ridge.Shell.Live <folder for screenshots> [--isolated]
+//   Ridge.Shell.Live <folder for screenshots> [--isolated] [--trusted-server <file.pfx>]
+//
+// --trusted-server serves the client-certificate page with a certificate this desktop already trusts.
+// Only the disposable Sandbox makes and trusts one; the harness never changes what is trusted.
 //
 // Without --isolated, rows that would touch other things on the machine if a refusal failed (another
 // application, a Downloads folder, a picker of windows, files or certificates) are not run.
@@ -15,6 +18,8 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
 using Microsoft.Web.WebView2.Core;
 using Ridge.Shell.Policy;
 using Ridge.Windows;
@@ -26,6 +31,13 @@ internal static partial class LiveProgram
     [STAThread]
     private static int Main(string[] args)
     {
+        var at = Array.IndexOf(args, "--trusted-server");
+        var trusted = at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+        if (at >= 0 && (trusted is null || !args.Contains("--isolated") || Environment.UserName != "ridgelive"))
+        {
+            Console.WriteLine("BLOCKED live checks: --trusted-server is only for the disposable Sandbox's own test user");
+            return 2;
+        }
         var code = Program.Start(out var session, out var runtime);
         if (code != Program.Ok)
         {
@@ -41,11 +53,15 @@ internal static partial class LiveProgram
             File.WriteAllText(Path.Combine(folder, "index.html"),
                 $"<!doctype html><title>{tab.Name}</title><body style='background:#17181b;color:#ece9e2'>" +
                 $"<h1>{tab.Name}: hostile test page</h1>");
+            File.WriteAllText(Path.Combine(folder, "second.html"),
+                $"<!doctype html><title>{tab.Name} two</title><body style='background:#17181b;color:#ece9e2'><h1>{tab.Name}: second test page</h1>");
             File.WriteAllText(Path.Combine(folder, "style.css"), "");
         }
         using var secure = new Loopback(tls: true);
         using var plain = new Loopback(tls: false);
-        using var asking = new Loopback(tls: true, clientCertificate: true);
+        using var asking = new Loopback(tls: true, clientCertificate: true, trusted);
+        // Something to send, so that a rule that failed would show. It belongs to nobody.
+        using var offer = trusted is null ? null : new ClientOffer();
         using var sink = new Loopback(tls: false);
         List<FixtureTab> tabs =
             [.. Fixtures.Tabs, new FixtureTab("Certificate", secure.Page, []), new FixtureTab("Password", plain.Page, [])];
@@ -62,7 +78,7 @@ internal static partial class LiveProgram
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         // Only the harness passes its loopback servers' requests through; the application cannot.
         var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, hostile, LoopbackForTests: true));
-        var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink);
+        var checks = new Checks(window, session!, shots, args.Contains("--isolated"), sink, asking);
         checks.Watch(); // before anything loads: a first navigation can be refused before Ready
         window.Ready += async () =>
         {
@@ -90,14 +106,16 @@ internal static partial class LiveProgram
         window.Ready += () =>
         {
             started = true;
-            Console.WriteLine($"NOTE the shell was ready after {clock.Elapsed.TotalSeconds:F1} s");
+            // Later tabs start when first chosen, so this times the first tab only. Runs up to
+            // 2026-12-26 timed every tab, and the two do not compare.
+            Console.WriteLine($"NOTE the shell was ready, first tab only, after {clock.Elapsed.TotalSeconds:F1} s");
         };
         var watchdog = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(120) };
         watchdog.Tick += (_, _) =>
         {
             watchdog.Stop();
             if (started) return;
-            checks.Record("the shell started", false, window.Status.Text);
+            checks.Record("the shell started", false, window.Shell.Status);
             window.Closed += (_, _) => app.Shutdown();
             window.Close();
         };
@@ -119,7 +137,7 @@ public sealed class Probe
     public void Touch() => Calls++;
 }
 
-internal sealed partial class Checks(ShellWindow window, Session session, string shots, bool isolated, Loopback sink)
+internal sealed partial class Checks(ShellWindow window, Session session, string shots, bool isolated, Loopback sink, Loopback asking)
 {
     private bool Isolated(string name)
     {
@@ -154,7 +172,7 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         return what();
     }
 
-    private CoreWebView2 View(int tab) => window.Views[tab].CoreWebView2;
+    private CoreWebView2 View(int tab) => window.View(tab)!.CoreWebView2;
 
     /// <summary>Run script as if the person had clicked, without any debugging port.</summary>
     private async Task Act(string script) => await View(0).CallDevToolsProtocolMethodAsync(
@@ -165,28 +183,119 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         ForgetFirstTab(); // other tabs keep what happened while they loaded
         await Act(script);
         var seen = await Until(() => refused.Any(r => r.Tab == 0 && expected.Contains(r.Kind)));
-        var held = View(0).Source == Fixtures.Tabs[0].Page && window.Gates[0].Visible;
+        var held = View(0).Source == Fixtures.Tabs[0].Page && window.Passes(0);
         Record(name, seen && held, seen ? string.Join("+", refused.Where(r => r.Tab == 0).Select(r => r.Kind).Distinct()) : "no event");
+    }
+
+    /// <summary>The origin as the window draws it and as a screen reader hears it, not what the engine holds.</summary>
+    private Button OriginButton() => Find<Button>(window.Chrome, b => AutomationProperties.GetAutomationId(b) == "origin")!;
+    private string OriginLine() => OriginButton() is { IsVisible: true } shown ? AutomationProperties.GetName(shown) : "";
+    private bool OriginIs(int tab) => OriginLine() == $"Site information: Local page, {Fixtures.Tabs[tab].Host}";
+
+    private static T? Find<T>(DependencyObject from, Func<T, bool> which) where T : DependencyObject
+    {
+        for (var i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(from); i++)
+        {
+            var child = System.Windows.Media.VisualTreeHelper.GetChild(from, i);
+            if (child is T wanted && which(wanted)) return wanted;
+            if (Find(child, which) is { } below) return below;
+        }
+        return null;
     }
 
     private void ForgetFirstTab() => refused.RemoveAll(r => r.Tab == 0);
 
     public void Watch() => window.Refused += (tab, kind) => refused.Add((tab, kind));
 
+    /// <summary>
+    /// Only the first tab has started when the shell is ready; another starts when it is first chosen.
+    /// Runs before anything else starts a tab.
+    /// </summary>
+    private async Task LaterTabsWait()
+    {
+        await Until(() => window.Passes(0));
+        await Task.Delay(6000); // longer than the 5 s after which later tabs once started by themselves
+        var views = Enumerable.Range(0, window.First.Count).Count(i => window.View(i) is not null);
+        var running = window.Engine!.GetProcessInfos().Count(p => p.Kind == CoreWebView2ProcessKind.Renderer);
+        Record("an unselected tab has no view and no renderer",
+            window.View(0) is not null && views == 1 && running == 1,
+            $"{views} view(s) and {running} renderer(s) for {window.First.Count} tabs");
+
+        // Nothing is awaited between these, so the second tab cannot finish starting before the first
+        // is chosen again.
+        const string name = "leaving a tab while it starts keeps the chosen tab shown";
+        window.Select(0);
+        window.Select(1);
+        window.Select(0);
+        var starting = window.View(1)?.CoreWebView2 is null;
+        var loaded = await Until(() => window.Passes(1), 60_000);
+        await Task.Delay(1000); // anything late has happened by now
+        var kept = loaded && window.Passes(0) && OriginIs(0)
+            && window.View(0)!.Visibility == Visibility.Visible
+            && window.View(1)?.Visibility == Visibility.Hidden;
+        if (kept && !starting) Skip($"NOT TESTED {name} (the second tab had already started)");
+        else Record(name, kept, loaded ? "" : "the second tab never finished loading");
+    }
+
+    /// <summary>
+    /// Start a tab the way a person does, by choosing it, and wait for it. Bounded here, because the
+    /// start watchdog does nothing once the shell is ready.
+    /// </summary>
+    private async Task Start(int tab)
+    {
+        window.Select(tab);
+        var start = window.StartTab(tab);
+        var ended = await Task.WhenAny(start, Task.Delay(60_000)) == start;
+        if (ended) await start;
+        if (ended && window.View(tab)?.CoreWebView2 is not null) return;
+        Record($"tab {tab + 1} starts", false, ended ? "no engine" : "still starting after 60 s");
+        throw new InvalidOperationException("a tab the rows need did not start");
+    }
+
+    /// <summary>Asks for sleep directly instead of waiting 15 minutes. The wait itself has unit tests.</summary>
+    private async Task SleepingTab()
+    {
+        window.Select(0);
+        await View(1).ExecuteScriptAsync("window.ridgeKept = 'kept'");
+        Record("the tab on screen is not put to sleep", !await window.Sleep(0) && !View(0).IsSuspended);
+        var slept = await window.Sleep(1);
+        Record("a hidden tab goes to sleep", slept && View(1).IsSuspended);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        window.Select(1);
+        var woke = await Until(() => !View(1).IsSuspended);
+        var kept = await View(1).ExecuteScriptAsync("window.ridgeKept");
+        Record("choosing a sleeping tab wakes it with its page as it was",
+            slept && woke && kept == "\"kept\"" && window.Passes(1) && window.View(1)!.Visibility == Visibility.Visible,
+            $"answered after {clock.ElapsedMilliseconds} ms");
+        // Chosen while the engine is still suspending it.
+        window.Select(0);
+        var going = window.Sleep(1);
+        window.Select(1);
+        await going;
+        await Task.Delay(500);
+        Record("a tab chosen while it falls asleep stays awake", !View(1).IsSuspended && window.Passes(1));
+        window.Select(0);
+    }
+
     public async Task Run()
     {
         var messages = 0;
         View(0).WebMessageReceived += (_, _) => messages++;
 
+        await LaterTabsWait();
+        // Every row below needs its tab running, and whatever a tab does while loading finished early.
+        for (var i = 0; i < window.First.Count; i++) await Start(i);
+        window.Select(0);
+
         Record("both fixtures load and are shown",
-            await Until(() => window.Gates[0].Visible && window.Gates[1].Visible));
+            await Until(() => window.Passes(0) && window.Passes(1)));
         window.Select(0);
         var s = View(0).Settings;
         Record("settings are as specified",
             s.IsReputationCheckingRequired && !s.AreDefaultScriptDialogsEnabled && !s.AreDevToolsEnabled
             && !s.AreDefaultContextMenusEnabled && !s.AreHostObjectsAllowed && !s.IsWebMessageEnabled
             && !s.IsPasswordAutosaveEnabled && !s.IsGeneralAutofillEnabled && !s.AreBrowserAcceleratorKeysEnabled);
-        Record("origin comes from the source", window.Gates[0].Origin == "LOCAL FIXTURE · alpha.ridge.invalid");
+        Record("origin comes from the source", OriginIs(0));
         await Task.Delay(1000);
         Shot("harness-tab-alpha");
         window.Select(1);
@@ -199,12 +308,13 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         {
             var tab = i % 2;
             window.Select(tab);
-            matched &= window.Origin.Text == window.Gates[tab].Origin
-                && window.Views[tab].Visibility == Visibility.Visible
-                && window.Views[1 - tab].Visibility == Visibility.Hidden;
+            matched &= OriginIs(tab)
+                && window.View(tab)!.Visibility == Visibility.Visible
+                && window.View(1 - tab)!.Visibility == Visibility.Hidden;
         }
         Record("rapid switching keeps the origin line with the shown tab", matched);
         window.Select(0);
+        await SleepingTab();
         var area = SystemParameters.WorkArea;
         Record("the window starts inside the screen", OnScreen(area), Placed(area));
         var (width, height) = (window.ActualWidth, window.ActualHeight);
@@ -225,33 +335,34 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         window.Width = window.MinWidth;
         window.Height = window.MinHeight;
         await Task.Delay(500);
-        var line = window.Origin.TransformToAncestor(window).Transform(new Point(0, window.Origin.ActualHeight));
-        var page = window.Views[0].TransformToAncestor(window).Transform(new Point(0, 0));
+        var origin = OriginButton();
+        var line = origin.TransformToAncestor(window).Transform(new Point(0, origin.ActualHeight));
+        var page = window.View(0)!.TransformToAncestor(window).Transform(new Point(0, 0));
         Record("at minimum size the page stays below the origin line",
-            window.Origin.ActualHeight > 0 && window.Views[0].ActualHeight > 0 && page.Y >= line.Y);
+            origin.ActualHeight > 0 && window.View(0)!.ActualHeight > 0 && page.Y >= line.Y);
         window.Width = width;
         window.Height = height;
 
         await Task.Delay(3500); // let the pause after anything announced while loading end
-        var before = window.Announcements;
+        var before = window.Chrome.Spoken;
         await Refuses("top-level navigation", "location.href='https://example.invalid/'", Denied.Navigation);
         await Task.Delay(4000);
-        Record("a refused link is named as a link and announced once", window.Announcements - before == 1
-            && window.Status.Text == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Navigation),
-            $"{window.Announcements - before} announcement(s)");
+        Record("a refused link is named as a link and announced once", window.Chrome.Spoken - before == 1
+            && window.Shell.Status == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Navigation),
+            $"{window.Chrome.Spoken - before} announcement(s)");
         await Refuses("other tab's page", "location.href='https://beta.ridge.invalid/index.html'", Denied.Navigation);
         await Refuses("frame navigation",
             "const f=document.createElement('iframe'); f.src='https://example.invalid/'; document.body.append(f)",
             Denied.FrameNavigation, Denied.Resource);
         await Refuses("popup", "window.open('https://example.invalid/')", Denied.Popup);
-        Record("a refusal is shown and announced", window.Announcements > 0
-            && window.Status.Text == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Popup), $"{window.Announcements} announcement(s)");
+        Record("a refusal is shown and announced", window.Chrome.Spoken > 0
+            && window.Shell.Status == Refusals.Describe(Fixtures.Tabs[0].Name, Denied.Popup), $"{window.Chrome.Spoken} announcement(s)");
         await Task.Delay(3500); // let the pause after the last announcement end
-        var spoken = window.Announcements;
+        var spoken = window.Chrome.Spoken;
         await Act("for (let i = 0; i < 100; i++) new Image().src = 'https://example.invalid/' + i + '.png'");
         await Task.Delay(4000);
         Record("a flood of refusals is not spoken in a loop",
-            window.Announcements - spoken is > 0 and <= 3, $"{window.Announcements - spoken} announcement(s)");
+            window.Chrome.Spoken - spoken is > 0 and <= 3, $"{window.Chrome.Spoken - spoken} announcement(s)");
         await Refuses("permission prompt", "navigator.geolocation.getCurrentPosition(()=>{}, ()=>{})", Denied.Permission);
         if (Isolated("external protocol"))
         {
@@ -291,29 +402,21 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
         await Refuses("window close", "window.close()", Denied.WindowClose);
 
         var size = (window.ActualWidth, window.ActualHeight, window.WindowState);
-        // The engine may reject the request itself. Then the host's handler never ran, and saying
-        // that it passed would be wrong.
         ForgetFirstTab();
-        var answer = await View(0).CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
-        {
-            expression = "document.documentElement.requestFullscreen().then(()=>'entered', e=>'rejected: '+e.message)",
-            userGesture = true, awaitPromise = true, returnByValue = true,
-        }));
-        var outcome = JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
-        if (outcome == "entered")
-            Record("fullscreen is reported to the host", await Until(() => refused.Contains((0, Denied.Fullscreen))));
-        else Skip($"NOT TESTED fullscreen handler (the engine {outcome})");
+        if (isolated) await FullscreenByMouse();
+        else await FullscreenByScript();
         Record("window unchanged by fullscreen", size == (window.ActualWidth, window.ActualHeight, window.WindowState));
-        await Act("document.exitFullscreen().catch(()=>{})");
+        window.Topmost = false;
+        await Act("document.exitFullscreen().catch(()=>{}); document.getElementById('ridge-fullscreen')?.remove()");
 
         await Act("window.chrome?.webview?.postMessage('synthetic'); document.title='https://bank.example/'");
         await Task.Delay(500);
         Record("no message reaches the host", messages == 0);
-        Record("a title cannot change the origin line", window.Gates[0].Origin == "LOCAL FIXTURE · alpha.ridge.invalid");
+        Record("a title cannot change the origin line", OriginIs(0));
 
         window.Select(2);
         Record("certificate failure is cancelled and hidden",
-            await Until(() => refused.Contains((2, Denied.Certificate))) && !window.Gates[2].Visible);
+            await Until(() => refused.Contains((2, Denied.Certificate))) && !window.Passes(2));
         window.Select(3);
         Record("basic authentication is cancelled",
             await Until(() => refused.Contains((3, Denied.BasicAuthentication))));
@@ -327,9 +430,13 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             // Seen on 2026-12-26: the engine refused the test server's own certificate and never asked
             // for one of ours. That is refused, but the row's handler did not run: not a pass, not a fail.
             if (refused.Contains((4, Denied.ClientCertificate)))
-                Record("client certificate request is cancelled", true, string.Join("+", first));
+            {
+                await Task.Delay(1000); // one sent in spite of the refusal would arrive by now
+                Record("client certificate request is cancelled", asking.ClientCertificates == 0 && !window.Passes(4),
+                    $"{string.Join("+", first)}; {asking.ClientCertificates} certificate(s) sent");
+            }
             else
-                Skip($"NOT TESTED client certificate handler (saw: {(first.Count > 0 ? string.Join("+", first) : "no event")})");
+                Skip($"NOT TESTED client certificate handler ({ClientCertificateStop()})");
         }
         if (Isolated("external protocol handler"))
         {
@@ -339,11 +446,11 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             // Only the scheme event shows the handler ran. A navigation refusal here means the engine
             // reported the address differently, which is recorded, not counted as a pass.
             if (refused.Contains((5, Denied.ExternalScheme)))
-                Record("external protocol handler cancels the launch", !window.Gates[5].Visible, string.Join("+", seen));
+                Record("external protocol handler cancels the launch", !window.Passes(5), string.Join("+", seen));
             else
                 Skip($"NOT TESTED external protocol handler (saw: {(seen.Count > 0 ? string.Join("+", seen) : "no event")})");
         }
-        Console.WriteLine("NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader");
+        Console.WriteLine("NOT TESTED SmartScreen blocking, display scaling, and a person listening to a screen reader");
 
         window.Select(0);
         var processes = window.Engine!.GetProcessInfos();
@@ -354,8 +461,8 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             string.Join(",", levels.Select(l => $"0x{l:X4}")));
 
         await Act("history.pushState(null,'','/elsewhere')");
-        Record("a changed address hides the page", await Until(() => !window.Gates[0].Visible)
-            && window.Gates[0].Origin == TabGate.Blocked);
+        Record("a changed address hides the page", await Until(() => !window.Passes(0))
+            && OriginLine() == "Site information: Blocked");
         await Task.Delay(500);
         Record("the window is painted to its bottom edge", Shot("harness-blocked"));
 
@@ -367,16 +474,137 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
             try { Process.GetProcessById(renderer.ProcessId).Kill(); }
             catch (ArgumentException) { }
         }
-        Record("a failed renderer hides its tab", await Until(() => !window.Gates[1].Visible));
+        Record("a failed renderer hides its tab", await Until(() => !window.Passes(1)));
+
+        // Its rows are extra: a mistake in them must not lose the last rows of the original list.
+        try { await Integrated(); }
+        catch (Exception error) { Record("the integrated rows ran to the end", false, error.GetType().Name); }
 
         var ids = window.Engine.GetProcessInfos().Select(p => p.ProcessId)
-            .Append((int)View(1).BrowserProcessId).Distinct().ToList();
+            .Append((int)(Pages(Shell.Tab)?.CoreWebView2?.BrowserProcessId ?? 0)).Where(id => id != 0).Distinct().ToList();
         var closed = false;
         window.Closed += (_, _) => closed = true;
+        var closing = System.Diagnostics.Stopwatch.StartNew();
         window.Close();
         Record("window closes", await Until(() => closed, 20_000));
+        Record("closing never waits for a browser that has gone", closed && closing.Elapsed < TimeSpan.FromSeconds(8), $"{closing.ElapsedMilliseconds} ms");
         Record("temporary data removed", !Directory.Exists(session.Folder) && window.LeftBehind is null);
         Record("no engine process remains", await Until(() => ids.All(Gone), 10_000));
+    }
+
+    /// <summary>Evaluate an expression that gives text, without pretending that the person clicked.</summary>
+    private async Task<string> Ask(string expression)
+    {
+        var answer = await View(0).CallDevToolsProtocolMethodAsync(
+            "Runtime.evaluate", JsonSerializer.Serialize(new { expression, returnByValue = true }));
+        return JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
+    }
+
+    private async Task FullscreenByScript()
+    {
+        // The engine may reject the request itself. Then the host's handler never ran, and saying
+        // that it passed would be wrong.
+        var answer = await View(0).CallDevToolsProtocolMethodAsync("Runtime.evaluate", JsonSerializer.Serialize(new
+        {
+            expression = "document.documentElement.requestFullscreen().then(()=>'entered', e=>'rejected: '+e.message)",
+            userGesture = true, awaitPromise = true, returnByValue = true,
+        }));
+        var outcome = JsonDocument.Parse(answer).RootElement.GetProperty("result").GetProperty("value").GetString()!;
+        if (outcome == "entered")
+            Record("fullscreen is reported to the host", await Until(() => refused.Contains((0, Denied.Fullscreen))));
+        else Skip($"NOT TESTED fullscreen handler (the engine {outcome})");
+    }
+
+    /// <summary>
+    /// The engine rejects a scripted request, so a real click asks. Isolated only: it moves the pointer
+    /// of the whole desktop. The button covers the page, so its middle is the middle of the view.
+    /// </summary>
+    private async Task FullscreenByMouse()
+    {
+        await Act("""
+            (() => {
+              window.ridgeClick = '';
+              const button = document.createElement('button');
+              button.id = 'ridge-fullscreen';
+              button.textContent = 'Fullscreen';
+              button.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2147483647';
+              button.onclick = event => {
+                if (!event.isTrusted) return;
+                window.ridgeClick = 'clicked';
+                document.documentElement.requestFullscreen().then(
+                  () => { window.ridgeClick = 'entered'; },
+                  error => { window.ridgeClick = 'rejected: ' + error.message; });
+              };
+              document.body.append(button);
+            })()
+            """);
+        window.Topmost = true;
+        window.Activate();
+        await Task.Delay(500);
+        var unsent = await Click(window.View(0)!);
+        var outcome = "";
+        for (var tries = 0; unsent is null && tries < 50 && outcome is "" or "clicked"; tries++)
+        {
+            await Task.Delay(100);
+            outcome = await Ask("window.ridgeClick");
+        }
+        var seen = unsent is null && await Until(() => refused.Contains((0, Denied.Fullscreen)), 3000);
+        // Only the event shows that the handler ran.
+        if (seen || outcome == "entered")
+        {
+            Record("fullscreen is reported to the host", seen, "asked by a real click");
+            return;
+        }
+        var reason = unsent ?? outcome switch
+        {
+            "" => "the click did not reach the page",
+            "clicked" => "the engine did not answer a real click within 5 s",
+            _ => $"after a real click the engine {outcome}",
+        };
+        Skip($"NOT TESTED fullscreen handler ({reason})");
+    }
+
+    /// <summary>One real click in the middle of a control, only if this window is what is there.</summary>
+    /// <returns>Null when the click was sent, otherwise why it was not.</returns>
+    private async Task<string?> Click(FrameworkElement target)
+    {
+        var middle = target.PointToScreen(new Point(target.ActualWidth / 2, target.ActualHeight / 2));
+        var (x, y) = ((int)middle.X, (int)middle.Y);
+        if (!SetCursorPos(x, y)) return "the pointer could not be moved";
+        await Task.Delay(300);
+        // Looked at last, so that nothing is awaited between the check and the click.
+        if (!GetCursorPos(out var at) || at.X != x || at.Y != y) return "the pointer did not stay where it was put";
+        if (!IsOurs(at)) return "the point was not in this window, so nothing was clicked";
+        MouseEvent(0x0002, 0, 0, 0, 0); // left button down
+        MouseEvent(0x0004, 0, 0, 0, 0); // and up
+        return null;
+    }
+
+    /// <summary>
+    /// Whether the point is in this window. The page is a child window that belongs to this harness's
+    /// own browser process, so the top-level window must be ours, and the child ours or that browser's.
+    /// </summary>
+    private bool IsOurs(ScreenPoint at)
+    {
+        var child = WindowFromPoint(at);
+        var top = GetAncestor(child, 2); // GA_ROOT
+        if (top == IntPtr.Zero || top != new System.Windows.Interop.WindowInteropHelper(window).Handle) return false;
+        GetWindowThreadProcessId(top, out var host);
+        GetWindowThreadProcessId(child, out var owner);
+        return host == (uint)Environment.ProcessId && (owner == host || owner == View(0).BrowserProcessId);
+    }
+
+    /// <summary>Which layer stopped the client-certificate tab, from what was seen and counted.</summary>
+    private string ClientCertificateStop()
+    {
+        var kinds = refused.Where(r => r.Tab == 4).Select(r => r.Kind).Distinct().ToList();
+        var counted = $"{asking.Connections} connection(s), {asking.Handshakes} finished TLS handshake(s)";
+        if (kinds.Contains(Denied.Certificate))
+            return "the server-certificate rule refused the test server first and no request for a client "
+                + $"certificate was seen; saw: {string.Join("+", kinds)}; {counted}";
+        return kinds.Count > 0
+            ? $"stopped by another rule than the server-certificate one; saw: {string.Join("+", kinds)}; {counted}"
+            : $"no event, so the layer that stopped it is unknown; {counted}";
     }
 
     private static bool Gone(int id)
@@ -397,8 +625,8 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
     private (double Top, double Bottom) StatusLine()
     {
         var scale = System.Windows.Media.VisualTreeHelper.GetDpi(window).DpiScaleY;
-        var top = window.PointToScreen(window.Status.TranslatePoint(new Point(0, 0), window)).Y / scale;
-        return (top, top + window.Status.ActualHeight);
+        var top = window.PointToScreen(window.Foot.TranslatePoint(new Point(0, 0), window)).Y / scale;
+        return (top, top + window.Foot.ActualHeight);
     }
 
     private bool OnScreen(Rect area) => StatusLine() is var line && line.Top >= area.Top && line.Bottom <= area.Bottom + 0.5;
@@ -425,6 +653,32 @@ internal sealed partial class Checks(ShellWindow window, Session session, string
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScreenPoint
+    {
+        public int X, Y;
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetCursorPos(int x, int y);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out ScreenPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr WindowFromPoint(ScreenPoint point);
+
+    [LibraryImport("user32.dll")]
+    private static partial IntPtr GetAncestor(IntPtr window, uint which);
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [LibraryImport("user32.dll", EntryPoint = "mouse_event")]
+    private static partial void MouseEvent(uint flags, int x, int y, uint data, nuint extra);
 
     [LibraryImport("kernel32.dll")]
     private static partial IntPtr OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int id);

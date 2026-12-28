@@ -1,8 +1,8 @@
 # Ridge design system
 
-Ridge looks like an instrument: near-black surfaces, off-white text, one red, dot-matrix lettering and nothing decorative that costs time or attention. This page is the reference; [`design/tokens.json`](../design/tokens.json) holds the values, and `node scripts/check_tokens.mjs` fails CI when a token pair loses contrast or when one of three files uses a colour that is not a token: the companion and dashboard stylesheets and the native shell's XAML. It does not see inline styles in HTML, the dashboard's illustration (`ridge.svg`), the native fixture pages or colours written in C#.
+Ridge looks like an instrument: near-black surfaces, off-white text, one red, dot-matrix lettering and nothing decorative that costs time or attention. This page is the reference; [`design/tokens.json`](../design/tokens.json) holds the values, and `node scripts/check_tokens.mjs` fails CI when a token pair loses contrast or when a listed file uses a colour that is not a token: the companion and dashboard stylesheets, the native XAML and `logo.svg`. It does not see inline styles in HTML, the dashboard's illustration (`ridge.svg`), the native fixture pages or colours written in C#.
 
-Applied to the [dashboard](../apps/dashboard) and the [companion](../apps/companion). The native shell, which is not on `main` yet, takes the same colours on the 0.11 design branch (PR #10); it has not been run since, and the "native" rows below describe that branch.
+Applied to the [dashboard](../apps/dashboard), the [companion](../apps/companion), the 0.11 prototype window and the native browser chrome described at the end.
 
 ## Colour
 
@@ -20,6 +20,7 @@ Applied to the [dashboard](../apps/dashboard) and the [companion](../apps/compan
 | `accent-text` | `#FF6B63` | Red words: BLOCKED, problems, the preview label | 5.6 to 7.1:1 |
 | `on-accent` | `#0B0B0D` | Text on a red fill | 5.5:1 (white on red is 3.55:1 and fails) |
 | `focus` | `#F5F5F5` | Keyboard focus ring | 14.4:1 or better |
+| `tint-amber`, `tint-green`, `tint-teal`, `tint-blue`, `tint-violet` | `#E3B341`, `#8CC084`, `#5FBFB3`, `#7FA7F0`, `#B79CED` | Workspace pictures | 4.5:1 or better, checked |
 
 The palette asked for was kept, with one change: `#303034` was meant as a border, but at 1.5:1 it cannot mark a control's edge, so fields use `control-border` and `#303034` became `divider`.
 
@@ -54,7 +55,7 @@ The palette asked for was kept, with one change: `#303034` was meant as a border
 
 ## Accessibility
 
-Every token pair used for text meets 4.5:1 and every non-text indicator 3:1; the check enforces the table above. Keyboard paths and accessible names are covered by the companion checks (`check_reading.py`: every control named, add and cancel from the keyboard, no sideways scrolling at 200 % zoom or in a 160 px sidebar). The dashboard has a `forced-colors` rule for its dotted heading; the native shell's high-contrast behaviour has **not** been tested.
+Every token pair used for text meets 4.5:1 and every non-text indicator 3:1; the check enforces the table above. Keyboard paths and accessible names are covered by the companion checks (`check_reading.py`: every control named, add and cancel from the keyboard, no sideways scrolling at 200 % zoom or in a 160 px sidebar). The dashboard has a `forced-colors` rule for its dotted heading. The native shell's contrast colours have been drawn offscreen with one light theme; it has **not** been tried in Windows with a contrast theme on.
 
 ## Screenshots
 
@@ -68,13 +69,29 @@ Real renders of the application's pages with synthetic data, Chrome for Testing 
 
 Also: [the sidebar at 160 px](screenshots/design/after-sidebar-160x768.png), [the new tab at 1920 × 1080](screenshots/design/after-newtab-1920x1080.png), [the new tab at 200 %](screenshots/design/after-newtab-1366x768-200pct.png) (2732 × 1536 pixels) and [the dashboard at 150 %](screenshots/design/after-dashboard-1366x768-150pct.png). Keyboard focus is not shown in any of them. The native shell's screenshots, on the 0.11 branch, predate this pass.
 
-## Target browser layout: a plan, not a feature
+## Browser layout
 
-Nothing in this section exists. It is the direction for when the roadmap (on the 0.11 branch) allows general browsing, and it will not ship as buttons that do nothing.
+The native chrome in `apps/native-shell/src/Ridge.Presentation` follows this. It runs in the [design preview](visual-acceptance.md) with a simulated page engine. The 0.11 prototype window does not use it yet, and general browsing stays off.
 
-- **Top bar:** back, forward, reload or stop; an address field; the origin indicator drawn by the host; profile; downloads; settings; window controls.
-- **Left sidebar, collapsible:** wordmark; workspace switch (presets such as Development, Research, Personal, Study, Projects, and custom ones); pinned tabs; open tabs and groups; new tab; reading list; history; settings.
-- **Content:** as much of the window as possible, separated from browser controls by a `divider`, with loading and error states drawn by the host.
-- **New tab:** the wordmark, one search and command field, recent workspace items, shortcuts, the reading list and notes, all reachable from the keyboard; an optional plain layout.
+- **Sidebar, 256 units, or a 56-unit rail:** mark and wordmark, workspace, pinned tiles, new tab, groups and tabs, then the lists and settings. The site's name is under each title, because pages write their own titles.
+- **Tab row, 48 units, instead of the sidebar if chosen:** workspace, pinned tiles, groups and tabs side by side, new tab, window buttons. The open tab has its bar on top. A line under a group ends where the group does.
+- **Top bar, 48 units:** back, forward, reload or stop; the address field, which starts with the origin as the engine reported it and ends with Save; site permissions and settings; window buttons.
+- **Content:** the page, or one of the surfaces Ridge draws: home, settings, a list, or the reason a page is not shown.
+- **Status line:** never over the page. A refusal goes directly under the top bar, any other message under the page.
 
-The companion's new-tab page and sidebar are the working subset of this today.
+How it behaves is in the [interaction model](interaction-model.md); the keys are in [keyboard shortcuts](keyboard-shortcuts.md).
+
+### Native parts
+
+| Part | Rule |
+|---|---|
+| Mark | One ridgeline repeated below itself, in dots, with a red summit. `logo.svg` is for dark surfaces only |
+| Icons | 16-unit grid, one line weight, drawn in `Icon.cs`. No icon font |
+| Dot pictures | 7 × 7, for workspaces and states. Sharpest at multiples of 7 units |
+| Workspace colour | `tint-*`, on the picture only. The name is always there too. None is red |
+| Primary button | Off-white fill, one per view. Danger: `accent-text` words and edge |
+| Setting | A control only when it works; a fixed fact shows its value; the rest says NOT BUILT |
+| Tooltip | The command, its key and, when it is off, why |
+| Home background | Dots or lines in `control-border` at low strength, still. Optional, and absent in a contrast theme |
+| Chosen and focused | Chosen is a fill with a bar or a tick. The off-white ring outside a control is for keyboard focus |
+| Contrast theme | Windows' own colours replace every brush |

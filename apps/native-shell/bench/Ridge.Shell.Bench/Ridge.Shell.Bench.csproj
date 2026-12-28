@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Not a console program: a console host would join the measured process tree. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>../../src/Ridge.Shell/app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Ridge.Shell/Ridge.Shell.csproj" />
+    <ProjectReference Include="../../src/Ridge.Shell.Policy/Ridge.Shell.Policy.csproj" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="[1.0.4402.50]" />
+  </ItemGroup>
+</Project>

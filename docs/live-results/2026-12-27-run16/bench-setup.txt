@@ -1,0 +1,9 @@
+runs=5 settle_s=30 floor_mib=600 idle_minutes=5 cycles=20
+scenarios=tabs tab_counts=1,2,5,10,20
+edge=159.0.4402.78
+os: 10.0.22621.0
+dotnet-runtime: 10.0.16
+webview2-sdk: 1.0.4402.50
+webview2-runtime: 159.0.4402.78
+logical_processors=4
+memory_mib=4095 free_mib=2911

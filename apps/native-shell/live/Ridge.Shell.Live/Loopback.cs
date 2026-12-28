@@ -1,5 +1,6 @@
 // One-purpose servers on 127.0.0.1 for the certificate and authentication rows. They exist
-// only in this harness. The certificate is made in memory and trusted nowhere.
+// only in this harness. The certificate is made in memory and trusted nowhere, unless the disposable
+// Sandbox hands over one that it made and trusts itself (scripts/sandbox/sandbox-run.ps1).
 using System;
 using System.IO;
 using System.Net;
@@ -24,10 +25,25 @@ internal sealed class Loopback : IDisposable
     /// <summary>How many times anything opened a connection here.</summary>
     public int Connections => Volatile.Read(ref connections);
 
-    public Loopback(bool tls, bool clientCertificate = false)
+    private int handshakes;
+
+    /// <summary>How many TLS handshakes finished on this side.</summary>
+    public int Handshakes => Volatile.Read(ref handshakes);
+
+    private int received;
+
+    /// <summary>How many client certificates arrived. None may: the application refuses to send one.</summary>
+    public int ClientCertificates => Volatile.Read(ref received);
+
+    /// <param name="serverCertificate">A certificate file to serve with, instead of making one.</param>
+    public Loopback(bool tls, bool clientCertificate = false, string? serverCertificate = null)
     {
         wantsClientCertificate = clientCertificate;
-        if (tls)
+        if (tls && serverCertificate is not null)
+        {
+            certificate = X509CertificateLoader.LoadPkcs12FromFile(serverCertificate, null);
+        }
+        else if (tls)
         {
             using var key = RSA.Create(2048);
             var request = new CertificateRequest("CN=127.0.0.1", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -66,8 +82,13 @@ internal sealed class Loopback : IDisposable
                     {
                         ServerCertificate = certificate,
                         ClientCertificateRequired = wantsClientCertificate,
-                        RemoteCertificateValidationCallback = (_, _, _, _) => true,
+                        RemoteCertificateValidationCallback = (_, offered, _, _) =>
+                        {
+                            if (offered is not null) Interlocked.Increment(ref received);
+                            return true;
+                        },
                     });
+                    Interlocked.Increment(ref handshakes);
                     stream = secure;
                 }
                 _ = await stream.ReadAsync(new byte[4096]);

@@ -1,0 +1,2 @@
+selecting Beta by accessibility: RadioButton 'Beta'
+clicking Alpha with the mouse: RadioButton 'Alpha'

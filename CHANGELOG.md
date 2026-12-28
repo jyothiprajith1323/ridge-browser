@@ -4,12 +4,13 @@ Developer previews only; nothing here is a release. Each version's details are i
 
 ## 0.11 (unreleased, not accepted)
 
-- An unreleased WPF and WebView2 [prototype](docs/native-shell.md): two packaged pages, deny-by-default event rules, a private temporary profile per launch, refusal to run elevated. Run once on the owner's desktop (not isolated); six rows not yet run.
+- An unreleased WPF and WebView2 [prototype](docs/native-shell.md): two packaged pages, deny-by-default event rules, a private temporary profile per launch, refusal to run elevated. Run in Windows Sandbox since 2026-12-26.
 - Stabilization: the application has no request path to the network; the window.close() workaround is checked after removal; the runtime floor is re-checked on the loaded runtime; startup reordered (unmeasured).
 - `live-check.ps1`: equal milestones for Ridge and Edge, a summary, a baseline build option, and exit 3 for an incomplete matrix.
 - CI runs the dashboard check (repaired) and the MCP Python SDK check.
 - Status, acceptance, debt, roadmap and integration documents.
-- Prepared, not run: a Windows Sandbox route for the live checks (`live-check.ps1 -BinDir`, an input builder, a logon script) and startup milestones written by the app.
+- A Windows Sandbox route for the live checks (`live-check.ps1 -BinDir`, an input builder, a logon script) and startup milestones written by the app.
+- The window is rebuilt around the new chrome with a real page engine: open and close tabs, back, forward, reload, stop, sleep, and a new view after a crash. General browsing stays off.
 - Native window: refusals are named in plain words, shown in the alert colour and announced to screen readers, at most once every three seconds; it says when it is still loading; Ctrl+Shift+Tab goes back a tab.
 - Draft v0.12 requirements with a gate on live general browsing.
 - Draft, separate: design tokens and a contrast check for the companion and dashboard (PR #12, against `main`), and the native colours (PR #10).

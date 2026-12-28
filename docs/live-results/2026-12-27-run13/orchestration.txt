@@ -1,0 +1,40 @@
+10:24:37 sandbox account: token-elevated: True; integrity-rid: 0x3000; live-verification: BLOCKED
+10:24:38 webview2 before: 
+10:24:38 webview2 per preflight: webview2-runtime: not found
+10:25:41 installer copied to the local disk
+10:31:24 installing, minute 1: cpu 1%, disk queue 4, read 0 KB/s, write 0 KB/s, free 1615 MB
+10:32:24 installing, minute 2: cpu 2%, disk queue 7, read 0 KB/s, write 0 KB/s, free 1612 MB
+10:33:25 installing, minute 3: cpu 5%, disk queue 7, read 0 KB/s, write 0 KB/s, free 1615 MB
+10:34:26 installing, minute 4: cpu 0%, disk queue 3, read 0 KB/s, write 0 KB/s, free 2832 MB
+10:35:27 installing, minute 5: cpu 5%, disk queue 5, read 0 KB/s, write 0 KB/s, free 2882 MB
+10:36:28 installing, minute 6: cpu 2%, disk queue 3, read 3389 KB/s, write 10031 KB/s, free 2890 MB
+10:37:28 installing, minute 7: cpu 4%, disk queue 2, read 0 KB/s, write 0 KB/s, free 2891 MB
+10:38:29 installing, minute 8: cpu 1%, disk queue 2, read 8298 KB/s, write 0 KB/s, free 2857 MB
+10:39:30 installing, minute 9: cpu 1%, disk queue 2, read 1451 KB/s, write 0 KB/s, free 2633 MB
+10:40:30 installing, minute 10: cpu 2%, disk queue 2, read 0 KB/s, write 0 KB/s, free 2538 MB
+10:41:31 installing, minute 11: cpu 4%, disk queue 1, read 33622 KB/s, write 20658 KB/s, free 2898 MB
+10:42:32 installing, minute 12: cpu 1%, disk queue 1, read 0 KB/s, write 0 KB/s, free 2800 MB
+10:43:33 installing, minute 13: cpu 2%, disk queue 1, read 0 KB/s, write 0 KB/s, free 2669 MB
+10:44:35 installing, minute 14: cpu 0%, disk queue 1, read 0 KB/s, write 16 KB/s, free 2898 MB
+10:45:36 installing, minute 15: cpu 4%, disk queue 1, read 7411 KB/s, write 232 KB/s, free 2872 MB
+10:46:38 installing, minute 16: cpu 5%, disk queue 1, read 0 KB/s, write 0 KB/s, free 2862 MB
+10:47:50 installing, minute 17: cpu 3%, disk queue 1, read 0 KB/s, write 0 KB/s, free 2887 MB
+10:48:52 installing, minute 18: cpu 89%, disk queue 1, read 0 KB/s, write 0 KB/s, free 2889 MB
+10:49:53 installing, minute 19: cpu 26%, disk queue 2, read 0 KB/s, write 0 KB/s, free 2884 MB
+10:50:03 webview2 installer exit 0; after: 159.0.4402.78
+10:50:12 edge baseline: 159.0.4402.78
+11:21:26 secondary logon service: Stopped Manual
+11:21:26 throwaway user groups: Users
+11:21:58 loopback certificate trusted in this Sandbox only: True
+11:21:58 baseline build: False
+11:21:58 starting live-check.ps1 -Isolated as the throwaway user
+11:35:21 live-check exit 0 (0 complete, 1 failed, 2 blocked, 3 incomplete)
+11:35:23 left running after live-check: msedge.exe
+11:35:23 left running after live-check: msedge.exe
+11:35:23 left running after live-check: msedge.exe
+11:35:23 left running after live-check: msedge.exe
+11:35:23 left running after live-check: msedge.exe
+11:35:23 left running after live-check: msedge.exe
+11:35:23 left running after live-check: msedge.exe
+11:35:24 Ridge left open as the standard user for manual checks
+11:35:24 END exit=0 results copied; close the sandbox to discard everything else

@@ -1,0 +1,1 @@
+ridge-startup-ms window=6535 engine=7423 controller0=41195 navigate0=42499 ready=42500 shown0=46318

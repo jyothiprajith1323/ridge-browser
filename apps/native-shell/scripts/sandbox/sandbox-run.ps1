@@ -8,7 +8,8 @@ What it does:
   2. Records the WebView2 Runtime version; installs the mapped offline Evergreen installer only if
      the runtime is missing or below 157. The install happens inside the disposable VM only.
   3. Copies the read-only input to a local folder and expands portable PowerShell 7.
-  4. Creates a throwaway local STANDARD user (member of Users only) with a random in-memory password.
+  4. Creates a throwaway local STANDARD user (member of Users only) with a random in-memory password,
+     and a one-day certificate for 127.0.0.1 that this VM alone trusts, for the client-certificate row.
   5. Runs live-check.ps1 -Isolated as that user (Secondary Logon, same interactive session, profile
      loaded) against the prebuilt binaries.
   6. Copies only that user's results folder to the mapped results folder.
@@ -34,7 +35,10 @@ UNVERIFIED (each needs a first real run to confirm):
   U4 loopback (127.0.0.1) works with Networking=Disable;
   U5 resolved: live-check.ps1 has -BinDir since 0.11.
 #>
-param([switch]$Accessibility)
+# -Bench takes scenario names for bench.ps1, such as "tabs,window", and runs only that (ridge-bench.wsb).
+# -BenchRuns sets the runs of each condition. "opening" needs a multiple of 4 for a balanced order.
+# -BenchMinutes is the limit for all of it. One long session saves installing the engine again.
+param([switch]$Accessibility, [string]$Bench = "", [int]$BenchRuns = 5, [int]$BenchMinutes = 90)
 $ErrorActionPreference = "Stop"
 $In = "C:\RidgeLive\input"
 $Out = "C:\RidgeLive\results"
@@ -68,18 +72,42 @@ Note "sandbox account: $(($adminPreflight | Select-String 'token-elevated|integr
 # Step 2: WebView2 Runtime version, per the documented registry key.
 $key = "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 function RuntimeMajor { $pv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv; if ($pv) { [int]($pv.Split('.')[0]) } else { 0 } }
+# What the installer was doing, kept because closing the Sandbox deletes it. The logs are the VM's own.
+function Save-InstallerState {
+    Get-Process | Where-Object { $_.Name -match "Edge|WebView2|setup|msiexec|TiWorker|TrustedInstaller" } |
+        ForEach-Object { Note "still running: $($_.Name), cpu $([int]$_.CPU) s" }
+    foreach ($log in "$env:ProgramData\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log", "$env:TEMP\msedge_installer.log", "$env:SystemRoot\Temp\msedge_installer.log") {
+        # The image ships an old msedge_installer.log from its own build. Only this run's logs count.
+        if ((Test-Path $log) -and (Get-Item $log).LastWriteTime -lt $script:installStart) { Note "$(Split-Path $log -Leaf) is older than this run, not kept" }
+        elseif (Test-Path $log) { Get-Content $log -Tail 400 | Set-Content (Join-Path $Run "installer-$((Split-Path (Split-Path $log) -Leaf))-$(Split-Path $log -Leaf)") }
+        else { Note "no installer log at $(Split-Path $log -Leaf)" }
+    }
+}
 Note "webview2 before: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
 # The preflight's line comes from the same API the app calls; it is recorded beside the registry value.
 Note "webview2 per preflight: $(($adminPreflight | Select-String '^webview2-runtime:') -join '')"
 if ((RuntimeMajor) -lt 157) {
     $installer = Join-Path $In "webview2\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
     if (-not (Test-Path $installer)) { Finish 2 "BLOCKED: WebView2 Runtime below 157 and no offline installer mapped" }
-    # It takes 4 to 8 minutes here. On 2026-12-26 (run 8) it hung for 37 and then failed, so it is bounded.
-    $p = Start-Process $installer -ArgumentList "/silent", "/install" -PassThru
+    # It takes 4 to 8 minutes when it works. In runs 8 to 10 (2026-12-26) it stalled, with trivial steps tens
+    # of seconds apart. It now starts from the local disk, and a sample each minute shows whether the
+    # machine is short of processor, disk or memory. The wait is bounded.
+    $local = Join-Path $env:TEMP "MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+    Copy-Item $installer $local
+    Note "installer copied to the local disk"
+    $script:installStart = Get-Date
+    $p = Start-Process $local -ArgumentList "/silent", "/install" -PassThru
     $null = $p.Handle
-    if (-not $p.WaitForExit(720000)) { Finish 2 "BLOCKED: the WebView2 installer did not finish in 12 minutes" }
+    foreach ($minute in 1..20) {
+        if ($p.WaitForExit(60000)) { break }
+        $disk = Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'" -ErrorAction SilentlyContinue
+        $cpu = Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction SilentlyContinue
+        $free = [int]((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1KB)
+        Note "installing, minute ${minute}: cpu $($cpu.PercentProcessorTime)%, disk queue $($disk.CurrentDiskQueueLength), read $([int]($disk.DiskReadBytesPersec / 1KB)) KB/s, write $([int]($disk.DiskWriteBytesPersec / 1KB)) KB/s, free $free MB"
+    }
+    if (-not $p.HasExited) { Save-InstallerState; Finish 2 "BLOCKED: the WebView2 installer did not finish in 20 minutes" }
     Note "webview2 installer exit $($p.ExitCode); after: $((Get-ItemProperty $key -ErrorAction SilentlyContinue).pv)"
-    if ((RuntimeMajor) -lt 157) { Finish 2 "BLOCKED: WebView2 Runtime still below 157" }
+    if ((RuntimeMajor) -lt 157) { Save-InstallerState; Finish 2 "BLOCKED: WebView2 Runtime still below 157" }
 }
 $edge = @("${env:ProgramFiles(x86)}", $env:ProgramFiles) | ForEach-Object { Join-Path $_ "Microsoft\Edge\Application\msedge.exe" } |
     Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -123,6 +151,22 @@ if ($LASTEXITCODE -ne 0) { Finish 2 "BLOCKED: could not grant the throwaway user
 & icacls.exe $userResults /grant "${UserName}:(OI)(CI)M" /T /Q | Out-Null
 if ($LASTEXITCODE -ne 0) { Finish 2 "BLOCKED: could not grant the throwaway user its results folder" }
 
+# A server certificate the engine accepts, or it never gets as far as asking for a client certificate.
+# Trusted in this disposable VM only (the owner allowed that on 2026-12-27, for the Sandbox and nowhere
+# else): the account check at the top has already refused any other machine. The key stays in the work
+# folder, which is never copied out, and goes when the Sandbox closes.
+$trusted = Join-Path $Work "loopback.pfx"
+$made = New-SelfSignedCertificate -Subject "CN=Ridge Sandbox loopback" -CertStoreLocation "Cert:\LocalMachine\My" `
+    -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -NotAfter (Get-Date).AddDays(1) `
+    -TextExtension "2.5.29.17={text}IPAddress=127.0.0.1", "2.5.29.37={text}1.3.6.1.5.5.7.3.1"
+[IO.File]::WriteAllBytes($trusted, $made.Export([Security.Cryptography.X509Certificates.X509ContentType]::Pfx))
+$public = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (, $made.RawData)
+$store = New-Object System.Security.Cryptography.X509Certificates.X509Store "Root", "LocalMachine"
+$store.Open("ReadWrite")
+$store.Add($public)
+$store.Close()
+Note "loopback certificate trusted in this Sandbox only: $([bool](Get-ChildItem Cert:\LocalMachine\Root | Where-Object Thumbprint -eq $made.Thumbprint))"
+
 # Step 5: live-check as the standard user. -LoadUserProfile gives it its own profile and %TEMP%, so the
 # data-folder ownership checks test that user. A scheduled task is not used: an interactive task needs
 # the user signed in, and a non-interactive one gets no visible desktop (preflight would say BLOCKED).
@@ -150,7 +194,7 @@ if ($Accessibility) {
     }
     # The refusal rows of the live matrix too, without the measurements: one Sandbox start covers both.
     $p = Start-Process (Join-Path $Work "bin\Live\Ridge.Shell.Live.exe") -Credential $credential -LoadUserProfile -WorkingDirectory $userResults -PassThru `
-        -ArgumentList "`"$userResults\screenshots`"", "--isolated" -RedirectStandardOutput (Join-Path $userResults "events.txt") -RedirectStandardError (Join-Path $userResults "events-error.txt")
+        -ArgumentList "`"$userResults\screenshots`"", "--isolated", "--trusted-server", "`"$trusted`"" -RedirectStandardOutput (Join-Path $userResults "events.txt") -RedirectStandardError (Join-Path $userResults "events-error.txt")
     $null = $p.Handle
     if ($p.WaitForExit(300000)) {
         Note "event matrix exit $($p.ExitCode) (0 complete, 1 failed, 3 rows not run)"
@@ -161,8 +205,29 @@ if ($Accessibility) {
     Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
     Finish $worst "accessibility trace copied; close the sandbox to discard everything else"
 }
+if ($Bench) {
+    # Only the measurements against Edge. The raw rows are copied out every minute, so that a stopped or
+    # closed Sandbox loses nothing already measured.
+    $benchScript = Join-Path $Work "native-shell\scripts\bench.ps1"
+    if (-not (Test-Path $benchScript)) { Finish 2 "BLOCKED: this input has no bench.ps1" }
+    $benchResults = Join-Path $userResults "bench"
+    Note "starting bench.ps1 -Scenario $Bench as the throwaway user"
+    $p = Start-Process $pwsh -Credential $credential -LoadUserProfile -WorkingDirectory $userResults -PassThru `
+        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$benchScript`"", "-BinDir", "`"$Work\bin`"", "-Results", "`"$benchResults`"", "-Scenario", $Bench, "-Runs", $BenchRuns `
+        -RedirectStandardOutput (Join-Path $userResults "console.txt") -RedirectStandardError (Join-Path $userResults "console-error.txt")
+    $null = $p.Handle
+    $deadline = (Get-Date).AddMinutes($BenchMinutes)
+    while (-not $p.WaitForExit(60000) -and (Get-Date) -lt $deadline) {
+        Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run -ErrorAction SilentlyContinue
+    }
+    if ($p.HasExited) { $code = $p.ExitCode } else { Note "bench stopped after $BenchMinutes minutes"; Stop-Process -Id $p.Id -Force; $code = 3 }
+    if ("$code" -eq "") { Note "bench exit code unavailable"; $code = 2 }
+    Note "bench exit $code (0 complete, 2 blocked, 3 stopped early or some rows not complete)"
+    Copy-Item -Recurse -Force (Join-Path $userResults "*") $Run
+    Finish $code "measurements copied; close the sandbox to discard everything else"
+}
 $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "`"$script`"", "-Isolated",
-    "-Results", "`"$userResults\live-results`"", "-BinDir", "`"$Work\bin`"")
+    "-Results", "`"$userResults\live-results`"", "-BinDir", "`"$Work\bin`"", "-TrustedServer", "`"$trusted`"")
 # The startup comparison: a baseline build mapped as bin\Baseline is measured in the same rotation.
 $baseline = Join-Path $Work "bin\Baseline\Ridge.Shell.exe"
 if (Test-Path $baseline) { $arguments += @("-BaselineExe", "`"$baseline`"") }

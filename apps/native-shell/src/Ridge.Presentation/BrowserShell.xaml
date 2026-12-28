@@ -1,0 +1,37 @@
+<UserControl x:Class="Ridge.Presentation.BrowserShell"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:c="clr-namespace:Ridge.Presentation.Controls"
+             xmlns:v="clr-namespace:Ridge.Presentation.Views"
+             Focusable="False" Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontFamily="{DynamicResource Ui}" FontSize="{DynamicResource Size.Body}"
+             UseLayoutRounding="True" SnapsToDevicePixels="True">
+  <Grid x:Name="Root">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+    <!-- Beside everything, or in a row above it. Arrange() decides. -->
+    <v:Sidebar x:Name="Side" Grid.RowSpan="2"/>
+    <Grid x:Name="Main" Grid.Column="1" Grid.RowSpan="2">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <v:TopBar x:Name="Bar"/>
+      <Border Grid.Row="2" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0">
+        <Grid x:Name="Cell">
+          <!-- First, so that WPF draws the rest above it. Always visible: the engine shows and hides each view. -->
+          <c:PageStage x:Name="Pages"/>
+          <v:Panes x:Name="PanesPart"/>
+          <!-- The home screen, settings, the lists and the overlays come after these, each when it is first shown. -->
+        </Grid>
+      </Border>
+      <!-- Beside the page, never over it. A refusal goes under the address field, other messages under the page. -->
+      <Border x:Name="StatusLine" Grid.Row="3" BorderBrush="{DynamicResource Divider}" BorderThickness="0,1,0,0" Padding="16,4,8,4" MinHeight="34"
+              Visibility="{Binding Status, Converter={StaticResource Shown}}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Style="{StaticResource SmallIcon}" Click="OnDismiss" ToolTip="Dismiss" AutomationProperties.Name="Dismiss message"><c:Icon Kind="close" Width="14" Height="14"/></Button>
+          <Button x:Name="OfferButton" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Height="26" MinHeight="26" Margin="0,0,8,0" Padding="10,0" Click="OnOffer"
+                  Content="{Binding OfferWord}" Visibility="{Binding Offer, Converter={StaticResource Shown}}"/>
+          <c:Icon x:Name="StatusIcon" Kind="info"/>
+          <TextBlock x:Name="StatusText" AutomationProperties.AutomationId="status" Text="{Binding Status}" Margin="10,0" TextWrapping="Wrap" FontSize="{DynamicResource Size.Small}" VerticalAlignment="Center"/>
+        </DockPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</UserControl>

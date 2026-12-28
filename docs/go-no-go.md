@@ -1,0 +1,40 @@
+# GO or NO-GO: the integrated Ridge window
+
+Draft, 28 December 2026, 04:45. To be finished after the repeat of the second live run and the last measurements. **Nothing here allows a merge to main, a release or a real account.**
+
+| Question | Answer today |
+|---|---|
+| Use it as a local test version, with its own four pages | **GO** for tests on a disposable Windows desktop |
+| Accept version 0.11 | **NO-GO**: see "Missing" |
+| Turn on ordinary websites | **NO-GO** |
+| Connect real accounts | **NO-GO**. A constant in the code keeps this off |
+| Publish or sign a program | **NO-GO**. Not asked for |
+
+## What stands
+
+- The new chrome drives the real engine. [Run 17](live-results/2026-12-28-run17/README.md) (`4206869`): 67 event checks passed, 0 failed, 0 not run. The 48 checks of the old window are among them.
+- That run as a whole ended with exit 1. One failure was a fault in the script, now fixed. The other was one close of five that took more than 20 seconds.
+- [Run 19](live-results/2026-12-28-run19/README.md) (`fcd57a0`): 102 event checks passed, 3 failed, 11 could not run. One failure is a real fault (Ctrl+T held in a page opens several tabs). The other two are probably the checks themselves. All five closes took at most 1.3 s.
+- The assistant workspace (#15) was reviewed twice by a separate AI reviewer that had not written it, not by a person. Its three blocking findings were fixed. The merged code passed all nine GitHub checks (`f38b55c`). One fault found later is still in it: under load one program can be told "unavailable" ([technical debt](TECHNICAL_DEBT.md), item 34).
+
+## Missing for 0.11
+
+| Item | State |
+|---|---|
+| A full live run with exit 0 on the integrated window | Not yet: run 19 ended with exit 1. [Run 18](live-results/2026-12-28-run18/README.md) was not usable |
+| The slow close | Cause unknown. Closing is recorded and limited to 15 s |
+| Keys in a page, split view | Passed in run 19, except held Ctrl+T |
+| File chooser, clipboard, tall popups of a page | Could not run in run 19. Checks corrected, to be repeated |
+| Printing and file choosers | No rule in Ridge covers them. A page can ask to print; no print window appeared in run 19 |
+| Display scaling | Not testable in Windows Sandbox. Needs another disposable desktop |
+| A person listening to Narrator | Not done. Automated inspection does not replace it |
+| SmartScreen really blocking something | Not tested. Needs a network |
+| Idle processor use | Measured again in run 19: Ridge 0 %, Edge 0.47 % of one core, medians of five |
+
+## Performance
+
+- Edge draws its first page sooner than Ridge at 1, 2, 5, 10 and 20 tabs ([run 16](live-results/2026-12-27-run16/README.md), old window).
+- **The new window opens a page about 1.0 s later than the old one** (3.8 against 2.8 s; Edge 2.4 s) ([run 20](live-results/2026-12-28-run20/README.md)). The cause is being looked for.
+- About 35 s after opening, one page in Edge and in Ridge differ by 8 to 14 MiB of private memory. The larger differences reported earlier were a start-up moment of Edge.
+- With one page and both settled, medians of five: private memory 121 MiB for Ridge and 129 for Edge, working set 362 and 331 MiB, page drawn after 4.0 and 2.7 s (run 19). No claim is made that Ridge beats Edge.
+- [Rust or WPF](rust-or-wpf.md): keep WPF.

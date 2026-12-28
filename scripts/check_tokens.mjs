@@ -38,7 +38,17 @@ const allowed = new Set(Object.values(color).map((v) => v.toUpperCase()));
 const surfaces = [
   "apps/companion/style.css",
   "apps/dashboard/style.css",
-  "apps/native-shell/src/Ridge.Shell/ShellWindow.xaml",
+  "apps/native-shell/src/Ridge.Presentation/BrowserShell.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Theme/Controls.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Theme/Lists.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Theme/Tokens.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Views/HomeView.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Views/LibraryView.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Views/Overlays.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Views/SettingsView.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Views/Sidebar.xaml",
+  "apps/native-shell/src/Ridge.Presentation/Views/TopBar.xaml",
+  "apps/native-shell/src/Ridge.Presentation/logo.svg",
 ];
 // The native shell is not on every branch. A surface may be absent only when its whole app is
 // (apps/<name>); then it is named and not counted. A missing file inside a present app fails.

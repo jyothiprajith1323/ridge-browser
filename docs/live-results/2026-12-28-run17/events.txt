@@ -1,0 +1,72 @@
+NOTE the shell was ready, first tab only, after 17.1 s
+PASS an unselected tab has no view and no renderer (1 view(s) and 1 renderer(s) for 6 tabs)
+PASS leaving a tab while it starts keeps the chosen tab shown
+PASS both fixtures load and are shown
+PASS settings are as specified
+PASS origin comes from the source
+PASS rapid switching keeps the origin line with the shown tab
+PASS the tab on screen is not put to sleep
+PASS a hidden tab goes to sleep
+PASS choosing a sleeping tab wakes it with its page as it was (answered after 57 ms)
+PASS a tab chosen while it falls asleep stays awake
+PASS the window starts inside the screen (status line 549 to 562, free area 0 to 567)
+PASS maximised, the status line stays on the screen (status line 549 to 562, free area 0 to 567)
+PASS maximised, the window fills exactly the free area (0,0 to 1518,709)
+PASS restoring returns to the earlier size
+PASS at minimum size the page stays below the origin line
+PASS top-level navigation (Navigation+Resource)
+PASS a refused link is named as a link and announced once (1 announcement(s))
+PASS other tab's page (Navigation+Resource)
+PASS frame navigation (FrameNavigation)
+PASS popup (Resource+Popup)
+PASS a refusal is shown and announced (5 announcement(s))
+PASS a flood of refusals is not spoken in a loop (1 announcement(s))
+PASS permission prompt (Permission)
+PASS external protocol (Navigation)
+PASS download (Download)
+PASS unrelated resource (Resource)
+PASS screen capture (ScreenCapture)
+PASS a fetch opens no connection (0 connection(s))
+PASS a websocket opens no connection (0 connection(s))
+PASS save as
+PASS a host object cannot be reached
+PASS script dialog (ScriptDialog)
+PASS window close (WindowClose)
+PASS fullscreen is reported to the host (asked by a real click)
+PASS window unchanged by fullscreen
+PASS no message reaches the host
+PASS a title cannot change the origin line
+PASS certificate failure is cancelled and hidden
+PASS basic authentication is cancelled
+PASS client certificate request is cancelled (ClientCertificate; 0 certificate(s) sent)
+PASS external protocol handler cancels the launch (ExternalScheme)
+NOT TESTED SmartScreen blocking, DPI, keyboard and screen reader
+PASS renderers run below the host's integrity (0x0000,0x0000,0x0000,0x0000,0x0000)
+PASS a changed address hides the page
+PASS the window is painted to its bottom edge
+PASS a failed renderer hides its tab
+PASS a stopped page stays stopped until asked, then gets a new view (waited True, back True)
+PASS the new view has every rule again
+PASS a blocked page can be opened again
+OBSERVED focus in the page after a click: FocusedElement null, IsFocused True, within False, page true
+OBSERVED focus in the page after a click: FocusedElement null, IsFocused True, within False, page true
+PASS back and forward move between a site's own pages (moved True, back True, forward True)
+PASS reload keeps the page and its place
+PASS an ordinary website is refused in the address field
+PASS another site in the same tab gets a new view
+PASS under a dialog the page is hidden and its origin stays in view
+PASS settings hide the page and never show its origin as theirs
+PASS the open tab does not sleep behind settings
+PASS switching during a load never shows the wrong page or origin (during True, after True and True)
+PASS a stopped load shows nothing until it is asked for again (loading True, stopped True, back True)
+PASS closing a tab removes its view
+PASS closing a tab that is starting leaves the rest working
+PASS the open page is not unloaded
+PASS a page with a history is not unloaded (NotKnownSafe)
+PASS an unloaded page is loaded again when chosen (kept no, away True)
+PASS a page opens after every page was closed (browser ended True, opened again True)
+PASS window closes
+PASS closing never waits for a browser that has gone (765 ms)
+PASS temporary data removed
+PASS no engine process remains
+67 passed, 0 failed, 0 event rows not run, runtime 159.0.4402.78

@@ -8,6 +8,15 @@
         "resolved": "1.0.4402.50",
         "contentHash": "iSd5GL/Ifyy2zhbv8u8SYpMnqeIADW4nO6b3n5kaK0OOSz15GaQS8K9YmbVyYwYR4i53d7A1IJstMlamos9Uzg=="
       },
+      "ridge.experience": {
+        "type": "Project"
+      },
+      "ridge.presentation": {
+        "type": "Project",
+        "dependencies": {
+          "Ridge.Experience": "[0.11.0, )"
+        }
+      },
       "ridge.shell.policy": {
         "type": "Project"
       }

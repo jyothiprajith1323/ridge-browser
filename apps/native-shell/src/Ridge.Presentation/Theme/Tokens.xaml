@@ -1,0 +1,42 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:s="clr-namespace:System;assembly=System.Runtime">
+  <!-- The values of design/tokens.json, checked by scripts/check_tokens.mjs. Theme.cs swaps the brushes
+       for Windows' own when a contrast theme is on, so everything uses DynamicResource for them. -->
+  <SolidColorBrush x:Key="Bg" Color="#0B0B0D"/>
+  <SolidColorBrush x:Key="Surface" Color="#111113"/>
+  <SolidColorBrush x:Key="Raised" Color="#18181B"/>
+  <SolidColorBrush x:Key="Hover" Color="#232326"/>
+  <SolidColorBrush x:Key="Divider" Color="#303034"/>
+  <SolidColorBrush x:Key="Edge" Color="#6A6A72"/>
+  <!-- The dots behind the home screen. A contrast theme takes them away. -->
+  <SolidColorBrush x:Key="BackdropInk" Color="#6A6A72"/>
+  <SolidColorBrush x:Key="Pressed" Color="#303034"/>
+  <!-- Drawn only in a contrast theme, where a fill cannot show what the pointer is on. -->
+  <SolidColorBrush x:Key="HoverEdge" Color="#6A6A72" Opacity="0"/>
+  <SolidColorBrush x:Key="Ink" Color="#F5F5F5"/>
+  <SolidColorBrush x:Key="Muted" Color="#A7A7AD"/>
+  <SolidColorBrush x:Key="Accent" Color="#FF3B30"/>
+  <SolidColorBrush x:Key="Alert" Color="#FF6B63"/>
+  <SolidColorBrush x:Key="OnAccent" Color="#0B0B0D"/>
+  <SolidColorBrush x:Key="Scrim" Color="#0B0B0D" Opacity="0.72"/>
+  <!-- Workspace colours. None is red. -->
+  <SolidColorBrush x:Key="Tint.white" Color="#F5F5F5"/>
+  <SolidColorBrush x:Key="Tint.amber" Color="#E3B341"/>
+  <SolidColorBrush x:Key="Tint.green" Color="#8CC084"/>
+  <SolidColorBrush x:Key="Tint.teal" Color="#5FBFB3"/>
+  <SolidColorBrush x:Key="Tint.blue" Color="#7FA7F0"/>
+  <SolidColorBrush x:Key="Tint.violet" Color="#B79CED"/>
+
+  <FontFamily x:Key="Ui">Segoe UI Variable Text, Segoe UI</FontFamily>
+  <FontFamily x:Key="Mono">JetBrains Mono, Cascadia Mono, Consolas</FontFamily>
+  <s:Double x:Key="Size.Label">11</s:Double>
+  <s:Double x:Key="Size.Small">12</s:Double>
+  <s:Double x:Key="Size.Body">14</s:Double>
+  <s:Double x:Key="Size.Title">20</s:Double>
+  <CornerRadius x:Key="Radius">4</CornerRadius>
+  <CornerRadius x:Key="Radius.Panel">6</CornerRadius>
+  <s:Double x:Key="Bar">48</s:Double>
+  <!-- Changed by the density setting. -->
+  <s:Double x:Key="Row">36</s:Double>
+</ResourceDictionary>

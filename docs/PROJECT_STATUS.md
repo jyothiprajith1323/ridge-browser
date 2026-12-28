@@ -1,10 +1,10 @@
 # Project status
 
-Ridge 0.11, developer preview, 2026-12-24. This page says what works, how we know, and what does not exist yet. The release history is in [implementation status](IMPLEMENTATION_STATUS.md), gate by gate results in the [acceptance matrix](ACCEPTANCE_MATRIX.md), and the running log in [engineering status](ENGINEERING_STATUS.md).
+Ridge 0.11, developer preview, 2026-12-27. This page says what works, how we know, and what does not exist yet. The release history is in [implementation status](IMPLEMENTATION_STATUS.md), gate by gate results in the [acceptance matrix](ACCEPTANCE_MATRIX.md), and the running log in [engineering status](ENGINEERING_STATUS.md).
 
 ## In one paragraph
 
-Ridge is not yet a browser anyone can use every day. It is a tested Rust permission broker with a four-tool MCP adapter, a local workspace companion that runs as a Chromium extension, a standalone dashboard page, and an unreleased Windows prototype that shows two packaged pages in WebView2. Each piece is checked in CI with synthetic data. The Windows prototype has run once on the owner's laptop, which is not an isolated desktop; six of its security rows have never run, and it starts more slowly than Edge.
+Ridge is not yet a browser anyone can use every day. It is a tested Rust permission broker with a four-tool MCP adapter, a local workspace companion that runs as a Chromium extension, a standalone dashboard page, and an unreleased Windows prototype that shows two packaged pages in WebView2. Each piece is checked in CI with synthetic data. The Windows prototype has run on the owner's laptop and, on 2026-12-26, in Windows Sandbox. It is not accepted: two of its handlers (client certificate and fullscreen) have never run, its latest isolated run had one failure whose fix is not confirmed live, and it starts more slowly than Edge.
 
 ## What works, and the evidence
 
@@ -18,8 +18,8 @@ Ridge is not yet a browser anyone can use every day. It is a tested Rust permiss
 | Desktop viewer and deny-only review window | Synthetic in CI; real windows checked by hand once | `desk` job |
 | Workspace companion: sidebar, workspaces, reading list, export and import | Tested in CI | 27 Node tests; four browser checks under Xvfb; cleanup on Windows |
 | Dashboard page | Tested in CI from 0.11 | `workers/check.py` (it had been outside CI and was broken) |
-| Native Windows prototype | Compiles, 15 unit cases in CI on Linux and Windows | `native-build`; refusal when elevated in `native-refusal` |
-| Native prototype in a real window | Partly run by hand, not isolated | [native shell](native-shell.md): 27 passed, 6 rows not run |
+| Native Windows prototype | Compiles; 19 unit cases listed at `06381db` for CI on Linux and Windows (last recorded result 15 of 15) | `native-build`; refusal when elevated in `native-refusal` |
+| Native prototype in a real window | Run in isolation, **not accepted** | [native shell](native-shell.md#security-matrix), run 7 (`f1363fd`): 37 passed, 1 failed, 2 event rows not run |
 
 ## Simulated or synthetic only
 
@@ -28,18 +28,20 @@ The CLI demo's review, desk windows in CI, review approvals in tests, and all fi
 ## Never tested
 
 - The MCP adapter inside an installed coding assistant.
-- A screen reader on any surface.
+- A screen reader on the companion or dashboard. On the native prototype the owner tried Narrator once and heard repeats that the event traces did not reproduce; that row is open.
 - The companion on real Windows or Wayland by a person.
-- The native prototype at a changed DPI, in an isolated environment, or with `live-check.ps1` run to the end.
+- The native prototype at a changed DPI, or with a `live-check.ps1` run that exits 0.
 
 ## Blocked
 
 | What | Why |
 |---|---|
-| Six native rows (external protocol, download, Save As, screen capture, client certificate; DPI change) | Need a disposable Windows desktop. The owner's desktop is not one |
-| Native startup and memory numbers after 0.11's changes | Need a Windows run; this WSL session has no Windows GUI access |
+| Client-certificate handler | Needs a change to certificate trust, which is ruled out; a decision is needed |
+| Fullscreen handler | The engine rejects the harness's request before the handler is asked |
+| DPI change | Windows Sandbox has no display settings; needs another disposable Windows desktop |
+| Live confirmation of the maximised-window fix (`56b97e1`) | Runs 8 to 10 [stalled](windows-sandbox.md#blocked-runs-8-to-10) in the WebView2 installer before Ridge opened |
 | Windows review by default | Needs Windows worker isolation |
-| 0.12 | No-go until the rows above have run |
+| 0.12 | No-go until the native rows above have run or a written decision covers them |
 
 ## What stops daily use
 

@@ -17,6 +17,8 @@ internal static partial class Program
     public const int RuntimeRefused = 11;
     public const int DataFolderRefused = 12;
     public const int BrowserFailed = 13;
+    /// <summary>Closing took too long, so the program ended without finishing. The next start cleans up.</summary>
+    public const int CloseForced = 14;
 
     public static string DataRoot => Path.Combine(Path.GetTempPath(), "ridge-native-shell");
 

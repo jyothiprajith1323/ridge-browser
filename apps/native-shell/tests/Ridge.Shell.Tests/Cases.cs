@@ -7,6 +7,8 @@ internal static class Cases
 {
     private static readonly string[] Everywhere =
     [
+        "a tab sleeps after its wait", "a chosen tab does not sleep", "a tab that cannot sleep waits again",
+        "a page is unloaded only when all is known", "a site has a second page and no other", "an address finds only exact pages", "a gate says what state it is in",
         "standard users only", "exact destinations only", "every request is answered by the host",
         "content hidden until validated",
         "stale and cancelled completions are ignored", "a failed process stays hidden",
@@ -14,6 +16,7 @@ internal static class Cases
         "a session is created, held and removed", "two sessions do not disturb each other",
         "a stale session is swept", "unrelated folders are left alone",
         "a redirected root is refused", "someone else's folder is refused", "a live browser lockfile is refused",
+        "a live lockfile in a hidden folder is refused", "a link that appears after the first check is refused",
     ];
 
     // Links inside a session: junctions on Windows, which need no privilege; symbolic links elsewhere.
@@ -53,6 +56,104 @@ internal static class Cases
     {
         var tab = Fixtures.Tabs[0];
         var page = tab.Page;
+
+        yield return ("a tab sleeps after its wait", () =>
+        {
+            var sleep = new TabSleep<int>(TimeSpan.FromMinutes(15));
+            static TimeSpan At(double minutes) => TimeSpan.FromMinutes(minutes);
+            Same(null, sleep.Wait(At(0)));
+            sleep.Left(1, At(0));
+            sleep.Left(2, At(5));
+            sleep.Left(1, At(10)); // said again: the wait does not start again
+            Same(At(5), sleep.Wait(At(10))!.Value);
+            Same(0, sleep.Due(At(14.9)).Count);
+            True(sleep.Due(At(15)).SequenceEqual([1]), "only the first is due");
+            Same(TimeSpan.Zero, sleep.Wait(At(16))!.Value);
+            sleep.Settled(1); // asleep
+            Same(At(4), sleep.Wait(At(16))!.Value);
+            True(sleep.Due(At(20)).SequenceEqual([2]), "then the second");
+        });
+
+        yield return ("a chosen tab does not sleep", () =>
+        {
+            var sleep = new TabSleep<int>(TabSleep.Default);
+            sleep.Left(0, TimeSpan.Zero);
+            sleep.Settled(0); // on screen again
+            Same(0, sleep.Due(TimeSpan.FromDays(1)).Count);
+            Same(null, sleep.Wait(TimeSpan.FromDays(1)));
+        });
+
+        yield return ("a tab that cannot sleep waits again", () =>
+        {
+            var sleep = new TabSleep<int>(TimeSpan.FromMinutes(15));
+            sleep.Left(1, TimeSpan.Zero);
+            sleep.Again(1, TimeSpan.FromMinutes(15));
+            sleep.Again(0, TimeSpan.FromMinutes(15)); // was not waiting, so still is not
+            Same(0, sleep.Due(TimeSpan.FromMinutes(29)).Count);
+            True(sleep.Due(TimeSpan.FromMinutes(30)).SequenceEqual([1]));
+        });
+
+        yield return ("a page is unloaded only when all is known", () =>
+        {
+            var safe = new PageFacts(OnScreen: false, Loaded: true, Restorable: true, Audible: false, Downloading: false, Asking: false, Edited: false);
+            Same(null, Unloading.Reason(safe));
+            foreach (var (facts, why) in new[]
+            {
+                (safe with { OnScreen = true }, Kept.OnScreen), (safe with { Loaded = false }, Kept.NotLoaded),
+                (safe with { Restorable = false }, Kept.NotKnownSafe),
+                (safe with { Audible = true }, Kept.Audible), (safe with { Audible = null }, Kept.Audible),
+                (safe with { Downloading = true }, Kept.Downloading), (safe with { Downloading = null }, Kept.Downloading),
+                (safe with { Asking = true }, Kept.Asking), (safe with { Asking = null }, Kept.Asking),
+                (safe with { Edited = true }, Kept.Edited), (safe with { Edited = null }, Kept.Edited),
+            })
+                Same(why, Unloading.Reason(facts));
+            True(Unloading.Reason(default) is not null, "knowing nothing keeps the page");
+        });
+
+        yield return ("a site has a second page and no other", () =>
+        {
+            foreach (var site in Fixtures.Tabs)
+            {
+                True(site.MayNavigate($"https://{site.Host}/second.html") && site.MayLoad($"https://{site.Host}/second.html"));
+                Same(Serve.Packaged, Serving.Decide(site, $"https://{site.Host}/second.html", false));
+                foreach (var name in new[] { "third.html", "second.html?x", "second.html#x", "Second.html", "../second.html", "" })
+                    True(!site.MayLoad($"https://{site.Host}/{name}"), name);
+            }
+            True(!tab.MayNavigate(Fixtures.Tabs[1].More[0]), "another site's second page");
+        });
+
+        yield return ("an address finds only exact pages", () =>
+        {
+            Same((tab, page), Fixtures.Find(Fixtures.Tabs, page)!.Value);
+            Same((tab, page), Fixtures.Find(Fixtures.Tabs, "https://alpha.ridge.invalid/")!.Value);
+            Same((tab, tab.More[0]), Fixtures.Find(Fixtures.Tabs, tab.More[0])!.Value);
+            foreach (var uri in new[] { "", "https://example.org/", "http://alpha.ridge.invalid/", "https://alpha.ridge.invalid", "https://alpha.ridge.invalid/?q",
+                         "https://alpha.ridge.invalid:443/", "https://alpha.ridge.invalid.example.org/", tab.Resources[0] })
+                Same(null, Fixtures.Find(Fixtures.Tabs, uri));
+            // A test server is found by its exact page only, never by its bare name.
+            var server = new FixtureTab("Server", "https://127.0.0.1:4443/index.html", []);
+            Same(null, Fixtures.Find([server], "https://127.0.0.1/"));
+            True(Fixtures.Find([server], server.Page) is not null);
+        });
+
+        yield return ("a gate says what state it is in", () =>
+        {
+            var gate = new TabGate(tab);
+            Same(GateState.Loading, gate.State);
+            gate.Starting(1, page);
+            Same(GateState.Loading, gate.State);
+            True(!gate.Completed(7, true, page), "not the one being waited for");
+            True(gate.Completed(1, true, page));
+            Same(GateState.Shown, gate.State);
+            gate.SourceChanged("https://example.org/");
+            Same(GateState.Blocked, gate.State);
+            gate.Starting(2, tab.More[0]);
+            gate.Completed(2, true, tab.More[0]);
+            Same(GateState.Shown, gate.State);
+            gate.Fail();
+            Same(GateState.Failed, gate.State);
+            True(!gate.Starting(3, page), "only a new gate opens again");
+        });
 
         yield return ("standard users only", () =>
         {
@@ -150,7 +251,7 @@ internal static class Cases
             gate.SourceChanged("https://example.org/");
             Same("This page is blocked, so it is not shown.", gate.Notice);
             gate.Fail();
-            Same("This page stopped. Close Ridge and start it again.", gate.Notice);
+            Same("This page stopped.", gate.Notice);
         });
 
         yield return ("every refusal is described", () =>
@@ -285,6 +386,42 @@ internal static class Cases
                 True(File.Exists(Path.Combine(folder, "webview", "Cookies")), "nothing was deleted");
             }
             Same(1, store.SweepStale().Removed);
+        }));
+
+        yield return ("a live lockfile in a hidden folder is refused", () => Scratch(root =>
+        {
+            var store = Store(root);
+            var folder = Abandoned(store);
+            // A leading dot hides a folder on Linux, the attribute on Windows.
+            var hidden = Directory.CreateDirectory(Path.Combine(folder, "webview", ".hidden")).FullName;
+            if (OperatingSystem.IsWindows()) File.SetAttributes(hidden, FileAttributes.Directory | FileAttributes.Hidden);
+            using (new FileStream(Path.Combine(hidden, "lockfile"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                Same(Keep.InUse, store.SweepStale().Kept.Single());
+                True(File.Exists(Path.Combine(folder, "webview", "Cookies")), "nothing was deleted");
+            }
+            Same(1, store.SweepStale().Removed);
+        }));
+
+        yield return ("a link that appears after the first check is refused", () => Scratch(root =>
+        {
+            var folder = Abandoned(Store(root));
+            var outside = Directory.CreateDirectory(Path.Combine(root, "outside")).FullName;
+            File.WriteAllText(Path.Combine(outside, "keep.txt"), "mine");
+            var link = Path.Combine(folder, "webview", "escape");
+            // The owner is asked once before the lock and once under it. By the second time the first look
+            // for links has found none, so only a second look can see this one.
+            var asked = 0;
+            var store = new SessionStore(Path.Combine(root, "root"), path =>
+            {
+                if (path == folder && ++asked == 2) Link(link, outside);
+                return true;
+            });
+            Same(Keep.Linked, store.SweepStale().Kept.Single());
+            Same(2, asked);
+            True(File.Exists(Path.Combine(outside, "keep.txt")));
+            True(File.Exists(Path.Combine(folder, "webview", "Cookies")), "nothing was deleted");
+            Directory.Delete(link);
         }));
 
         if (OperatingSystem.IsWindows())
