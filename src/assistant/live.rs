@@ -152,11 +152,15 @@ impl Session {
         self.live = Some((id, lock));
         Ok(id)
     }
-    /// True once the owner has ended this session. A file that is busy says nothing.
+    /// True once the owner has ended this session, or removed the whole workspace: then nobody could end
+    /// it any more. A file that is busy says nothing.
     pub fn ended(&self) -> bool {
         let Some((id, _)) = &self.live else {
             return false;
         };
+        if !self.space.folder.join(super::FILE).exists() {
+            return true;
+        }
         let sql = "SELECT stop FROM live WHERE id = ?1";
         let row = self.space.db.query_row(sql, [id], |r| r.get(0)).optional();
         row.is_ok_and(|stop| stop.unwrap_or(true))

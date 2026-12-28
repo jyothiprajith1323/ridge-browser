@@ -48,6 +48,7 @@ The window can only take rights away from an AI. Giving rights needs a typed ans
 | Separate profiles with the real Windows web engine, in Windows Sandbox | 40 of 40 pass, made-up data only |
 | Final #23 built on this computer, with Ridge's own Rust tests | 149 of 149 pass |
 | #23 with your installed Claude and Codex on WSL, in temporary settings, including upgrade and undo | 22 of 22 pass |
+| The finished Windows program with your Claude on Windows, in temporary settings | 4 of 4 pass |
 | Pretend services, approval and page checks, with the real Ridge program | 55 of 55 pass |
 
 ### Problems found and fixed
@@ -63,8 +64,7 @@ The window can only take rights away from an AI. Giving rights needs a typed ans
 
 - Any real website, account or sign-in.
 - Separate profiles in the Ridge window itself. The part that keeps them separate passed with the real web engine, but the window does not use it yet.
-- The new version with Claude on Windows. The Windows program is built, but was not started on your PC.
-- Codex on Windows, because Ridge is not set up there.
+- Codex on Windows. Only the Codex app was found there, without a command to test with.
 - Typing the approval code in a real terminal.
 - Whether an AI picks the right Ridge tool by itself. Testing this could cost paid AI use.
 

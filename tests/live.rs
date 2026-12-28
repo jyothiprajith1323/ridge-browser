@@ -263,6 +263,15 @@ fn separate_programs_attend() {
     assert!(place.says(&["disconnect", ME.0, ME.1]).status.success());
     assert!(connect.ends());
     assert_eq!(connect.child.wait().unwrap().code(), Some(3));
+    // Without the workspace nobody could end it. Windows does not remove a file that is in use.
+    #[cfg(unix)]
+    {
+        let mut alone = attend("connect");
+        alone.lines.recv_timeout(Duration::from_secs(30)).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
+        assert!(alone.ends());
+        assert_eq!(alone.child.wait().unwrap().code(), Some(3));
+    }
 }
 
 #[test]
