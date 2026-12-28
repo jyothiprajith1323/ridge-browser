@@ -60,6 +60,7 @@ internal static class Cases
         "closing the others is announced",
         "a group name that cannot be used is explained",
         "zoom waits for the engine",
+        "a key held in a page is one press",
         "a title cannot name another site",
         "a page that is not there is named by its host",
 
@@ -994,6 +995,29 @@ internal static class Cases
             Same("Your bank", shell.Tab.Title);
             engine.Report(shell.Tab.Id, FakeEngine.About(shell.Tab, PageState.Blocked, "") with { Address = "", Origin = "" });
             Same("docs.example", shell.Tab.Title);
+        });
+
+        yield return ("a key held in a page is one press", () =>
+        {
+            const int t = 63, w = 66, control = 2;
+            var key = new HeldKey();
+            True(!key.Again(t, control, 0), "nothing was pressed yet");
+            key.Press(t, control, 0);
+            // The longest first delay, then the repeats, for longer than the quiet time in all.
+            for (var now = 1000L; now < 5000; now += 33) True(key.Again(t, control, now), $"still held at {now}");
+            True(!key.Again(w, control, 5000) && !key.Again(t, 0, 5000), "another key, or without Ctrl, is not it");
+            key.Release(w);
+            True(key.Again(t, control, 5010), "another key let go");
+            key.Release(t);
+            True(!key.Again(t, control, 5020), "let go: a quick second press counts");
+            key.Press(t, control, 6000);
+            True(!key.Again(t, control, 6001 + HeldKey.Quiet), "the release was lost");
+            key.Press(t, control, 9000);
+            key.Forget();
+            True(!key.Again(t, control, 9010), "the window went away");
+            key.Press(t, control, 10000);
+            key.Press(w, control, 10010);
+            True(key.Again(w, control, 10020) && !key.Again(t, control, 10020), "only the last one");
         });
 
         yield return ("zoom waits for the engine", () =>

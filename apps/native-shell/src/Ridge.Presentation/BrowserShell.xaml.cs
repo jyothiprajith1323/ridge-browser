@@ -30,6 +30,7 @@ public partial class BrowserShell : UserControl
     private bool aside, settling;
     /// <summary>The page the focus went into last, until something of the chrome gets it.</summary>
     private Guid? inPage;
+    private readonly HeldKey heldInPage = new();
 
     public ShellModel Shell { get; }
     /// <summary>Where the engine's web views go.</summary>
@@ -79,6 +80,10 @@ public partial class BrowserShell : UserControl
             // On the window, not on this control: with nothing focused the keys go to the window only.
             window.PreviewKeyDown -= OnKeys;
             window.PreviewKeyDown += OnKeys;
+            window.PreviewKeyUp -= OnKeyUp;
+            window.PreviewKeyUp += OnKeyUp;
+            window.Deactivated -= OnAway;
+            window.Deactivated += OnAway;
         };
         OnSetting("");
         Arrange();
@@ -257,10 +262,19 @@ public partial class BrowserShell : UserControl
         if (e.IsRepeat && (key == Key.F6 || (Keys.Find(Shell.Settings.Keys, key, held) is { } again && !Repeats.Contains(again)))) { e.Handled = true; return; }
         if (e.OriginalSource is not DependencyObject from || !IsPage(from)) { e.Handled = Handle(key, held); return; }
         // The view waits for this answer, and a command can close that very view. So: answer now, act after.
+        // Keys from a page never say that they repeat, and the next one comes before the first has moved the focus.
+        // So this is decided here, not in the part that runs later.
+        var now = Environment.TickCount64;
+        if (heldInPage.Again((int)key, (int)held, now)) { e.Handled = true; return; }
         if (!Wants(key, held)) return;
         e.Handled = true;
+        if (Keys.Find(Shell.Settings.Keys, key, held) is not { } moving || !Repeats.Contains(moving)) heldInPage.Press((int)key, (int)held, now);
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Handle(key, held));
     }
+
+    private void OnKeyUp(object sender, KeyEventArgs e) => heldInPage.Release((int)(e.Key == Key.System ? e.SystemKey : e.Key));
+
+    private void OnAway(object? sender, EventArgs e) => heldInPage.Forget();
 
     private static readonly HashSet<string> Repeats = ["tab.next", "tab.previous", "tab.up", "tab.down", "workspace.next", "workspace.previous", "page.larger", "page.smaller"];
 
