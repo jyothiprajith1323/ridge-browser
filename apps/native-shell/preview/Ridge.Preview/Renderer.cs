@@ -61,6 +61,7 @@ internal static class Renderer
         yield return new("page-rail", 1366, 768, 1, s => { On("https://docs.example/")(s); s.Run("view.sidebar"); });
         yield return new("page-small", 640, 480, 1, On("https://docs.example/guides"));
         yield return new("home-small", 640, 480, 1, Home);
+        yield return new("page-smallest", 480, 360, 1, On("https://docs.example/guides"));
         yield return new("page-smallest-130", 480, 360, 1, s => { s.Settings["accessibility.scale"] = "130"; On("https://docs.example/guides")(s); });
         yield return new("delete-smallest-130", 480, 360, 1, s => { s.Settings["accessibility.scale"] = "130"; s.Run("workspace.delete"); });
         yield return new("settings-search-200", 1366, 768, 2, s => { s.ShowSettings("tabs"); s.SettingsQuery = "history"; });
