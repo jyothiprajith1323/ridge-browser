@@ -26,13 +26,14 @@ Medians of eight, looked at 30 s after the page was drawn:
 |---|---|---|---|---|
 | Window appears | 1.11 s | 1.52 s | 0.10 s | 0.97 s |
 | Page drawn | 2.78 s | **3.80 s** | 1.73 s | 2.37 s |
-| First quiet moment | 2.9 s | **8.9 s** | 1.8 s | 7.6 s |
 | Processor time in all | 4.4 s | 5.6 s | 3.0 s | 7.8 s |
+| Processor time in the 30 s after drawing | 0.2 s | 0.8 s | 0.1 s | 2.9 s |
 | Private memory | 108 MiB | 119 MiB | 85 MiB | 226 MiB (still settling) |
 | Working set | 332 MiB | 353 MiB | 268 MiB | 503 MiB (still settling) |
 | Program ended after closing | 0.89 s | 0.67 s | 0.51 s | 0.39 s |
 
-- **The new chrome made Ridge slower to open: about 1.0 s later than the old window**, and it stays busy for about six more seconds. It drew the page later than the old window in seven of the eight rounds.
+- **The new chrome made Ridge slower to open: about 1.0 s later than the old window**. It drew the page later than the old window in seven of the eight rounds.
+- After drawing, the new window used about 0.8 s of processor time, the old one about 0.2 s. The column `quiet_ms` in the raw rows is not used here: it moves in steps of about five seconds, so it exaggerates small differences.
 - Edge drew the page sooner than the new Ridge window. Ridge does not beat Edge at opening.
 - The second Rust window ran on Windows here for the first time. It started, drew its page and closed in every round. It has far fewer features, so this is not a comparison of equal programs, and none of the live checks has been run on it.
 - Memory inside Ridge's own process: 36.7 MiB for the new window, 26.4 for the old one, 3.5 for the Rust one. The rest is the engine's and is the same for all three.

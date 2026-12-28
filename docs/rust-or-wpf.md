@@ -43,4 +43,4 @@ Reconsider if all of these are true:
 2. Its accessibility tree passes the same automated inspection, and a person has listened to it with Narrator.
 3. The start of the WPF window is still a complaint after its own start has been improved.
 
-A cheaper step comes first: find out why the new WPF chrome is a second slower than the old window, and stays busy for about nine seconds.
+A cheaper step comes first: find out why the new WPF chrome is a second slower than the old window.
