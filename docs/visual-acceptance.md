@@ -17,12 +17,12 @@ All content is made up and every address uses a reserved name.
 
 ## Results
 
-Last run on 2026-12-27, on Windows, from the files of this commit:
+Last run on 2026-12-28, on GitHub's Windows machine, at `bab0370`:
 
 | Check | Result |
 |---|---|
-| Rules behind the layout | 90 of 90 cases pass |
-| Pictures drawn | 89 |
+| Rules behind the layout | 124 of 124 cases pass |
+| Pictures drawn | 124 |
 | Checks failed | 0 |
 | Colour tokens | 17 tokens, 43 contrast pairs, 14 surfaces pass |
 
@@ -41,6 +41,9 @@ Each scene is checked by the renderer: every control has an accessible name, is 
 | Interface size | Settings, page and delete question at 130 %, the last two in the smallest window |
 | Horizontal tabs | All three window sizes and all four scales; 640 × 480 and the smallest window; 24 more tabs; tab states; focus mode; palette; contrast; switched back to vertical |
 | Undo, old tabs, sums, a changed key | One scene each |
+| Split view, Quick Look | Wide, narrow, too narrow, one page stopped, 130 %, 150 % |
+| Profiles, assistants | Lists, permissions, tools, a slow change, the question before a switch |
+| Welcome, page widths | Normal and small windows; a width with no room; a stopped page |
 
 ## Review
 
@@ -75,11 +78,13 @@ The second look at the pictures was by the author, not by an independent reviewe
 | Keys in the shortcuts list did not line up | They line up on the right |
 | With horizontal tabs, an open dialog switched the window buttons off (found by reading the code) | Only the tabs are switched off |
 
+On 2026-12-28 the drawing checks and the author found two more. In the smallest window at 100 % the site was cut to "…ple": back, forward and reload now go into the menu there. At 150 % the page widths took two lines: the size beside them is shorter now.
+
 Kept against the review: the origin is not dimmed behind a dialog, because security information stays readable. The deleting button stays red, because it is a warning, while the small bin icons stay plain so that a list is not full of red.
 
 ## Before and after
 
-"Before" is the 0.11 prototype, photographed on Windows on 2026-12-20 with two fixed local pages. It has not been replaced yet: this layout runs only in the design preview.
+"Before" is the 0.11 prototype, photographed on Windows on 2026-12-20 with two fixed local pages. The new layout has replaced it on `campaign/integration`; two photographs of the real window are in the [design report](design-session-report.md).
 
 | Before | After |
 |---|---|
@@ -93,10 +98,9 @@ More: [home](screenshots/native-design/home-1366x768.png), [home at 2560 × 1440
 ## Not checked
 
 - The preview was started once on Windows, minimised, answered, and closed normally. No key or click was sent to it.
-- The window in use: dragging tabs, real keyboard focus, hover, transitions, resizing, two monitors with different scales.
+- The window in use by hand: dragging tabs, hover, transitions, resizing, two monitors with different scales. Real keyboard focus is tested by Session 1's live runs.
 - A screen reader. Names and announcements are in the code and were read there, not heard.
 - Windows with a contrast theme on. The colours were swapped in the render only.
-- A real page under the toolbar. The page engine is another part of the project.
 - The cost in time and memory of the home background and of 200 tabs.
 
 ## Build and launch

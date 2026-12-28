@@ -33,7 +33,8 @@ public interface IProfiles
     /// <summary>
     /// Called after the person agreed. The host closes every view of this profile and then builds a new engine and a new
     /// <see cref="ShellModel"/> for the other one, so no tab goes along. When it fails this profile stays: with
-    /// <see cref="Session.Again"/> when its views were closed already.
+    /// <see cref="Session.Again"/> when its views were closed already. A new model does not know what the old one was
+    /// told, so the host says the outcome on the new one, also a refusal.
     /// </summary>
     Task<string?> Switch(string id);
     /// <summary>The same with a new temporary session.</summary>

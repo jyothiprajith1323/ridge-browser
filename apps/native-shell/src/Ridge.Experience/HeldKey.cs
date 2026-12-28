@@ -17,15 +17,18 @@ public sealed class HeldKey
 
     private (int Key, int With)? down;
     private long last;
-    private bool seen;
+    private bool seen, up;
 
     /// <summary>The key to ask the keyboard about, or null.</summary>
     public int? Watched => down?.Key;
 
     /// <summary>Whether this is the key that already ran its command and has not been let go. Times are in milliseconds.</summary>
-    public bool Again(int key, int with, long now)
+    /// <param name="isDown">What the keyboard says now.</param>
+    public bool Again(int key, int with, long now, bool isDown = false)
     {
         if (down != (key, with)) return false;
+        // It was up and is down again, so this is a second press. Up still, it is a late one of the first.
+        if (up && isDown) { down = null; return false; }
         // However long the window was busy, a key that was seen down stays down until it is seen up.
         if (!seen && now - last > Quiet) { down = null; return false; }
         last = now;
@@ -34,10 +37,15 @@ public sealed class HeldKey
 
     /// <summary>A command key was taken.</summary>
     /// <param name="isDown">The keyboard says it is down. False when it was let go already or cannot be asked.</param>
-    public void Press(int key, int with, long now, bool isDown = false) => (down, last, seen) = ((key, with), now, isDown);
+    public void Press(int key, int with, long now, bool isDown = false) => (down, last, seen, up) = ((key, with), now, isDown, !isDown);
 
     /// <summary>What the keyboard says now. This is how a release is noticed that no window heard.</summary>
-    public void Look(bool isDown, long now) { if (seen && !isDown && now - last > Late) down = null; }
+    public void Look(bool isDown, long now)
+    {
+        if (isDown) return;
+        up = true;
+        if (now - last > (seen ? Late : Quiet)) down = null;
+    }
 
     public void Release(int key) { if (down?.Key == key) down = null; }
 
