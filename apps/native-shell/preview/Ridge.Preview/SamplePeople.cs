@@ -8,7 +8,7 @@ internal sealed class SampleProfiles : IProfiles
     private readonly List<ProfileRow> all = [new("1", "Personal (sample)", false), new("2", "Company (sample)", false), new("3", "Old laptop (sample)", false, Damaged: true)];
     public ProfileAbility Abilities => ProfileAbility.Create | ProfileAbility.Rename | ProfileAbility.Switch | ProfileAbility.Guest;
     public IReadOnlyList<ProfileRow> All => all;
-    public string CurrentId { get; private set; } = "1";
+    public string CurrentId => "1";
     public MoveProgress? Move { get; } = new(12, 3, 1, 1);
     public event Action? Changed;
 
@@ -21,12 +21,9 @@ internal sealed class SampleProfiles : IProfiles
 
     public Task<string?> Create(string name) => Done(() => all.Add(new(Guid.NewGuid().ToString(), name, false)));
     public Task<string?> Rename(string id, string name) => Done(() => all[all.FindIndex(p => p.Id == id)] = all.First(p => p.Id == id) with { Name = name });
-    public Task<string?> Switch(string id) => Done(() => CurrentId = id);
-    public Task<string?> Guest() => Done(() =>
-    {
-        if (all.All(p => p.Id != "guest")) all.Add(new("guest", "Guest (sample)", true));
-        CurrentId = "guest";
-    });
+    private static Task<string?> Nothing => Task.FromResult<string?>("The preview has no browser data, so there is nothing to switch.");
+    public Task<string?> Switch(string id) => Nothing;
+    public Task<string?> Guest() => Nothing;
 }
 
 /// <summary>Made-up assistants for the preview. No program is connected, started or stopped.</summary>

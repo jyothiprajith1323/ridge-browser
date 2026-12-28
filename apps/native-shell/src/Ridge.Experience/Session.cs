@@ -298,6 +298,30 @@ public sealed class Session : Observable
         return true;
     }
 
+    /// <summary>The same workspace with tabs that were not started yet.</summary>
+    private static Workspace Fresh(Workspace old, string name)
+    {
+        var back = new Workspace(name, old.Icon, old.Colour, old.Id) { Note = old.Note };
+        foreach (var group in old.Groups) back.Groups.Add(group);
+        foreach (var tab in old.Tabs) back.Tabs.Add(tab.Again());
+        foreach (var link in old.Shortcuts) back.Shortcuts.Add(link);
+        foreach (var tab in old.Closed) back.Closed.Add(tab);
+        back.Active = back.Tabs[Math.Max(0, old.Tabs.IndexOf(old.Active!))];
+        return back;
+    }
+
+    /// <summary>
+    /// Everything here for a new engine, after the views of the old one were closed. No page is started: each loads
+    /// when it is opened. Only for the same profile.
+    /// </summary>
+    public Session Again()
+    {
+        var next = new Session(Workspaces.Select(w => Fresh(w, w.Name)).ToList(), Current.Id);
+        foreach (var (from, to) in new[] { (Bookmarks, next.Bookmarks), (Reading, next.Reading), (History, next.History) })
+            foreach (var link in from) to.Add(link);
+        return next;
+    }
+
     /// <summary>Bring a deleted workspace back where it was. Its pages load again when they are opened.</summary>
     public Workspace? Restore(Workspace lost, int index, bool open)
     {
@@ -305,12 +329,7 @@ public sealed class Session : Observable
         // Its name may have been given to another one since.
         var name = lost.Name;
         for (var n = 2; NameProblem(name) is not null; n++) name = $"{TextRules.Clean(lost.Name, TextRules.MaxName - 4)} {n}";
-        var back = new Workspace(name, lost.Icon, lost.Colour, lost.Id) { Note = lost.Note };
-        foreach (var group in lost.Groups) back.Groups.Add(group);
-        foreach (var tab in lost.Tabs) back.Tabs.Add(tab.Again());
-        foreach (var link in lost.Shortcuts) back.Shortcuts.Add(link);
-        foreach (var tab in lost.Closed) back.Closed.Add(tab);
-        back.Active = back.Tabs[Math.Max(0, lost.Tabs.IndexOf(lost.Active!))];
+        var back = Fresh(lost, name);
         Settle(back);
         Workspaces.Insert(Math.Clamp(index, 0, Workspaces.Count), back);
         if (open) Current = back;

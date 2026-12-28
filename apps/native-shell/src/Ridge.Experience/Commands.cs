@@ -53,6 +53,7 @@ public static class Commands
         new("view.focus", "Focus mode", "View", "Ctrl+Shift+F"),
         new("view.settings", "Settings", "View", "Ctrl+OemComma"),
         new("view.shortcuts", "Keyboard shortcuts", "View", "F1"),
+        new("view.welcome", "Introduction to Ridge", "View"),
         new("view.profiles", "Profiles", "View"),
         new("view.assistants", "Assistants", "View"),
         new("assistant.stop", "Stop assistants that use Ridge", "Assistants"),
@@ -68,6 +69,12 @@ public static class Commands
         new("split.end", "Show only this page", "Two pages", "", Ability.Split),
         new("peek.keep", "Open as tab from Quick Look", "Two pages", "", Ability.Peek),
         new("peek.end", "Close Quick Look", "Two pages", "", Ability.Peek),
+
+        new("dev.phone", "Show the page as wide as a phone (390)", "Page width"),
+        new("dev.tablet", "Show the page as wide as a tablet (820)", "Page width"),
+        new("dev.laptop", "Show the page as wide as a laptop (1280)", "Page width"),
+        new("dev.full", "Show the page at full width", "Page width"),
+        new("dev.bar", "Show or hide the page width bar", "Page width"),
 
         new("save.bookmark", "Bookmark this page", "Save", "Ctrl+D"),
         new("save.reading", "Add to reading list", "Save", "Ctrl+Shift+S"),

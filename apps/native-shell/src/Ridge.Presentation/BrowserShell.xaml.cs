@@ -31,7 +31,9 @@ public partial class BrowserShell : UserControl
     private bool aside, settling;
     /// <summary>The page the focus went into last, until something of the chrome gets it.</summary>
     private Guid? inPage;
-    private readonly HeldKey heldInPage = new();
+    private readonly HeldKey heldKey = new();
+    /// <summary>Runs only while a command key is down.</summary>
+    private readonly DispatcherTimer look = new(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
 
     public ShellModel Shell { get; }
     /// <summary>Where the engine's web views go.</summary>
@@ -46,6 +48,7 @@ public partial class BrowserShell : UserControl
     private Views.SettingsView? settings;
     private Views.LibraryView? library;
     private Views.Overlays? over;
+    private Views.WidthBar? widths;
     private Views.HomeView HomePart => Late(ref home, nameof(ShellModel.ShowsHome), "Shown");
     private Views.SettingsView SettingsPart => Late(ref settings, nameof(ShellModel.Surface), "Is", "Settings");
     private Views.LibraryView LibraryPart => Late(ref library, nameof(ShellModel.Surface), "Is", "Bookmarks|Reading|History|Downloads|Closed");
@@ -84,6 +87,20 @@ public partial class BrowserShell : UserControl
         if (Shell.Overlay != Overlay.None) _ = Over;
     }
 
+    /// <summary>The page widths, under the page. Built when they are first wanted.</summary>
+    private void Widths()
+    {
+        if (widths is null)
+        {
+            if (!Shell.ShowsWidthBar) return;
+            widths = new(Shell) { LayoutTransform = Menus.Larger };
+            Act.SetShell(widths, Shell);
+            Grid.SetRow(widths, 4);
+            Main.Children.Add(widths);
+        }
+        widths.Show(PanesPart.For(new(Cell.ActualWidth, Cell.ActualHeight)).First);
+    }
+
     public BrowserShell(ShellModel shell)
     {
         Shell = shell;
@@ -108,6 +125,11 @@ public partial class BrowserShell : UserControl
             quiet.Stop();
             if (waiting is { } text) { waiting = null; Speak(text); quiet.Start(); }
         };
+        look.Tick += (_, _) =>
+        {
+            if (heldKey.Watched is { } key) heldKey.Look(IsDown((Key)key), Environment.TickCount64);
+            if (heldKey.Watched is null) look.Stop();
+        };
         shell.Session.Changed += Settle;
         AddHandler(Keyboard.GotKeyboardFocusEvent, new KeyboardFocusChangedEventHandler((_, e) =>
         {
@@ -117,7 +139,7 @@ public partial class BrowserShell : UserControl
         shell.Engine.Focused += tab => (inPage, aside) = (tab, false);
         SizeChanged += (_, _) => shell.Narrow = ActualWidth / Scale < Wide;
         PanesPart.Connect(shell);
-        Cell.SizeChanged += (_, _) => Room();
+        Cell.SizeChanged += (_, _) => { Room(); Widths(); };
         Loaded += (_, _) =>
         {
             if (Window.GetWindow(this) is not { } window) return;
@@ -153,7 +175,7 @@ public partial class BrowserShell : UserControl
             Menus.Larger = larger;
             // Tooltips have their own window too. Their style asks for this. Writing it makes WPF look up every style again.
             if (Application.Current is { } all) all.Resources["Larger"] = larger;
-            foreach (var part in new FrameworkElement?[] { Side, Bar, home, settings, library, over, StatusLine }) if (part is not null) part.LayoutTransform = larger;
+            foreach (var part in new FrameworkElement?[] { Side, Bar, home, settings, library, over, StatusLine, widths }) if (part is not null) part.LayoutTransform = larger;
             PanesPart.Scale = scale;
         }
         Room();
@@ -190,6 +212,8 @@ public partial class BrowserShell : UserControl
                 if (Shell.Peek is { } opened && opened != looked) Dispatcher.BeginInvoke(DispatcherPriority.Input, FocusContent);
                 looked = Shell.Peek;
                 break;
+            case nameof(ShellModel.PageWidth): Place(); Widths(); break;
+            case nameof(ShellModel.ShowsWidthBar): Widths(); break;
             case nameof(ShellModel.ShowsPage) or nameof(ShellModel.ShowsState) or nameof(ShellModel.Surface): PanesPart.Refresh(); break;
             case nameof(ShellModel.Alert) or nameof(ShellModel.Status): Refresh(); break;
             case nameof(ShellModel.Overlay): OnOverlay(); break;
@@ -244,7 +268,7 @@ public partial class BrowserShell : UserControl
         if (Shell.Overlay != Overlay.None && over?.IsKeyboardFocusWithin != true && before is null)
             (before, place) = (Keyboard.FocusedElement, (Shell.Tab, Shell.Surface));
         // A form or a question: what is behind it stays visible and does nothing. The window buttons keep working.
-        foreach (var part in new UIElement?[] { home, PanesPart, settings, library, StatusLine }) if (part is not null) part.IsEnabled = !Shell.Asking;
+        foreach (var part in new UIElement?[] { home, PanesPart, settings, library, StatusLine, widths }) if (part is not null) part.IsEnabled = !Shell.Asking;
         Bar.Usable = Side.Usable = !Shell.Asking;
         if (Shell.Overlay != Overlay.None) { Over.FocusFirst(); return; }
         settings?.Again();
@@ -310,23 +334,37 @@ public partial class BrowserShell : UserControl
         // The next press is the new key for a command.
         if (settings?.Recording == true) return;
         var (key, held) = (e.Key == Key.System ? e.SystemKey : e.Key, Keyboard.Modifiers);
+        // Before asking where it comes from: the command can have moved the focus into a page or out of one, and a page
+        // never says that a key repeats.
+        var now = Environment.TickCount64;
+        if (heldKey.Again((int)key, (int)held, now)) { e.Handled = true; return; }
         // A key that is held down would close or open one tab after another. Only moving along goes on.
         if (e.IsRepeat && (key == Key.F6 || (Keys.Find(Shell.Settings.Keys, key, held) is { } again && !Repeats.Contains(again)))) { e.Handled = true; return; }
-        if (e.OriginalSource is not DependencyObject from || !IsPage(from)) { e.Handled = Handle(key, held); return; }
+        var inside = e.OriginalSource is DependencyObject from && IsPage(from);
+        if (inside && !Wants(key, held)) return;
+        // Noted before the command runs, which can take long and move the focus.
+        var command = Keys.Find(Shell.Settings.Keys, key, held);
+        if (command is null ? inside : !Repeats.Contains(command))
+        {
+            heldKey.Press((int)key, (int)held, now, IsDown(key));
+            look.Start();
+        }
+        if (!inside) { e.Handled = Handle(key, held); return; }
         // The view waits for this answer, and a command can close that very view. So: answer now, act after.
-        // Keys from a page never say that they repeat, and the next one comes before the first has moved the focus.
-        // So this is decided here, not in the part that runs later.
-        var now = Environment.TickCount64;
-        if (heldInPage.Again((int)key, (int)held, now)) { e.Handled = true; return; }
-        if (!Wants(key, held)) return;
         e.Handled = true;
-        if (Keys.Find(Shell.Settings.Keys, key, held) is not { } moving || !Repeats.Contains(moving)) heldInPage.Press((int)key, (int)held, now);
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Handle(key, held));
     }
 
-    private void OnKeyUp(object sender, KeyEventArgs e) => heldInPage.Release((int)(e.Key == Key.System ? e.SystemKey : e.Key));
+    private void OnKeyUp(object sender, KeyEventArgs e) => heldKey.Release((int)(e.Key == Key.System ? e.SystemKey : e.Key));
 
-    private void OnAway(object? sender, EventArgs e) => heldInPage.Forget();
+    private void OnAway(object? sender, EventArgs e) => heldKey.Forget();
+
+    /// <summary>The key itself, now. WPF only knows what its own windows heard, and a page is another program's window.</summary>
+    private static bool IsDown(Key key) => GetAsyncKeyState(KeyInterop.VirtualKeyFromKey(key)) < 0;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [System.Runtime.InteropServices.DefaultDllImportSearchPaths(System.Runtime.InteropServices.DllImportSearchPath.System32)]
+    private static extern short GetAsyncKeyState(int key);
 
     private static readonly HashSet<string> Repeats = ["tab.next", "tab.previous", "tab.up", "tab.down", "workspace.next", "workspace.previous", "page.larger", "page.smaller"];
 

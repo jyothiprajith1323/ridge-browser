@@ -30,6 +30,8 @@ internal static class Program
         if (settings["appearance.background"] == "image") settings["appearance.background"] = "ridge";
         shell.Wake();
         shell.OfferTidy();
+        // The first start: nothing was saved yet. A host that saves nothing would show this each time, so it does not.
+        if (saved is null && !refused && !fresh) shell.Run("view.welcome");
         if (refused) shell.Say("The saved session could not be read. It was set aside and Ridge started with sample tabs.", alert: true);
         app.Run(new PreviewWindow(shell, () => { if (!fresh) StateFile.Save(path, StateFile.Write(session, settings)); }));
         return 0;

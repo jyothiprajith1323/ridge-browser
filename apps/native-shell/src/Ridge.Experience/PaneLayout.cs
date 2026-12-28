@@ -23,7 +23,14 @@ public sealed record PaneLayout(Box FirstHead, Box First, Box Gutter, Box Second
     /// <summary>Whether two pages have room beside each other. Smaller ones would hide too much of a site's name.</summary>
     public static bool Fits(double width, double scale) => width >= (2 * Least * scale) + (Between * scale);
 
-    public static PaneLayout One(double width, double height) => new(default, new(0, 0, width, height), default, default, default);
+    /// <param name="width">Of the page area.</param>
+    /// <param name="height">Of the page area.</param>
+    /// <param name="wanted">How wide the page should be, or 0 for all of it. It stands in the middle and is never wider than its area.</param>
+    public static PaneLayout One(double width, double height, double wanted = 0)
+    {
+        var wide = wanted > 0 ? Math.Min(wanted, width) : width;
+        return new(default, new(Math.Floor((width - wide) / 2), 0, wide, height), default, default, default);
+    }
 
     /// <param name="width">Of the page area.</param>
     /// <param name="height">Of the page area.</param>
