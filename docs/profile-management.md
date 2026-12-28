@@ -63,7 +63,7 @@ rp list
 
 ## Checking separation on Windows
 
-`apps/native-shell/live-profiles` checks the rules with a real WebView2 and made-up values. It runs only inside Windows Sandbox, as a throwaway user, without a network, and refuses to run anywhere else. **It has not run yet**; CI only builds it and checks that it refuses.
+`apps/native-shell/live-profiles` checks the rules with a real WebView2 and made-up values. It runs only inside Windows Sandbox, as a throwaway user, without a network, and refuses to run anywhere else. It ran on 28 December 2026 at `bb14663` with WebView2 159.0.4402.78: 40 passed, 0 failed, 0 not proven. It tests the profile library with a real engine, not the Ridge window. CI only builds it and checks that it refuses.
 
 1. On Linux: `apps/native-shell/live-profiles/sandbox/prepare-input.sh COMMIT NEWFOLDER`.
 2. Put the official offline Evergreen installer into `NEWFOLDER/webview2/` and copy the folder to `C:\RidgeLive\input-s3`. Make an empty `C:\RidgeLive\results-s3`.

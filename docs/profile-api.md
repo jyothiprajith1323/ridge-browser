@@ -149,4 +149,4 @@ A crash at any point needs nothing special. No file says which profile is curren
 
 ## What was checked
 
-`tests/Ridge.Profiles.Tests` covers the rules above with ordinary files, on Linux and in CI on Windows. That says nothing about WebView2. The check with a real one is `apps/native-shell/live-profiles`: see [profile management](profile-management.md#checking-separation-on-windows). **It has not run yet.**
+`tests/Ridge.Profiles.Tests` covers the rules above with ordinary files, on Linux and in CI on Windows. That says nothing about WebView2. The check with a real one is `apps/native-shell/live-profiles`: see [profile management](profile-management.md#checking-separation-on-windows). It ran on 28 December 2026 at `bb14663` with WebView2 159.0.4402.78: 40 passed, 0 failed, 0 not proven.

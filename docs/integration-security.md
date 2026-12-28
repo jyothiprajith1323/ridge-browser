@@ -42,7 +42,7 @@ On 2026-12-27, in WSL2, with synthetic data. No model was called and no account 
 |---|---|---|
 | Create, rename, avatar, settings, switch, delete, backup, recovery | VERIFIED on Linux and Windows, library only | 43 profile and migration cases, on both in CI |
 | Separate browser data between profiles, guest and agent sessions | VERIFIED with Chromium on Linux | `check_profiles.ts`: cookie and stored-value canaries, also searched for in the files |
-| The same with WebView2 on Windows | BLOCKED | Needs the isolated Windows run and the shell to use the library |
+| The same with WebView2 on Windows | VERIFIED in Windows Sandbox, library only | `live-profiles` at `bb14663`, WebView2 159.0.4402.78: 40 of 40, made-up values, also searched for in the files. The Ridge window does not use the library yet |
 | Migration checklist, interruption, resume, undo, invalid imports | SIMULATED | The same 43 cases, pretend sign-ins only |
 | Real account sign-in | BLOCKED, then REQUIRES HUMAN SIGN-IN | See the [readiness matrix](account-migration.md#readiness-matrix) |
 | `ridge mcp`: four tools, probe, cancellation, concurrent sessions, shutdown | VERIFIED on Linux and Windows | 94 Rust cases on Linux and the Windows list, in CI; Python SDK 1.29.0 and 2.4.0 on Linux |

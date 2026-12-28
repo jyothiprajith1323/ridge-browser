@@ -572,8 +572,8 @@ fn a_name_that_is_off_stays_off_in_a_new_profile() {
     place.session(new).list().unwrap();
 }
 
-/// Another program holds the file. A short wait ends well. A long one ends before the client gives
-/// up, and the draft is not saved later behind its back.
+/// Another program holds the file. A wait that fits into the time of a call ends well. A longer one
+/// ends before the client gives up after 45 seconds, and the draft is not saved later behind its back.
 #[test]
 fn a_held_file_is_waited_for_but_not_for_long() {
     let place = Place::new();
@@ -592,11 +592,15 @@ fn a_held_file_is_waited_for_but_not_for_long() {
     s.create("note", "", "kept").unwrap();
     other.create("note", "", "kept too").unwrap();
     short.join().unwrap();
-    let long = hold(14);
+    // Longer than opening may take, but within a call.
+    let middle = hold(14);
+    s.create("note", "", "kept as well").unwrap();
+    middle.join().unwrap();
+    let long = hold(36);
     let start = std::time::Instant::now();
     assert_eq!(s.create("note", "", "lost"), Err(Refusal::Unavailable));
     let waited = start.elapsed().as_secs();
-    assert!((9..14).contains(&waited), "{waited}");
+    assert!((29..36).contains(&waited), "{waited}");
     long.join().unwrap();
-    assert_eq!(s.list().unwrap().len(), 2);
+    assert_eq!(s.list().unwrap().len(), 3);
 }
