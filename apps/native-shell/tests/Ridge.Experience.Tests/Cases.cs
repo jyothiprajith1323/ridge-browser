@@ -56,7 +56,7 @@ internal static class Cases
         "profile names are checked",
         "a profile form waits for its answer",
         "what failed is not said as done", "a slow change waits and is not said as failed", "a lost answer is neither done nor refused",
-        "a profile switch asks and waits", "a profile switch says what is lost", "the same tabs for a new engine", "one page can be narrower",
+        "a profile switch asks and waits", "a profile switch says what is lost", "the same tabs for a new engine", "the stop works while pages close", "waiting does not take an undo away", "one page can be narrower",
         "a tab says its group and its pair",
         "closing the others is announced",
         "a group name that cannot be used is explained",
@@ -913,6 +913,17 @@ internal static class Cases
             profiles.Answer.SetResult("There is no room.");
             Same("There is no room.", saving.Result);
             Same(Overlay.ProfileName, shell.Overlay);
+            // An answer that is lost, and one that comes when a new form is open.
+            profiles.Answer = new();
+            saving = shell.SaveProfile("Other");
+            profiles.Answer.SetException(new IOException("x"));
+            True(saving.Result!.Contains("not known") && shell.Overlay == Overlay.ProfileName, saving.Result!);
+            profiles.Answer = new();
+            saving = shell.SaveProfile("Other");
+            shell.Leave();
+            shell.NameProfile(null);
+            profiles.Answer.SetResult("There is no room.");
+            True(saving.Result is null && shell.Overlay == Overlay.ProfileName && shell.Alert && shell.Status == "There is no room.");
         });
 
         yield return ("what failed is not said as done", () =>
@@ -944,6 +955,7 @@ internal static class Cases
             shell.ConfirmSwitch().Wait();
             True(profiles.Asked.Single() == "switch 2" && shell.Switching, "one answer asks once");
             True(shell.Leave() && shell.Overlay == Overlay.SwitchProfile && !shell.Run("tab.new"), "it cannot be left halfway");
+            True(shell.WhyNot("tab.new")!.Contains("closing") && shell.WhyNot("assistant.stop") == "No assistant is listed here", "a true reason, and the stop is not held up");
             profiles.Answer.SetResult("It is open in another window.");
             going.Wait();
             True(!shell.Switching && shell.Overlay == Overlay.None && shell.Alert && shell.Status == "It is open in another window.");
@@ -961,6 +973,8 @@ internal static class Cases
                 { Profiles = new FakeProfiles { All = [new("1", "Home", temporary), new("2", "Work", false)] } };
             True(With(false, false).SwitchCost.StartsWith("2 open tabs close.") && With(false, false).SwitchCost.Contains("lost"));
             True(With(true, false).SwitchCost.Contains("Home come back") && !With(true, false).SwitchCost.Contains("lost"));
+            var odd = new ShellModel(new Session(), new FakeEngine(), new SettingValues(), true) { Profiles = new FakeProfiles { All = [] } };
+            True(odd.SwitchCost.Length > 0, "a list without the current profile");
             True(With(true, true).SwitchCost.Contains("removed") && !With(true, true).SwitchCost.Contains("come back"), "a temporary session is never kept");
         });
 
@@ -1015,6 +1029,32 @@ internal static class Cases
             answer.SetResult(null);
             first.Wait();
             True(!shell.Waiting("a") && shell.Status == "Done." && !shell.Alert && drawn == 3);
+        });
+
+        yield return ("the stop works while pages close", () =>
+        {
+            var (profiles, older) = (new FakeProfiles { Abilities = ProfileAbility.Switch }, new OlderAssistants());
+            var shell = new ShellModel(new Session(), new FakeEngine(), new SettingValues()) { Profiles = profiles, Assistants = older };
+            shell.AskSwitch(profiles.All[1]);
+            var going = shell.ConfirmSwitch();
+            True(shell.Run("assistant.stop") && older.Stopped && shell.Overlay == Overlay.SwitchProfile && shell.Switching);
+            profiles.Answer.SetResult(null);
+            going.Wait();
+            Same(Overlay.None, shell.Overlay);
+        });
+
+        yield return ("waiting does not take an undo away", () =>
+        {
+            var (shell, _) = Shell(Space("One", "a"), Space("Two", "b"));
+            shell.Patience = TimeSpan.Zero;
+            shell.AskDelete(shell.Session.Workspaces[1]);
+            shell.ConfirmDelete();
+            var answer = new TaskCompletionSource<string?>();
+            var asked = shell.Do("a", () => answer.Task, "Done.");
+            True(shell.Offer == "workspace.undo" && shell.Waiting("a"));
+            answer.SetResult(null);
+            asked.Wait();
+            Same("Done.", shell.Status);
         });
 
         yield return ("a lost answer is neither done nor refused", () =>
@@ -1145,6 +1185,15 @@ internal static class Cases
             key.Press(t, control, 20000);
             key.Look(false, 20900);
             True(key.Again(t, control, 20950) && !key.Again(t, control, 20951 + HeldKey.Quiet));
+            key.Press(t, control, 30000);
+            key.Look(false, 30001 + HeldKey.Quiet);
+            True(key.Watched is null, "nothing is watched for ever");
+            // Two quick real presses, and no window heard the release between them.
+            key.Press(t, control, 40000, isDown: true);
+            key.Look(false, 40100);
+            True(!key.Again(t, control, 40200, isDown: true), "up, then down again");
+            key.Press(t, control, 50000);
+            True(!key.Again(t, control, 50200, isDown: true), "it was up when the window came to the first one");
         });
 
         yield return ("zoom waits for the engine", () =>

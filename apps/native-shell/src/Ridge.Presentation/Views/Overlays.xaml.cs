@@ -62,6 +62,7 @@ public partial class Overlays : UserControl
                 EditorTitle.Text = w is null ? "New workspace" : "Edit workspace";
                 AutomationProperties.SetHelpText(WorkspaceName, EditorTitle.Text);
                 Save.Content = w is null ? "Create" : "Save";
+                Save.IsEnabled = true;
                 WorkspaceName.Text = w?.Name ?? "";
                 Icons.SelectedItem = w?.Icon ?? "star";
                 Colours.SelectedItem = w?.Colour ?? "white";
@@ -218,8 +219,11 @@ public partial class Overlays : UserControl
         if (shell!.Overlay == Overlay.ProfileName)
         {
             // Another program does this, so it can take a moment. A second press must not make a second profile.
+            var form = shell.Form;
             Save.IsEnabled = false;
             problem = await shell.SaveProfile(WorkspaceName.Text);
+            // Another form has its own button state.
+            if (shell.Overlay != Overlay.ProfileName || shell.Form != form) return;
             Save.IsEnabled = true;
         }
         else problem = shell.SaveWorkspace(WorkspaceName.Text, (string)Icons.SelectedItem, (string)Colours.SelectedItem);

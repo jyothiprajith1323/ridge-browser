@@ -72,7 +72,7 @@ At `bab0370`, on GitHub:
 | Rules behind the layout | 124 of 124 on Linux and on Windows |
 | Pictures drawn on Windows | 124, with no failed check |
 
-Two reviewers who had not worked on it, both AI helpers, read the horizontal tabs and the keyboard and focus. Their major findings are fixed. The three newest parts were looked at only by their author.
+Two reviewers who had not worked on it, both AI helpers, read the horizontal tabs and the keyboard and focus. Their major findings are fixed. A third one read the newest parts and their pictures: 12 findings, one of them high (a lost answer could end the program). All are answered in code, with tests where a test can show it. None of the three used the window.
 
 ## Not supported
 
@@ -85,7 +85,6 @@ Ordinary websites, `localhost`, developer tools, downloads, site permissions, a 
 | Held key, two quick presses and the tooltip in run 22 | Session 1, then Session 2 for faults | The run |
 | Opening speed. In run 21 a page was drawn after 3.8 s, in Edge after 2.4 s | Sessions 1 and 2 | The next measurement |
 | Keyboard and drag tests of the newest parts in the real window | Session 2 | A free Sandbox |
-| A fresh reviewer on the newest screens | Session 2 | Nothing |
 | Connect profiles and assistants | Session 3 | A clean live run, then Session 1's review |
 | Listen to Narrator, and look at other display scales | The owner | A spare Windows desktop |
 
