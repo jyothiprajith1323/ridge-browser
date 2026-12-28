@@ -32,12 +32,18 @@ Scenarios (each launch is new, with a new empty profile on both sides):
              with 6 runs, and sandbox-run.ps1 stops after 90 minutes, so give each its own Sandbox session.
              Unloading needs a Bench build with `--unload N` (seconds after the last page, as `--sleep N`), which
              prints the mark `unloaded`. An older build answers `badarguments` and those rows are not complete
+  starting   Ridge only: 1 loaded page with `--watch`, which makes the program record what it did itself while
+             it started. Only on request, and never compared: watching adds work. Its marks go to
+             bench-starting.csv. Values add up from the start, so subtract one moment from the next; a missing
+             priority is 0. bench\Ridge.Shell.Bench\Watch.cs says what each one is
 
 One outside signal says "ready", for every program: ready_ms, when the page's colour is found in the window's
 own picture in two looks in a row. Each program is looked at the same way. A program's own marks (all_loaded_ms)
 are kept as a record and are never compared. Every sample is timed from first_shown_ms.
   quiet_ms   when the program's processes first used under 5% of one core, and none came or went, between two
-             looks about five seconds apart. Blank when that was not seen. It never decides when to sample
+             looks about five seconds apart. Blank when that was not seen. It never decides when to sample.
+             It moves in steps of five seconds: a program that is busy at any time in the first five seconds
+             after its page is drawn gets about 5 s more, however short the work was
 
 What makes the comparison fair, and where it is not:
   - Both sides load the same files, are timed by the same two outside milestones (a window exists; the
@@ -82,7 +88,7 @@ $ErrorActionPreference = "Stop"
 $Scenario = @($Scenario | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
 $counts = @($TabCounts | ForEach-Object { $_ -split "," } | ForEach-Object { [int]$_ } | Sort-Object -Unique)
 # The order they run in. settling is first, before anything has read Edge through accessibility.
-$known = "settling", "tabs", "inactive", "window", "idle", "churn", "unstarted", "sleeping", "opening", "resting10", "resting20"
+$known = "settling", "tabs", "inactive", "window", "idle", "churn", "unstarted", "sleeping", "opening", "resting10", "resting20", "starting"
 foreach ($name in $Scenario) { if ($name -notin $known) { throw "unknown scenario '$name'; choose from: $($known -join ', ')" } }
 if (-not $counts.Count -or @($counts | Where-Object { $_ -lt 1 -or $_ -gt 50 }).Count) { throw "-TabCounts must be from 1 to 50" }
 if ($Cycles % 5) { throw "-Cycles must be a multiple of 5" }
@@ -118,6 +124,7 @@ $plan = @(foreach ($name in $known) {
         "settling" { Condition "settling" "1 loaded" 1 1 $both $ages[-1] }
         "resting10" { Condition "resting10" "10 tabs" 10 10 $resting ($quietSeconds + $SettleSeconds) }
         "resting20" { Condition "resting20" "20 tabs" 20 20 $resting ($quietSeconds + $SettleSeconds) }
+        "starting" { Condition "starting" "1 loaded, watched" 1 1 @("ridge") $SettleSeconds }
     }
 })
 $warmKinds = @(if ("opening" -in $Scenario) { "before", "native" }) + $both
@@ -386,6 +393,19 @@ function Marks($launch) {
     }
     $marks
 }
+# Every mark of a watched launch, one to a row. The digits at the end of a name say which moment it is from.
+$moments = "start", "built", "rendered", "ready", "shown", "1 s", "2 s", "3 s", "5 s", "7 s", "10 s"
+function Save-Starting($launch, [int]$run, [bool]$complete) {
+    $rows = foreach ($line in @(Get-Content $launch.output -ErrorAction SilentlyContinue)) {
+        if ($line -match '^ridge-bench ([a-z]+)([0-9]*)=([0-9]+)$') {
+            [pscustomobject][ordered]@{
+                run = $run; complete = $complete; moment = if ($Matches[2]) { $moments[[int]$Matches[2]] } else { "" }
+                measure = $Matches[1]; value = [long]$Matches[3]
+            }
+        }
+    }
+    if ($rows) { $rows | Export-Csv (Join-Path $Results "bench-starting.csv") -NoTypeInformation -Append }
+}
 function Wait-Mark($launch, [string]$name, [int]$seconds) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($true) {
@@ -415,6 +435,7 @@ function Start-One($launch, $c, [string]$kind) {
         if ($c.churn) { $list += "--churn", $c.churn, "--block", $block, "--delay", $quietSeconds,"--hold", $holdSeconds, "--period", $periodSeconds, "--rest", $restSeconds }
         if ($c.scenario -eq "sleeping" -or $kind -eq "ridge-asleep") { $list += "--sleep", $quietSeconds }
         if ($kind -eq "ridge-unloaded") { $list += "--unload", $quietSeconds }
+        if ($c.scenario -eq "starting") { $list += "--watch" }
         $launch.watch = [Diagnostics.Stopwatch]::StartNew()
         $launch.process = Start-Process $exes[$kind] -PassThru -ArgumentList $list -RedirectStandardOutput $launch.output -RedirectStandardError "$($launch.output).err"
     }
@@ -530,6 +551,7 @@ function Measure-Launch($c, [string]$kind, [int]$run, [int]$order) {
         switch ($c.scenario) {
             "inactive" { Begin-Phase $launch; Rest $launch 120; End-Phase $launch @at "after 2 more minutes" }
             "idle" { foreach ($minute in 1..$IdleMinutes) { Begin-Phase $launch; Rest $launch 60; End-Phase $launch @at "idle minute $minute" } }
+            "starting" { Wait-Mark $launch "watched" 60 | Out-Null }
             "settling" { foreach ($age in $ages[1..($ages.Count - 1)]) { Begin-Phase $launch; Rest-Until $launch $age; End-Phase $launch @at "$age s after drawn" } }
             { $_ -like "resting*" } {
                 # Every program waits the same time, and only some then change. The change itself is not
@@ -608,6 +630,7 @@ function Measure-Launch($c, [string]$kind, [int]$run, [int]$order) {
             if ($why -like "Edge had *") { $row.complete = $false }
         }
         if ($launch.rows.Count) { $launch.rows | Export-Csv $raw -NoTypeInformation -Append }
+        if ($c.scenario -eq "starting") { Save-Starting $launch $run (-not $why) }
         Remove-Item $launch.output, "$($launch.output).err" -ErrorAction SilentlyContinue
         if (Test-Path $launch.data) { Start-Sleep 2; Remove-Item -Recurse -Force $launch.data -ErrorAction SilentlyContinue }
     }
@@ -677,7 +700,7 @@ finally {
             $here = if ($first.scenario -eq "opening") { @("before", "ridge", "native", "edge") } elseif ($first.scenario -like "resting*") { $resting } else { $both }
             foreach ($kind in $here) { $sides[$kind] = @($group.Group | Where-Object { $_.kind -eq $kind -and $_.complete -eq "True" }) }
             $unconfirmed = @($group.Group | Where-Object { $_.complete -eq "True" -and $_.pages_loaded -ne $_.pages_requested }).Count
-            $comparable = if ($first.scenario -in "unstarted", "sleeping") { "no: Ridge only" }
+            $comparable = if ($first.scenario -in "unstarted", "sleeping", "starting") { "no: Ridge only" }
                 elseif (@($here | Where-Object { $sides[$_].Count -lt $needed }).Count) { "no: fewer than $needed complete runs on a side" }
                 elseif ($unconfirmed) { "with care: $unconfirmed row(s) without a confirmed page count" }
                 elseif ($first.scenario -like "resting*") { "only between kinds with the same pages_live" }

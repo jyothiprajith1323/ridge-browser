@@ -14,7 +14,7 @@
     </MappedFolder>
   </MappedFolders>
   <LogonCommand>
-    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\RidgeLive\input\sandbox-run.ps1 -Bench resting10 -BenchRuns 6 -BenchMinutes 120</Command>
+    <Command>powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\RidgeLive\input\sandbox-run.ps1 -Bench starting,opening,resting10 -BenchRuns 6 -BenchMinutes 200</Command>
   </LogonCommand>
   <AudioInput>Disable</AudioInput>
   <VideoInput>Disable</VideoInput>

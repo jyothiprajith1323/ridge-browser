@@ -54,6 +54,7 @@ internal sealed partial class Checks
         spent.Start();
         if (Isolated("typing in a page")) await Row("typing in a page", Typing);
         if (Isolated("a held Enter key")) await Row("a held Enter key", HeldEnter);
+        if (Isolated("first openings")) await Row("first openings", FirstOpenings);
         if (Isolated("keys in the page")) await Row("keys in the page", KeysInThePage);
         await Row("split view", SplitView);
         if (Isolated("printing")) await Row("printing", Printing);
@@ -664,6 +665,37 @@ internal sealed partial class Checks
     }
 
     // 5. Keys
+
+    /// <summary>
+    /// Each of these screens is built the first time it is shown. That first time must put the focus into it and
+    /// give it back to the page, like every later time.
+    /// </summary>
+    private async Task FirstOpenings()
+    {
+        await Tell(Area);
+        await First<Overlays>("the palette", (byte)'K', () => Shell.Overlay == Overlay.Palette);
+        await First<SettingsView>("settings", 0xBC, () => Shell.Surface == Surface.Settings); // the comma key
+        await First<LibraryView>("the history list", (byte)'H', () => Shell.Surface == Surface.History);
+    }
+
+    private async Task First<T>(string what, byte key, Func<bool> open) where T : FrameworkElement
+    {
+        var name = $"the first time {what} opens, the focus goes into it and Escape gives it back to the page";
+        window.Select(0);
+        await Until(() => OnlyShown(0));
+        var unbuilt = Find<T>(window.Chrome, _ => true) is null;
+        if ((await FocusPage() ?? await Chord(Control, key)) is { } why) { NotTested(name, why); return; }
+        var opened = await Until(open, 3000);
+        await Task.Delay(500);
+        var inside = Find<T>(window.Chrome, _ => true) is { IsKeyboardFocusWithin: true };
+        if (Press(Escape) is { } unsent) { NotTested(name, unsent); Shell.Leave(); return; }
+        var back = await Until(() => !open() && OnlyShown(0), 3000);
+        await Task.Delay(500);
+        var held = await Tell("document.hasFocus()") == "true";
+        var words = $"built now {unbuilt}, open {opened}, focus inside {inside}, page shown again {back}, focus in the page {held}";
+        if (!unbuilt) NotTested(name, $"it had been opened before; {words}");
+        else Record(name, opened && inside && back && held, words);
+    }
 
     private async Task KeysInThePage()
     {

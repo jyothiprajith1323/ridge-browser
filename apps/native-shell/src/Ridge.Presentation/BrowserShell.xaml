@@ -1,7 +1,6 @@
 <UserControl x:Class="Ridge.Presentation.BrowserShell"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:r="clr-namespace:Ridge.Presentation"
              xmlns:c="clr-namespace:Ridge.Presentation.Controls"
              xmlns:v="clr-namespace:Ridge.Presentation.Views"
              Focusable="False" Background="{DynamicResource Bg}" Foreground="{DynamicResource Ink}" FontFamily="{DynamicResource Ui}" FontSize="{DynamicResource Size.Body}"
@@ -19,10 +18,7 @@
           <!-- First, so that WPF draws the rest above it. Always visible: the engine shows and hides each view. -->
           <c:PageStage x:Name="Pages"/>
           <v:Panes x:Name="PanesPart"/>
-          <v:HomeView x:Name="HomePart" r:Motion.Enters="True" Visibility="{Binding ShowsHome, Converter={StaticResource Shown}}"/>
-          <v:SettingsView x:Name="SettingsPart" r:Motion.Enters="True" Visibility="{Binding Surface, Converter={StaticResource Is}, ConverterParameter=Settings}"/>
-          <v:LibraryView x:Name="LibraryPart" r:Motion.Enters="True" Visibility="{Binding Surface, Converter={StaticResource Is}, ConverterParameter=Bookmarks|Reading|History|Downloads|Closed}"/>
-          <v:Overlays x:Name="Over"/>
+          <!-- The home screen, settings, the lists and the overlays come after these, each when it is first shown. -->
         </Grid>
       </Border>
       <!-- Beside the page, never over it. A refusal goes under the address field, other messages under the page. -->
