@@ -3,10 +3,12 @@
 // program. It uses the same startup checks as the application, and there is no way past them.
 //
 //   Ridge.Shell.Bench <fixture folder> --tabs N --load N
-//                     [--churn N --block N --delay N --hold N --period N --rest N] [--sleep N | --unload N]
+//                     [--churn N --block N --delay N --hold N --period N --rest N] [--sleep N | --unload N] [--watch]
 //
 // With --sleep, every loaded tab but the first is put to sleep that many seconds after the last page.
 // With --unload, their pages are taken out of memory instead, through the same rules as in the application.
+// With --watch, what the program itself did while it started is recorded too: see Watch.cs. It is off by
+// default, because it adds a little work of its own.
 // The folder holds tab1, tab2 and so on, each with index.html and style.css. Times are in seconds.
 // Output is lines of "ridge-bench name=milliseconds since the process started": fixed names and
 // integers only, never a path. The window stays open until it is asked to close.
@@ -41,30 +43,41 @@ internal static class BenchProgram
         }
         var tabs = Enumerable.Range(1, scenario.Tabs).Select(n => new FixtureTab(
             $"Tab {n}", $"https://tab{n}.ridge.invalid/index.html", [$"https://tab{n}.ridge.invalid/style.css"]) { Restorable = true }).ToList();
+        var watch = scenario.Watch ? new Watch() : null;
+        watch?.Take(Watch.Start);
         var app = new Application { ShutdownMode = ShutdownMode.OnMainWindowClose };
         var window = new ShellWindow(new ShellSetup(session!, runtime!, tabs, scenario.Fixtures));
-        var run = new Run(window, scenario);
+        watch?.Take(Watch.Built);
+        if (watch is not null) window.ContentRendered += (_, _) => watch.Take(Watch.Rendered);
+        var run = new Run(window, scenario, watch);
         window.Ready += async () => await run.Go();
         app.Run(window);
         return window.ExitCode != Program.Ok ? window.ExitCode : run.Failed ? Incomplete : Program.Ok;
     }
 
-    public static void Mark(string name)
+    /// <summary>Milliseconds since the process started.</summary>
+    public static long Age => (long)(DateTime.Now - Started).TotalMilliseconds;
+
+    public static void Mark(string name) => Write(name, Age);
+
+    public static void Write(string name, long value)
     {
-        Console.Out.WriteLine($"ridge-bench {name}={(long)(DateTime.Now - Started).TotalMilliseconds}");
+        Console.Out.WriteLine($"ridge-bench {name}={value}");
         Console.Out.Flush();
     }
 }
 
 /// <summary>What to open. Tabs beyond <paramref name="Load"/> stay unstarted until a churn cycle uses them.</summary>
 internal sealed record Scenario(
-    string Fixtures, int Tabs, int Load, int Churn, int Block, TimeSpan Delay, TimeSpan Hold, TimeSpan Period, TimeSpan Rest, int Sleep, int Unload)
+    string Fixtures, int Tabs, int Load, int Churn, int Block, TimeSpan Delay, TimeSpan Hold, TimeSpan Period, TimeSpan Rest, int Sleep, int Unload, bool Watch)
 {
     private const int MostTabs = 100;
 
     /// <returns>Null when anything is unknown, missing or out of range.</returns>
     public static Scenario? Parse(string[] args)
     {
+        var watch = args.Contains("--watch");
+        args = [.. args.Where(a => a != "--watch")];
         if (args.Length % 2 == 0 || !Directory.Exists(args[0])) return null;
         var values = new Dictionary<string, int>
         {
@@ -82,11 +95,11 @@ internal sealed record Scenario(
         for (var n = 1; n <= tabs; n++)
             if (!File.Exists(Path.Combine(folder, $"tab{n}", "index.html"))) return null;
         return new Scenario(folder, tabs, load, churn, block, TimeSpan.FromSeconds(values["--delay"]),
-            TimeSpan.FromSeconds(values["--hold"]), TimeSpan.FromSeconds(values["--period"]), TimeSpan.FromSeconds(values["--rest"]), values["--sleep"], values["--unload"]);
+            TimeSpan.FromSeconds(values["--hold"]), TimeSpan.FromSeconds(values["--period"]), TimeSpan.FromSeconds(values["--rest"]), values["--sleep"], values["--unload"], watch);
     }
 }
 
-internal sealed class Run(ShellWindow window, Scenario scenario)
+internal sealed class Run(ShellWindow window, Scenario scenario, Watch? watch)
 {
     private static readonly TimeSpan LoadDeadline = TimeSpan.FromSeconds(120);
 
@@ -99,10 +112,15 @@ internal sealed class Run(ShellWindow window, Scenario scenario)
         try
         {
             BenchProgram.Mark("ready");
+            watch?.Take(Watch.Ready);
+            var following = watch?.Follow() ?? Task.CompletedTask;
             // All at once, as Edge opens the pages it is given. A started tab that is not selected stays hidden.
             for (var tab = 1; tab < scenario.Load; tab++) _ = window.StartTab(tab);
             if (!await Until(() => Enumerable.Range(0, scenario.Load).All(window.Passes))) { Fail(); return; }
             BenchProgram.Mark("allloaded");
+            watch?.Take(Watch.Shown);
+            await following;
+            watch?.Print();
             if (scenario.Churn > 0 && !await Churn()) { Fail(); return; }
             if (scenario.Sleep > 0 && !await Sleep()) { Fail(); return; }
             if (scenario.Unload > 0 && !await Unload()) { Fail(); return; }
