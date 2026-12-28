@@ -12,10 +12,14 @@ public sealed partial class ShellModel
     /// <summary>The profile in the name form, or null for a new one.</summary>
     public ProfileRow? Renaming { get => renaming; private set => Set(ref renaming, value); }
 
+    /// <summary>Which opening of the name form this is, so that a late answer is not given to a later one.</summary>
+    public int Form { get; private set; }
+
     public void NameProfile(ProfileRow? profile)
     {
         if (Asking || !Profiles.Abilities.HasFlag(profile is null ? ProfileAbility.Create : ProfileAbility.Rename)) return;
         Renaming = profile;
+        Form++;
         Overlay = Overlay.ProfileName;
     }
 
@@ -29,16 +33,24 @@ public sealed partial class ShellModel
             : null;
     }
 
-    /// <returns>Null when saved, otherwise what to fix. The form stays open until then.</returns>
+    /// <returns>Null when there is nothing to fix in the form that asked. It stays open until then.</returns>
     public async Task<string?> SaveProfile(string name)
     {
         if (Overlay != Overlay.ProfileName) return null;
         if (ProfileNameProblem(name) is { } problem) return problem;
-        var (clean, asked) = (TextRules.Clean(name), Renaming);
-        var why = asked is null ? await Profiles.Create(clean) : await Profiles.Rename(asked.Id, clean);
-        if (why is not null) return why;
-        // Cancelled meanwhile, or another form was opened: that one stays.
-        if (Overlay == Overlay.ProfileName && Renaming == asked) Overlay = Overlay.None;
+        var (clean, asked, form) = (TextRules.Clean(name), Renaming, Form);
+        string? why;
+        try { why = asked is null ? await Profiles.Create(clean) : await Profiles.Rename(asked.Id, clean); }
+        catch (Exception error) when (error is not OutOfMemoryException) { why = "The answer was lost, so it is not known whether this was done. Look at the list of profiles before you try again."; }
+        // Cancelled meanwhile, or another form was opened: that one stays, and is not told about this.
+        var here = Overlay == Overlay.ProfileName && Form == form;
+        if (why is not null)
+        {
+            if (here) return why;
+            Say(why, alert: true);
+            return null;
+        }
+        if (here) Overlay = Overlay.None;
         Say(asked is null ? $"{clean} was created." : $"The profile is called {clean} now.");
         return null;
     }
@@ -71,7 +83,7 @@ public sealed partial class ShellModel
             var tabs = Session.Workspaces.Sum(w => w.Tabs.Count(t => !t.IsHome));
             var closes = tabs switch { 0 => "No page is open.", 1 => "1 open tab closes.", _ => $"{tabs} open tabs close." };
             return closes + (here?.Temporary ?? Engine.Profile.Temporary ? " This session is temporary, so its tabs, notes, saved pages and sign-ins are removed."
-                : Saves ? $" The tabs and notes of {here!.Name} come back when you open it again."
+                : Saves ? $" The tabs, notes and saved pages of {here?.Name ?? "this profile"} come back when you open it again. History does not, and addresses come back without the part after ? or #."
                 : " This version does not keep them. Its workspaces, notes and saved pages are lost too.");
         }
     }
@@ -82,7 +94,12 @@ public sealed partial class ShellModel
         var to = Target;
         Switching = true;
         string? why;
-        try { why = await (to is null ? Profiles.Guest() : Profiles.Switch(to.Id)); }
+        try
+        {
+            var asked = to is null ? Profiles.Guest() : Profiles.Switch(to.Id);
+            if (!asked.IsCompleted && await Task.WhenAny(asked, Task.Delay(Patience)) != asked) Say("Still closing the open pages.");
+            why = await asked;
+        }
         catch (Exception error) when (error is not OutOfMemoryException) { why = "The answer was lost. Look at Profiles in settings to see which one is open."; }
         Switching = false;
         if (Overlay == Overlay.SwitchProfile) Overlay = Overlay.None;
@@ -110,7 +127,8 @@ public sealed partial class ShellModel
             var asked = run();
             if (!asked.IsCompleted && await Task.WhenAny(asked, Task.Delay(Patience)) != asked)
             {
-                Say("Still working. On a busy disk this can take up to a minute.");
+                // Not over a message with a button, such as Undo: the button on the page says it too.
+                if (Offer.Length == 0) Say("Still working. On a busy disk this can take up to a minute.");
                 WaitingChanged?.Invoke();
             }
             why = await asked;

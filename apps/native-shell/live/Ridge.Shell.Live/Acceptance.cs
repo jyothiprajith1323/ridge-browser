@@ -56,6 +56,9 @@ internal sealed partial class Checks
         if (Isolated("a held Enter key")) await Row("a held Enter key", HeldEnter);
         if (Isolated("first openings")) await Row("first openings", FirstOpenings);
         if (Isolated("keys in the page")) await Row("keys in the page", KeysInThePage);
+        if (Isolated("held keys in the chrome")) await Row("held keys in the chrome", HeldElsewhere);
+        if (Isolated("page widths")) await Row("page widths", PageWidths);
+        if (Isolated("the welcome page")) await Row("the welcome page", Welcome);
         await Row("split view", SplitView);
         if (Isolated("printing")) await Row("printing", Printing);
         if (Isolated("clipboard")) await Row("clipboard", ReadingAndWriting);
@@ -297,6 +300,25 @@ internal sealed partial class Checks
         if (!await Until(() => Since(before).Count > 0, milliseconds)) return [];
         await Task.Delay(700);
         return Since(before);
+    }
+
+    /// <summary>Like <see cref="Appeared"/>, and says whether a window came at all and how long one lay over the origin.</summary>
+    private async Task<(List<Opened> Last, bool Came, long Over)> Followed(List<Opened> before, int milliseconds)
+    {
+        var clock = Stopwatch.StartNew();
+        var (came, over, last) = (-1L, 0L, 0L);
+        while (clock.ElapsedMilliseconds < (came < 0 ? milliseconds : came + 700))
+        {
+            var (now, at) = (Since(before), clock.ElapsedMilliseconds);
+            if (now.Count > 0)
+            {
+                if (came < 0) came = at;
+                if (Covering(now).Item1) over += at - last;
+            }
+            last = at;
+            await Task.Delay(15);
+        }
+        return (Since(before), came >= 0, over);
     }
 
     private bool AllGone(IEnumerable<Opened> shown) => Windows() is var now && shown.All(s => now.All(w => w.Handle != s.Handle));
@@ -605,7 +627,7 @@ internal sealed partial class Checks
                     if (await Middle("ridge-row", window.View(0)!) is not { } at) return "the page did not say where the element is";
                     // The tooltip waits for a pointer that moved over the page and then rests.
                     return await PointAt(at.X - 3, at.Y) ?? await PointAt(at.X, at.Y);
-                });
+                }, tooltip: true);
             await Tall("the bubble of a field that is not valid", low,
                 "'<form><input id=\"ridge-field\" style=\"width:50%\"><button id=\"ridge-row\" style=\"width:40%\">Send</button></form>'",
                 () => ClickIn("ridge-row"),
@@ -630,7 +652,8 @@ internal sealed partial class Checks
     /// <param name="open">Opens it. Returns why it could not be tried, or null.</param>
     /// <param name="then">A script to run after the markup is in the page.</param>
     /// <param name="tried">A count in the page that shows it was asked for, for one that may have no window.</param>
-    private async Task Tall(string what, bool low, string html, Func<Task<string?>> open, string? then = null, string? tried = null)
+    /// <param name="tooltip">It comes when the pointer rests, so it can be asked for again.</param>
+    private async Task Tall(string what, bool low, string html, Func<Task<string?>> open, string? then = null, string? tried = null, bool tooltip = false)
     {
         var name = $"{what} does not cover the origin, {(low ? "low on the screen" : "near the top of the page")}";
         // The pointer leaves the page first, or an old tooltip could be taken for the new one.
@@ -651,12 +674,21 @@ internal sealed partial class Checks
         if (made is null || (then is not null && await Tell(then) is null)) { NotTested(name, "the page did not take the test element"); return; }
         var before = Windows();
         if (await open() is { } why) { NotTested(name, why); return; }
-        var shown = await Appeared(before, 2500);
+        var (shown, came, over) = await Followed(before, 2500);
+        // A tooltip can go again at once. Its pointer then moves a little and rests again.
+        for (var more = 0; tooltip && shown.Count == 0 && more < 2; more++)
+        {
+            if (await open() is { } later) { NotTested(name, later); return; }
+            var next = await Followed(before, 2500);
+            (shown, came, over) = (next.Last, came || next.Came, Math.Max(over, next.Over));
+        }
+        var moment = $"over it for about {over} ms while it opened";
         if (shown.Count > 0)
         {
             var (covered, words) = Covering(shown);
-            Record(name, !covered, words);
+            Record(name, !covered, $"{words}, {moment}");
         }
+        else if (came) NotTested(name, $"its window came and went again within 0.7 s, {moment}");
         else if (tried is not null && await Tell(tried) is { } count and not "0")
             Observe($"{what}, {(low ? "low on the screen" : "near the top of the page")}: asked for {count} time(s) and no window of its own appeared, so it was drawn inside the page or not at all");
         else NotTested(name, "no window for it was found");
@@ -674,6 +706,7 @@ internal sealed partial class Checks
     private async Task FirstOpenings()
     {
         await Tell(Area);
+        Record("the welcome page does not open by itself, because nothing is saved", Shell.Surface == Surface.Page && Find<SettingsView>(window.Chrome, _ => true) is null);
         await First<Overlays>("the palette", (byte)'K', () => Shell.Overlay == Overlay.Palette);
         await First<SettingsView>("settings", 0xBC, () => Shell.Surface == Surface.Settings); // the comma key
         await First<LibraryView>("the history list", (byte)'H', () => Shell.Surface == Surface.History);
@@ -696,6 +729,110 @@ internal sealed partial class Checks
         var words = $"built now {unbuilt}, open {opened}, focus inside {inside}, page shown again {back}, focus in the page {held}";
         if (!unbuilt) NotTested(name, $"it had been opened before; {words}");
         else Record(name, opened && inside && back && held, words);
+    }
+
+    /// <summary>A command found in the palette by typing, as a person does it.</summary>
+    private async Task<string?> Choose(string words, Func<bool> done)
+    {
+        window.Select(0);
+        await Until(() => OnlyShown(0));
+        if ((await FocusPage() ?? await Chord(Control, (byte)'K')) is { } why) return why;
+        if (!await Until(() => Shell.Overlay == Overlay.Palette, 3000)) return "the palette did not open";
+        await Task.Delay(500);
+        foreach (var letter in words.ToUpperInvariant())
+        {
+            if (Press((byte)letter) is { } unsent) return unsent; // letters and the space have their own code as a key
+            await Task.Delay(40);
+        }
+        await Task.Delay(500);
+        if (Press(0x0D) is { } late) return late;
+        await Until(done, 3000);
+        await Task.Delay(500);
+        return null;
+    }
+
+    private async Task HeldElsewhere()
+    {
+        await Tell(Area);
+        const string region = "F6 held for a second in the address field moves one region, into the page";
+        if ((await FocusPage() ?? await Chord(Control, (byte)'L')) is { } why) NotTested(region, why);
+        else if (!await Until(() => Bar.IsKeyboardFocusWithin, 2000)) NotTested(region, "the address field did not get the focus");
+        else if (await Hold(F6, 1000) is { } stopped) NotTested(region, stopped);
+        else
+        {
+            await Task.Delay(500);
+            var page = await Tell("document.hasFocus()") == "true";
+            Record(region, page && !Bar.IsKeyboardFocusWithin, $"focus in the page {page}, on {Keyboard.FocusedElement?.GetType().Name ?? "nothing of the chrome"}");
+        }
+
+        const string leave = "Escape held for a second in settings closes them, and the page gets the focus but no Escape";
+        if (!await Fresh()) { NotTested(leave, "the page could not be loaded again"); return; }
+        await Tell(Area);
+        if ((await FocusPage() ?? await Chord(Control, 0xBC)) is { } not) NotTested(leave, not);
+        else if (!await Until(() => Shell.Surface == Surface.Settings, 3000)) NotTested(leave, "settings did not open");
+        else
+        {
+            await Task.Delay(500);
+            var before = await Tell("ridgeKeys");
+            if (await Hold(Escape, 1000) is { } stopped) { NotTested(leave, stopped); return; }
+            await Task.Delay(500);
+            var (after, page) = (await Tell("ridgeKeys"), await Tell("document.hasFocus()") == "true");
+            Record(leave, Shell.Surface == Surface.Page && OnlyShown(0) && page && before is not null && before == after,
+                $"{Shell.Surface} shown, focus in the page {page}, keys the page counted {before ?? "unknown"} before and {after ?? "unknown"} after");
+        }
+    }
+
+    private async Task PageWidths()
+    {
+        await Tell(Area);
+        const string phone = "\"phone\" in the palette makes the page 390 wide, in the middle, under the origin and above its bar";
+        const string full = "\"full width\" in the palette gives the page all its room again";
+        var view = window.View(0)!;
+        var wide = view.ActualWidth;
+        ListBox? Widths() => Find<ListBox>(window.Chrome, l => l.IsVisible && Uia.AutomationProperties.GetName(l) == "Page width");
+        try
+        {
+            if (await Choose("phone", () => Shell.PageWidth == 390) is { } why) { NotTested(phone, why); return; }
+            await Until(() => OnlyShown(0) && Math.Abs(view.ActualWidth - 390) < 1);
+            var inner = await Tell("innerWidth");
+            var (page, room) = (Place(view), Place((FrameworkElement)window.Chrome.Stage));
+            var centred = Math.Abs(page.X + page.Width / 2 - (room.X + room.Width / 2)) <= 2;
+            var free = !Meets(page, OriginPlace()) && Widths() is { } bar && !Meets(page, Place(bar));
+            Record(phone, wide > 400 && Math.Abs(view.ActualWidth - 390) < 1 && inner == "390" && centred && free && OriginIs(0),
+                $"{view.ActualWidth:F0} wide, {wide:F0} before, the page says {inner ?? "nothing"}, in the middle {centred}, clear of the origin and the bar {free}");
+            await Once("F6 in the page goes to the page widths under it", F6, 0, () => Widths()?.IsKeyboardFocusWithin == true,
+                () => $"focus on {Keyboard.FocusedElement?.GetType().Name ?? "nothing"}");
+
+            if (await Choose("full width", () => Shell.PageWidth == 0) is { } not) { NotTested(full, not); return; }
+            await Until(() => OnlyShown(0) && Math.Abs(view.ActualWidth - wide) < 1);
+            Record(full, Shell.PageWidth == 0 && Math.Abs(view.ActualWidth - wide) < 1, $"{view.ActualWidth:F0} wide, {wide:F0} at first");
+        }
+        finally
+        {
+            Shell.Page();
+            if (Shell.WidthBar) Shell.Run("dev.bar"); // also gives the page its room back
+        }
+    }
+
+    private async Task Welcome()
+    {
+        await Tell(Area);
+        const string name = "\"introduction\" in the palette opens the welcome page, and its button gives the focus back to the page";
+        if (await Choose("introduction", () => Shell.Surface == Surface.Settings) is { } why) { NotTested(name, why); return; }
+        var section = Shell.Section;
+        var heading = Find<TextBlock>(window.Chrome, t => t.IsVisible && t.Name == "Heading")?.Text;
+        if (Find<Button>(window.Chrome, b => b.IsVisible && Uia.AutomationProperties.GetName(b) == "Start using Ridge") is not { } start)
+        {
+            Record(name, false, $"{Shell.Surface} shown, section {section}, no button to start");
+            return;
+        }
+        start.BringIntoView();
+        await Task.Delay(300);
+        if (await Click(start) is { } unsent) { NotTested(name, unsent); return; }
+        var back = await Until(() => Shell.Surface == Surface.Page && OnlyShown(0), 3000);
+        await Task.Delay(500);
+        var page = await Tell("document.hasFocus()") == "true";
+        Record(name, section == "welcome" && heading == "Welcome" && back && page, $"heading {heading ?? "not found"}, page shown again {back}, focus in the page {page}");
     }
 
     private async Task KeysInThePage()

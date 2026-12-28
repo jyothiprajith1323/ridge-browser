@@ -17,6 +17,9 @@ public partial class SettingsView : UserControl
 {
     private ShellModel? shell;
     private bool changing;
+    /// <summary>Something changed while the rows could not be drawn again.</summary>
+    private bool stale;
+    private bool Typing => Rows.IsKeyboardFocusWithin && Keyboard.FocusedElement is TextBox { Text.Length: > 0 };
     private PeoplePages? people;
     internal PeoplePages People => people!;
 
@@ -43,7 +46,9 @@ public partial class SettingsView : UserControl
             shell.WaitingChanged += () => { Later("profiles"); Later("ai"); };
             Fill();
         };
-        IsVisibleChanged += (_, _) => Watch();
+        IsVisibleChanged += (_, _) => { if (IsVisible && stale) Fill(); else Watch(); };
+        Rows.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => { if (stale && !Typing) Later(shell!.Section); }));
+        Rows.LostKeyboardFocus += (_, e) => { if (stale && (e.NewFocus is not DependencyObject to || !Rows.IsAncestorOf(to))) Later(shell!.Section); };
         SizeChanged += (_, _) =>
         {
             var narrow = ActualWidth < 700;
@@ -94,8 +99,10 @@ public partial class SettingsView : UserControl
 
     private void Later(string section) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
     {
-        // Never while a number is being typed: drawing again would lose it.
-        if (!IsVisible || shell!.Section != section || shell.SettingsQuery.Length > 0 || Keyboard.FocusedElement is TextBox { Text.Length: > 0 } && Rows.IsKeyboardFocusWithin) return;
+        // Any other section, or a search, is drawn when it is opened.
+        if (shell!.Section != section || shell.SettingsQuery.Length > 0) return;
+        // Never while a number is being typed: drawing again would lose it. It is drawn when that is over.
+        if (!IsVisible || Typing) { stale = true; return; }
         var name = Rows.IsKeyboardFocusWithin && Keyboard.FocusedElement is DependencyObject at ? AutomationProperties.GetName(at) : "";
         Redraw(name.Length > 0 ? [name] : []);
     });
@@ -112,6 +119,7 @@ public partial class SettingsView : UserControl
 
     private void Fill()
     {
+        stale = false;
         PlaceHeading();
         Watch();
         var section = SettingsSchema.Sections.First(s => s.Id == shell!.Section);

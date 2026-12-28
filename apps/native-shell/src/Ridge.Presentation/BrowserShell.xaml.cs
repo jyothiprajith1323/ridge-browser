@@ -337,19 +337,26 @@ public partial class BrowserShell : UserControl
         // Before asking where it comes from: the command can have moved the focus into a page or out of one, and a page
         // never says that a key repeats.
         var now = Environment.TickCount64;
-        if (heldKey.Again((int)key, (int)held, now)) { e.Handled = true; return; }
+        if (heldKey.Again((int)key, (int)held, now, IsDown(key))) { e.Handled = true; return; }
         // A key that is held down would close or open one tab after another. Only moving along goes on.
         if (e.IsRepeat && (key == Key.F6 || (Keys.Find(Shell.Settings.Keys, key, held) is { } again && !Repeats.Contains(again)))) { e.Handled = true; return; }
         var inside = e.OriginalSource is DependencyObject from && IsPage(from);
         if (inside && !Wants(key, held)) return;
         // Noted before the command runs, which can take long and move the focus.
         var command = Keys.Find(Shell.Settings.Keys, key, held);
-        if (command is null ? inside : !Repeats.Contains(command))
+        var once = command is null ? inside || key is Key.F6 or Key.Escape : !Repeats.Contains(command);
+        if (once)
         {
             heldKey.Press((int)key, (int)held, now, IsDown(key));
             look.Start();
         }
-        if (!inside) { e.Handled = Handle(key, held); return; }
+        if (!inside)
+        {
+            e.Handled = Handle(key, held);
+            // Escape that was for a text field is not ours.
+            if (once && !e.Handled) heldKey.Forget();
+            return;
+        }
         // The view waits for this answer, and a command can close that very view. So: answer now, act after.
         e.Handled = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Handle(key, held));
@@ -406,13 +413,16 @@ public partial class BrowserShell : UserControl
         return true;
     }
 
-    /// <summary>Sidebar, toolbar, page, the second page when there is one, and round again.</summary>
+    /// <summary>Sidebar, toolbar, page, the second page or the page widths when there are any, and round again.</summary>
     private void NextRegion(bool backwards)
     {
         var second = Shell.Surface == Surface.Page ? Shell.Second : null;
         var count = second is null ? 3 : 4;
         var inSecond = second is not null && (Shell.Split ? Shell.Tab == second : PanesPart.Holds(second) || Pages.Holds(second.Id));
-        var at = Side.IsKeyboardFocusWithin ? 0 : Bar.IsKeyboardFocusWithin ? 1 : inSecond ? 3 : 2;
+        // The page widths stand under a single page, so they take the place of the second one.
+        var under = second is null && widths is { IsVisible: true };
+        if (under) count = 4;
+        var at = Side.IsKeyboardFocusWithin ? 0 : Bar.IsKeyboardFocusWithin ? 1 : inSecond || (under && widths!.IsKeyboardFocusWithin) ? 3 : 2;
         var next = (at + (backwards ? count - 1 : 1)) % count;
         // Focus mode has no sidebar.
         if (next == 0 && !Side.IsVisible) next = backwards ? count - 1 : 1;
@@ -421,6 +431,7 @@ public partial class BrowserShell : UserControl
             case 0: Side.FocusTab(); break;
             case 1: Bar.FocusAddress(); break;
             case 2 when second is not null: Shell.Enter(Shell.First); FocusPane(Shell.First); break;
+            case 3 when under: widths!.FocusFirst(); break;
             case 3: Shell.Enter(second!); FocusPane(second!); break;
             default: FocusContent(); break;
         }

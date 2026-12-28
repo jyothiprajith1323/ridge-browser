@@ -202,7 +202,8 @@ public sealed partial class ShellModel : Observable
         if (command.Missing is { } missing) return missing;
         if (command.Needs != Ability.None && !Engine.Abilities.HasFlag(command.Needs)) return "The page engine cannot do this";
         // A key would otherwise throw away what was typed in the form.
-        if (Asking) return "Finish or cancel this first";
+        // The emergency stop never waits for a profile to close.
+        if (Asking && !(Switching && id == "assistant.stop")) return Switching ? "The open pages are closing. Wait until that is done" : "Finish or cancel this first";
         // Settings or a list covers the tab, and nothing should happen to what cannot be seen.
         if (Surface != Surface.Page && OnTab.Contains(id)) return "Go back to the page first";
         return id switch
@@ -242,7 +243,7 @@ public sealed partial class ShellModel : Observable
         if (WhyNot(id) is { } why) { Say(why + "."); return false; }
         AsOne(() =>
         {
-            if (Overlay != Overlay.None && !id.StartsWith("view.palette", StringComparison.Ordinal)) Overlay = Overlay.None;
+            if (Overlay != Overlay.None && !Switching && !id.StartsWith("view.palette", StringComparison.Ordinal)) Overlay = Overlay.None;
             handlers[id]();
         });
         return true;
