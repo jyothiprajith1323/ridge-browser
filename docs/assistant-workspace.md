@@ -27,7 +27,7 @@ node integrations/setup/upgrade.ts --rollback
 
 - An entry that keeps nothing goes on keeping nothing. Only `--keep-drafts PROFILE` moves it to the workspace ([comparison](draft-storage-decision.md)).
 - It checks that the registered program is unchanged and has no settings added by hand, backs up each configuration, installs, and lets each assistant connect. If a step fails, everything is taken back. If it is cut short, the next run takes that back first. A rollback also removes entries that `setup.ts` added since, and leaves out what you removed.
-- A newer Ridge can bring the workspace to a new form that an older one refuses. **A rollback turns it back and keeps your drafts and tasks as they are now.** Open requests end. If you had used read-only or switched single tools off, everything is switched off, because the older Ridge does not know them. Limits it does not know, such as the one for requests, start again at their first value. It is refused while an assistant is connected.
+- A newer Ridge can bring the workspace to a new form that an older one refuses. **A rollback turns it back and keeps your drafts and tasks as they are now.** Requests, listed websites and folders, and newer permissions are gone. If you had used read-only or switched single tools off, everything is switched off, because the older Ridge does not know them. Limits it does not know, such as the one for requests, start again at their first value. It is refused while an assistant is connected.
 - End open sessions afterwards. They keep the old program, which does not know read-only, single tools or `disconnect`. `off` and `stop` do reach them.
 
 ## Your command
