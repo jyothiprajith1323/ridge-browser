@@ -4,7 +4,7 @@
 
 ## Short answers
 
-1. **Edge's two memory figures are most likely two moments of the same start.** Run 15 looked about 30 s after the page was drawn, run 14 about 35 s or later. Edge sheds processes in that period. Strongly supported, not proven.
+1. **Edge's two memory figures are two moments of the same start. Settled by [run 20](live-results/2026-12-28-run20/README.md):** 226 MiB with 12 processes 30 s after the page is drawn, 127 MiB with 7 processes at 35 s, in the same launches and with nothing read through accessibility.
 2. **The Edge warm-up failure cannot be explained from what was saved.** The script kept too little. It now keeps more, and tries a warm-up again.
 3. **Sleeping is not meant to lower private memory.** Microsoft promises that Windows may reuse the memory, not that it is given back. Unloading should save far more (inference).
 4. **Opening times were already comparable.** All four programs are timed from outside. The run 15 README is wrong to say that the others report their own times. The processor figure was not an idle figure.
