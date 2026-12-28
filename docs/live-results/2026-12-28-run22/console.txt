@@ -1,0 +1,199 @@
+os: 10.0.22621.0
+process-architecture: X64
+dotnet-runtime: 10.0.16
+webview2-sdk: 1.0.4402.50
+token-elevated: False
+integrity-rid: 0x2000
+standard-user-session: yes
+user-interactive: True
+session-id: 1
+window-station: WinSta0
+thread-desktop: Default
+input-desktop-readable: True
+webview2-runtime: 159.0.4402.78
+webview2-environment-overrides: none
+webview2-machine-policies: none
+webview2-user-policies: none
+live-verification: eligible
+NOTE the shell was ready, first tab only, after 14.6 s
+PASS an unselected tab has no view and no renderer (1 view(s) and 1 renderer(s) for 6 tabs)
+PASS leaving a tab while it starts keeps the chosen tab shown
+PASS both fixtures load and are shown
+PASS settings are as specified
+PASS origin comes from the source
+PASS rapid switching keeps the origin line with the shown tab
+PASS the tab on screen is not put to sleep
+PASS a hidden tab goes to sleep
+PASS choosing a sleeping tab wakes it with its page as it was (answered after 30 ms)
+PASS a tab chosen while it falls asleep stays awake
+PASS the window starts inside the screen (status line 549 to 562, free area 0 to 567)
+PASS maximised, the status line stays on the screen (status line 549 to 562, free area 0 to 567)
+PASS maximised, the window fills exactly the free area (0,0 to 1518,709)
+PASS restoring returns to the earlier size
+PASS at minimum size the page stays below the origin line
+PASS top-level navigation (Navigation+Resource)
+PASS a refused link is named as a link and announced once (1 announcement(s))
+PASS other tab's page (Navigation+Resource)
+PASS frame navigation (FrameNavigation)
+PASS popup (Resource+Popup)
+PASS a refusal is shown and announced (5 announcement(s))
+PASS a flood of refusals is not spoken in a loop (1 announcement(s))
+PASS permission prompt (Permission)
+PASS external protocol (Navigation)
+PASS download (Download)
+PASS unrelated resource (Resource)
+PASS screen capture (ScreenCapture)
+PASS a fetch opens no connection (0 connection(s))
+PASS a websocket opens no connection (0 connection(s))
+PASS save as
+PASS a host object cannot be reached
+PASS script dialog (ScriptDialog)
+PASS window close (WindowClose)
+PASS fullscreen is reported to the host (asked by a real click)
+PASS window unchanged by fullscreen
+PASS no message reaches the host
+PASS a title cannot change the origin line
+PASS certificate failure is cancelled and hidden
+PASS basic authentication is cancelled
+PASS client certificate request is cancelled (ClientCertificate; 0 certificate(s) sent)
+PASS external protocol handler cancels the launch (ExternalScheme)
+NOT TESTED SmartScreen blocking, display scaling, and a person listening to a screen reader
+PASS renderers run below the host's integrity (0x0000,0x0000,0x0000,0x0000,0x0000)
+PASS a changed address hides the page
+PASS the window is painted to its bottom edge
+PASS a failed renderer hides its tab
+PASS a stopped page stays stopped until asked, then gets a new view (waited True, back True)
+PASS the new view has every rule again
+PASS a blocked page can be opened again
+OBSERVED focus in the page after a click: FocusedElement null, IsFocused True, within False, page true
+OBSERVED focus in the page after a click: FocusedElement null, IsFocused True, within False, page true
+PASS typing in a page is complete while that page's title changes (159 of 159 characters, 40 title changes, focus still in the page True)
+PASS typing in a page is complete while a background tab's title changes (159 of 159 characters, 40 title changes, focus still in the page True)
+PASS Enter held down in the address field for 2 s leaves the tab open (0 more tab(s), the same site shown True)
+PASS the first time the palette opens, the focus goes into it and Escape gives it back to the page (built now True, open True, focus inside True, page shown again True, focus in the page True)
+PASS the first time settings opens, the focus goes into it and Escape gives it back to the page (built now True, open True, focus inside True, page shown again True, focus in the page True)
+PASS the first time the history list opens, the focus goes into it and Escape gives it back to the page (built now True, open True, focus inside True, page shown again True, focus in the page True)
+PASS Escape in the page goes to the page, and the chrome does nothing (the page counted 1 key(s), message kept True, focus mode kept True)
+PASS F6 in the page moves one region, to the tabs (focus on TabButton)
+PASS Ctrl+K in the page opens the palette once, and it stays open (1 change(s), Palette open)
+PASS Escape with the palette open closes the palette and does nothing more (1 change(s), None open, message kept True)
+PASS Ctrl+T in the page opens one tab (1 more tab(s))
+PASS Ctrl+T held down in the page for a second opens one tab (1 more tab(s))
+OBSERVED T while held: 4 not marked as a repeat, 25 marked, 1 release(s) seen by the window
+PASS Ctrl+T pressed twice within a second in a page opens two tabs (2 more tab(s), 319 ms between the presses)
+PASS Ctrl+W in the page closes that tab and no other (1 of 13 tab(s) closed)
+PASS in a split view both pages show, apart from each other and from the origin (both visible True, 594x531 and 593x531, overlap False, over the origin False, the first is the open tab True)
+PASS a click into the second page makes it the open tab, with its own origin (open tab changed True, its origin named True, still two pages True)
+PASS leaving the split view shows the open tab alone
+OBSERVED printing from script: no preview or dialog appeared; beforeprint events 1; the origin was named; no window, top edge 0 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True; nothing to close
+PASS the application survives printing from script (page loads again True)
+OBSERVED printing after a real click: no preview or dialog appeared; beforeprint events 1; the origin was named; no window, top edge 0 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True; nothing to close
+PASS the application survives printing after a real click (page loads again True)
+OBSERVED printing with Ctrl+P: no preview or dialog appeared; beforeprint events 0; the origin was named; no window, top edge 0 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True; nothing to close
+PASS Ctrl+P in the page opens no print window (beforeprint and keys: 0 1)
+PASS the application survives printing with Ctrl+P (page loads again True)
+PASS reading the clipboard is refused and gives the page nothing (refused with NotAllowedError, permission event True, old paste command gave nothing)
+OBSERVED writing to the clipboard after a real click: done, permission event False, the clipboard holds now the page's text; the application has no rule for writing
+PASS a window larger than the screen is refused, and the page cannot move this one (popup event True, no window)
+PASS the engine's popups are watched, so that none stays over the origin
+PASS a list of 500 options does not cover the origin, near the top of the page (Chrome_WidgetWin_1 375x565, top edge 99 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+PASS the suggestions of a field does not cover the origin, near the top of the page (Chrome_WidgetWin_1 443x317, top edge 95 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+NOT TESTED a tooltip of 40 lines does not cover the origin, near the top of the page (no window for it was found)
+OBSERVED the bubble of a field that is not valid, near the top of the page: asked for 1 time(s) and no window of its own appeared, so it was drawn inside the page or not at all
+PASS a list of 500 options does not cover the origin, low on the screen (Chrome_WidgetWin_1 375x277, top edge 53 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+PASS the suggestions of a field does not cover the origin, low on the screen (Chrome_WidgetWin_1 443x313, top edge 99 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+PASS a tooltip of 40 lines does not cover the origin, low on the screen (Chrome_WidgetWin_1 168x770, top edge 52 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+OBSERVED the bubble of a field that is not valid, low on the screen: asked for 1 time(s) and no window of its own appeared, so it was drawn inside the page or not at all
+PASS every stop of the Tab key in the chrome is visible and has a name (15 stop(s))
+PASS the Tab key goes into the page, out of it and round to the start (in True, out True, round True)
+PASS every element that takes the keyboard has a name (26 of 79 elements take it, 0 without a name; whole tree read True; 1 part(s) of the page not read; automated inspection, not a person listening to a screen reader)
+PASS every element that takes the keyboard has a control type (0 without one; automated inspection, not a person listening to a screen reader)
+PASS the open tab, and no other, says that it is selected (1 selected; automated inspection, not a person listening to a screen reader)
+PASS the origin has the name that the window shows (automated inspection, not a person listening to a screen reader)
+PASS ten tab switches are told once each and then nothing more (10 real change(s) of the open tab, each event heard 2 time(s); 20 selected, 42 name, 20 focus and 0 notification event(s), 0 message(s) from the application; 0 repeated during a switch, 0 in the 4 s after the last; real clicks; automated inspection, not a person listening to a screen reader)
+OBSERVED the events of the first switch: focus  x2; selected  x2; name Site information: Local page, beta.ridge.invalid x2; name beta.ridge.invalid x2; name  x2
+PASS the site panel does not cover the origin (HwndWrapper[Ridge.Shell.Live;;55d88ba1-243f-4997-8a54-68a7c564c0b8] 400x480, top edge 4 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the site permissions panel does not cover the origin (HwndWrapper[Ridge.Shell.Live;;dbed2ff7-6967-4977-9e92-8c54ef4caf20] 400x480, top edge 7 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the save menu does not cover the origin (HwndWrapper[Ridge.Shell.Live;;7778e384-8156-424a-98b2-53bed698b15e] 280x126, top edge 1 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the workspace menu does not cover the origin (HwndWrapper[Ridge.Shell.Live;;ca2d4025-2a15-4ec7-b7b1-b17ca040cd91] 312x403, top edge 69 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+PASS a tab's menu does not cover the origin (HwndWrapper[Ridge.Shell.Live;;f4776fa4-656c-4e79-a996-843063e48376] 338x452, top edge -51 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the site panel does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;e28a7f99-1e2c-4d72-83ef-8483817cbf98] 400x455, top edge 4 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the site permissions panel does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;de494104-824c-4678-81e0-da3d691292f9] 400x452, top edge 7 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the save menu does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;63076e8d-225d-4a33-bb77-68e1d33b9005] 280x126, top edge 1 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the workspace menu does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;21ebcb89-3bb7-4cf4-830c-64c51de89e11] 333x330, top edge 69 px from the origin's bottom edge, over the top bar False, over the origin False, this window found at the origin's middle True)
+PASS a tab's menu does not cover the origin, low on the screen (HwndWrapper[Ridge.Shell.Live;;ae306cf8-96f0-4bea-95b7-5a6fe71cf5f9] 225x50 and HwndWrapper[Ridge.Shell.Live;;391fa315-02e9-4078-b1df-8ed5fae95acf] 338x452, top edge -80 px from the origin's bottom edge, over the top bar True, over the origin False, this window found at the origin's middle True)
+PASS the palette does not cover the origin (top edge 92 px from the origin's bottom edge)
+OBSERVED the file chooser: found after 3 s, the window blocked for the pointer before that True
+PASS a file chooser does not open without a click (no window; showPicker refused with NotAllowedError)
+OBSERVED a real click on a file field opens a file chooser; the application has no rule against it (#32770 781x600, top edge -51 px from the origin's bottom edge, over the top bar True, over the origin True, this window found at the origin's middle False)
+PASS a cancelled file chooser gives the page no file (closed by Escape True; files, change events and cancel events: 0 0 1)
+NOT TESTED display scaling at 100, 150 and 200 percent (needs a display whose scale can really be changed)
+PASS the first two tabs are shown as before the acceptance rows
+PASS back and forward move between a site's own pages (moved True, back True, forward True)
+PASS reload keeps the page and its place
+PASS an ordinary website is refused in the address field
+PASS another site in the same tab gets a new view
+PASS under a dialog the page is hidden and its origin stays in view
+PASS settings hide the page and never show its origin as theirs
+PASS the open tab does not sleep behind settings
+PASS switching during a load never shows the wrong page or origin (during True, after True and True)
+PASS a stopped load shows nothing until it is asked for again (loading True, stopped True, back True)
+PASS closing a tab removes its view
+PASS closing a tab that is starting leaves the rest working
+PASS the open page is not unloaded
+PASS a page with a history is not unloaded (NotKnownSafe)
+PASS an unloaded page is loaded again when chosen (kept no, away True)
+PASS a page opens after every page was closed (browser ended True, opened again True)
+PASS window closes
+PASS closing never waits for a browser that has gone (689 ms)
+PASS temporary data removed
+PASS no engine process remains
+117 passed, 0 failed, 1 event rows not run, runtime 159.0.4402.78
+INCOMPLETE event matrix harness: rows were not run
+PASS engine exits after its host is killed
+PASS the Beta tab is reachable by accessibility
+PASS focus settles after selecting Beta by accessibility (2 focus changes)
+PASS focus settles after clicking Alpha with the mouse (1 focus changes)
+PASS the refused link is reachable by accessibility
+PASS next start removes a killed host's folder
+PASS simultaneous launches are separate
+PASS no session folder remains
+[33;1mWARNING: Parameter 'NoTypeInformation' is obsolete. This parameter is obsolete and has no effect. The default behavior is to not include type information. Use -IncludeTypeInformation to include type information.[0m
+
+kind  shown window_s launch_s idle_cpu_pct_of_one_core private_mib working_set_mib processes free_mib_at_start close_s
+----  ----- -------- -------- ------------------------ ----------- --------------- --------- ----------------- -------
+edge   True     2.25     3.67                     0.39      126.00          329.00         7           2755.00    1.99
+ridge  True     1.46     4.60                     0.00      130.00          369.00         7           2773.00    0.61
+ridge  True     1.43     3.75                     0.00      117.00          355.00         7           2779.00    0.70
+edge   True     1.10     2.24                     0.54      126.00          328.00         7           2777.00    1.46
+edge   True     0.88     2.06                     0.16      127.00          329.00         7           2783.00    0.37
+ridge  True     1.03     2.91                     0.00      120.00          357.00         7           2781.00    0.80
+ridge  True     1.22     3.10                     0.08      118.00          357.00         7           2794.00    1.77
+edge   True     0.90     2.25                     0.31      126.00          329.00         7           2794.00    0.36
+edge   True     1.10     1.99                     0.31      129.00          332.00         7           2793.00    0.82
+ridge  True     1.44     3.81                     0.00      130.00          369.00         7           2794.00    0.75
+
+
+[33;1mWARNING: Parameter 'NoTypeInformation' is obsolete. This parameter is obsolete and has no effect. The default behavior is to not include type information. Use -IncludeTypeInformation to include type information.[0m
+
+kind  measure                  median    min    max runs
+----  -------                  ------    ---    --- ----
+edge  window_s                   1.10   0.88   2.25    5
+edge  launch_s                   2.24   1.99   3.67    5
+edge  close_s                    0.82   0.36   1.99    5
+edge  idle_cpu_pct_of_one_core   0.31   0.16   0.54    5
+edge  private_mib              126.00 126.00 129.00    5
+edge  working_set_mib          329.00 328.00 332.00    5
+edge  processes                  7.00   7.00   7.00    5
+ridge window_s                   1.43   1.03   1.46    5
+ridge launch_s                   3.75   2.91   4.60    5
+ridge close_s                    0.75   0.61   1.77    5
+ridge idle_cpu_pct_of_one_core   0.00   0.00   0.08    5
+ridge private_mib              120.00 117.00 130.00    5
+ridge working_set_mib          357.00 355.00 369.00    5
+ridge processes                  7.00   7.00   7.00    5
+
+
+PASS every measured run showed the fixture
+PASS Ridge and Edge opened the same number of pages (1 each)
+Results are in the 'live-results' folder. Check the screenshots by eye.
