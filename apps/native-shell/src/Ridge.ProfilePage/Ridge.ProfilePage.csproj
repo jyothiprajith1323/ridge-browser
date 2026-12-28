@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Between the profile page and ProfileService. No WPF: tested on Linux too. The shell does not use it yet. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Ridge.Experience/Ridge.Experience.csproj" />
+    <ProjectReference Include="../Ridge.Profiles/Ridge.Profiles.csproj" />
+  </ItemGroup>
+</Project>
